@@ -1499,6 +1499,22 @@ func chunkTreeWith(blocks []Block, meta metaInfo) treeJSON {
 			files[b.Path] = true
 		}
 	}
+	addChunk := func(mod ModulePath, chunk Name) {
+		if chunk == "" {
+			return
+		}
+		if _, reserved := reservedNamespace(mod); reserved {
+			return
+		}
+		if len(mod) == 0 && files[chunk] {
+			return
+		}
+		cur := root
+		for _, part := range mod {
+			cur = cur.addSub(string(part))
+		}
+		cur.addLeaf(string(chunk))
+	}
 	for _, b := range blocks {
 		if _, reserved := reservedNamespace(b.Ref.Module); reserved {
 			continue
@@ -1510,14 +1526,22 @@ func chunkTreeWith(blocks []Block, meta metaInfo) treeJSON {
 				cur = cur.addSub(part)
 			}
 			cur.addLeaf(parts[len(parts)-1])
-			continue
+		} else {
+			addChunk(b.Ref.Module, b.Ref.Chunk)
 		}
-		cur := root
-		for _, part := range b.Ref.Module {
-			cur = cur.addSub(string(part))
+		for _, part := range b.Parts {
+			if part.Ref == nil {
+				continue
+			}
+			if part.Ref.Chunk != "" {
+				addChunk(resolveModule(b.Ref.Module, part.Ref.Module), part.Ref.Chunk)
+			}
+			for _, f := range part.Ref.Filters {
+				addChunk(f.Ref.Module, f.Ref.Chunk)
+			}
 		}
-		if b.Ref.Chunk != "" {
-			cur.addLeaf(string(b.Ref.Chunk))
+		for _, f := range b.Filters {
+			addChunk(f.Ref.Module, f.Ref.Chunk)
 		}
 	}
 	tree := root.treeWith("/", meta.chunkDescription(nil), nil,

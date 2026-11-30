@@ -8,8 +8,6 @@ Go module structure brings them in step with this chunk and adds the indirect re
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 @
 
-@<litar@:Language@/Go@/Module@/package directory@=internal/litar@
-
 Defines the canonical display order of CLI action modes.
 @<cli@:litar@:Language@/Go@/File@/variables@+
 var modeOrder = []string{
@@ -1029,19 +1027,6 @@ if err := http.ListenAndServe(command.flags.addr, guard(http.DefaultServeMux)); 
 @~ Project@/litar@/Go@/functions@/litar-web.connect @~ Project@/litar@/Go@/functions@/litar-web.serveIndex @~ Project@/litar@/Go@/functions@/litar-web.resourceHandler @~ Project@/litar@/Go@/functions@/litar-web.toolsHandler @~ Project@/litar@/Go@/functions@/litar-web.toolHandler @~ Project@/litar@/Go@/functions@/litar-web.guard @
 @<Chunk@/Project@/litar@/Web@=
 {"description": "The page that litar-web serves: markup, style, and script."}
-@
-The litar tool: its Go module and build files.
-
-The module path is litar, so the package reads litar/internal/litar in import paths.
-@<Language@/Go@/Module@/project properties@+
-module: 'litar',
-go: '1.25.0',
-@
-The package litar holds the whole tool; the command litar only calls litar.Main.
-Each file of the package carries its own label, its base name,
-and a test file the base name of the file it tests followed by test.
-@<litar@:Language@/Go@/File@/module properties@+
-name: 'litar',
 @
 The command litar is a command of the Go file structure:
 the flag package parses its invocation syntax, and the main body hands the flags to litar.Main.
@@ -17126,7 +17111,7 @@ func (r renaming) validate() error {
 
 @~ Project@/litar@/Go@/functions@/litar.formatModule @~ Project@/litar@/Go@/functions@/litar.reservedNamespace @? Project@/litar@/Go@/methods@/litar.renaming.validate @~ Project@/litar@/Go@/types@/litar.ModulePath @~ Project@/litar@/Go@/types@/litar.Name @~ Project@/litar@/Go@/types@/litar.renaming @
 
-baseChunks lists in taken the chunks of the base nodes of n. A base keeps its blocks, so a chunk it defines is not renamed from n.
+baseChunks lists in taken the chunks of the base nodes of n. A base keeps its blocks, so a chunk it defines or references is not renamed from n.
 @<rewrite@:litar@:Language@/Go@/File@/methods@+
 func (w *World) baseChunks(n *Node, r renaming, taken map[string]bool) error {
 	rev, err := w.ancestry(formatNodePath(nodePath(*n)))
@@ -17138,13 +17123,16 @@ func (w *World) baseChunks(n *Node, r renaming, taken map[string]bool) error {
 			if r.moves(bl) {
 				return fmt.Errorf("%s '%s' is defined in node '%s'", r.what(), formatModule(ModulePath(r.from)), base.Name)
 			}
+			if _, ok := r.apply(bl.Ref); ok || len(r.refs(bl)) > 0 {
+				return fmt.Errorf("%s '%s' is referenced in node '%s'", r.what(), formatModule(ModulePath(r.from)), base.Name)
+			}
 			taken[chunkKey(bl.Ref)] = true
 		}
 	}
 	return nil
 }
 
-@~ Project@/litar@/Go@/functions@/litar.chunkKey @~ Project@/litar@/Go@/functions@/litar.formatModule @~ Project@/litar@/Go@/functions@/litar.formatNodePath @~ Project@/litar@/Go@/functions@/litar.nodePath @~ Project@/litar@/Go@/methods@/litar.World.ancestry @? Project@/litar@/Go@/methods@/litar.World.baseChunks @~ Project@/litar@/Go@/methods@/litar.renaming.moves @~ Project@/litar@/Go@/methods@/litar.renaming.what @~ Project@/litar@/Go@/types@/litar.ModulePath @~ Project@/litar@/Go@/types@/litar.Node @~ Project@/litar@/Go@/types@/litar.World @~ Project@/litar@/Go@/types@/litar.renaming @
+@~ Project@/litar@/Go@/functions@/litar.chunkKey @~ Project@/litar@/Go@/functions@/litar.formatModule @~ Project@/litar@/Go@/functions@/litar.formatNodePath @~ Project@/litar@/Go@/functions@/litar.nodePath @~ Project@/litar@/Go@/methods@/litar.World.ancestry @? Project@/litar@/Go@/methods@/litar.World.baseChunks @~ Project@/litar@/Go@/methods@/litar.renaming.apply @~ Project@/litar@/Go@/methods@/litar.renaming.moves @~ Project@/litar@/Go@/methods@/litar.renaming.refs @~ Project@/litar@/Go@/methods@/litar.renaming.what @~ Project@/litar@/Go@/types@/litar.ModulePath @~ Project@/litar@/Go@/types@/litar.Node @~ Project@/litar@/Go@/types@/litar.World @~ Project@/litar@/Go@/types@/litar.renaming @
 
 checkRename refuses a renaming that would split a chunk or join two: the node itself must define what is renamed, and no other chunk may hold a new path.
 A renaming must leave every chunk whole: a base node keeps its blocks, and two chunks
@@ -17169,26 +17157,6 @@ func (w *World) checkRename(n *Node, r renaming) error {
 }
 
 @~ Project@/litar@/Go@/functions@/litar.formatModule @~ Project@/litar@/Go@/methods@/litar.World.baseChunks @~ Project@/litar@/Go@/methods@/litar.World.checkItems @? Project@/litar@/Go@/methods@/litar.World.checkRename @~ Project@/litar@/Go@/methods@/litar.renaming.validate @~ Project@/litar@/Go@/types@/litar.ChunkRef @~ Project@/litar@/Go@/types@/litar.ModulePath @~ Project@/litar@/Go@/types@/litar.Node @~ Project@/litar@/Go@/types@/litar.World @~ Project@/litar@/Go@/types@/litar.renaming @
-@<Project@/litar@/Rewrite@/collect in 'moved' the chunks 'r' renames below 'n' and in 'taken' the others, failing if 'n' renames none@=
-found := false
-for _, sub := range w.subtree(n) {
-	for _, bl := range sub.Own {
-		to, ok := r.apply(bl.Ref)
-		if !ok {
-			taken[chunkKey(bl.Ref)] = true
-			continue
-		}
-		if bl.IsFile {
-			return fmt.Errorf("'%s' is a file", name)
-		}
-		moved = append(moved, to)
-		found = found || sub == n && r.moves(bl)
-	}
-}
-if !found {
-	return fmt.Errorf("unknown %s '%s'", r.what(), name)
-}
-@~ Project@/litar@/Go@/functions@/litar.chunkKey @~ Project@/litar@/Go@/methods@/litar.World.subtree @~ Project@/litar@/Go@/methods@/litar.renaming.moves @~ Project@/litar@/Go@/methods@/litar.renaming.what @
 @<Project@/litar@/Rewrite@/fail if a chunk of 'moved' is already in 'taken'@=
 for _, to := range moved {
 	if taken[chunkKey(to)] {
@@ -17197,7 +17165,7 @@ for _, to := range moved {
 }
 @~ Project@/litar@/Go@/functions@/litar.chunkKey @~ Project@/litar@/Go@/types@/litar.ChunkRef @
 
-Rename moves a chunk, a module, an item, or a domain to another path. Block headers, references, filters, items, and descriptions follow, in the node and in the local nodes based on it.
+Rename moves a chunk, a module, an item, or a domain to another path. Block headers, references, filters, items, descriptions, and node select entries follow, in the node and in the local nodes based on it.
 @<rewrite@:litar@:Language@/Go@/File@/methods@+
 func (w *World) Rename(nodeName string, r renaming) error {
 	n, err := w.requireLocal(nodeName)
@@ -17207,10 +17175,14 @@ func (w *World) Rename(nodeName string, r renaming) error {
 	if err := w.checkRename(n, r); err != nil {
 		return err
 	}
-	return w.rewriteNodes(w.subtree(n), r.edit)
+	nodes := w.subtree(n)
+	if err := w.rewriteNodes(nodes, r.edit); err != nil {
+		return err
+	}
+	return w.rewriteSelect(nodes, r.editSelect)
 }
 
-@? Project@/litar@/Go@/methods@/litar.World.Rename @~ Project@/litar@/Go@/methods@/litar.World.checkRename @~ Project@/litar@/Go@/methods@/litar.World.requireLocal @~ Project@/litar@/Go@/methods@/litar.World.rewriteNodes @~ Project@/litar@/Go@/methods@/litar.World.subtree @~ Project@/litar@/Go@/types@/litar.World @~ Project@/litar@/Go@/types@/litar.renaming @
+@? Project@/litar@/Go@/methods@/litar.World.Rename @~ Project@/litar@/Go@/methods@/litar.World.checkRename @~ Project@/litar@/Go@/methods@/litar.World.requireLocal @~ Project@/litar@/Go@/methods@/litar.World.rewriteNodes @~ Project@/litar@/Go@/methods@/litar.World.rewriteSelect @~ Project@/litar@/Go@/methods@/litar.World.subtree @~ Project@/litar@/Go@/methods@/litar.renaming.edit @~ Project@/litar@/Go@/methods@/litar.renaming.editSelect @~ Project@/litar@/Go@/types@/litar.World @~ Project@/litar@/Go@/types@/litar.renaming @
 
 apply returns the new path of a file, or of a directory that moves.
 @<rewrite@:litar@:Language@/Go@/File@/methods@+
@@ -17818,9 +17790,12 @@ func (r renaming) applyItem(it Item) (Item, bool) {
 
 @~ Project@/litar@/Go@/functions@/litar.namePrefix @? Project@/litar@/Go@/methods@/litar.renaming.applyItem @~ Project@/litar@/Go@/types@/litar.Item @~ Project@/litar@/Go@/types@/litar.renaming @
 
-carried reports whether a block carries an item that the renaming moves.
+carried reports whether a block carries an item or describes an item that the renaming moves.
 @<rewrite@:litar@:Language@/Go@/File@/methods@+
 func (r renaming) carried(bl Block) bool {
+	if _, ok := r.apply(bl.Ref); ok {
+		return true
+	}
 	for _, it := range bl.Items {
 		if _, ok := r.applyItem(it); ok {
 			return true
@@ -17829,7 +17804,7 @@ func (r renaming) carried(bl Block) bool {
 	return false
 }
 
-@~ Project@/litar@/Go@/methods@/litar.renaming.applyItem @? Project@/litar@/Go@/methods@/litar.renaming.carried @~ Project@/litar@/Go@/types@/litar.Block @~ Project@/litar@/Go@/types@/litar.renaming @
+@~ Project@/litar@/Go@/methods@/litar.renaming.apply @~ Project@/litar@/Go@/methods@/litar.renaming.applyItem @? Project@/litar@/Go@/methods@/litar.renaming.carried @~ Project@/litar@/Go@/types@/litar.Block @~ Project@/litar@/Go@/types@/litar.renaming @
 
 checkItems refuses to rename an item that the node does not carry, or that a base node carries: the base keeps its blocks, so the cross-reference would break in two.
 @<rewrite@:litar@:Language@/Go@/File@/methods@+
@@ -18572,47 +18547,6 @@ func chunkTreeWith(blocks []Block, meta metaInfo) treeJSON {
 }
 
 @~ Project@/litar@/Go@/functions@/litar.assignRefs @? Project@/litar@/Go@/functions@/litar.chunkTreeWith @~ Project@/litar@/Go@/functions@/litar.joinPath @~ Project@/litar@/Go@/functions@/litar.newNest @~ Project@/litar@/Go@/methods@/litar.metaInfo.chunkDescription @~ Project@/litar@/Go@/methods@/litar.nest.treeWith @~ Project@/litar@/Go@/types@/litar.Block @~ Project@/litar@/Go@/types@/litar.Name @~ Project@/litar@/Go@/types@/litar.metaInfo @~ Project@/litar@/Go@/types@/litar.treeJSON @
-
-A file block's chunk is its path in the root module. The chunk tree lists such a chunk
-below File, one branch for each directory, as the File meta chunks name it,
-so a file never looks like a chunk of the root module.
-@<Project@/litar@/MCP Server@/add the modules and chunks of 'blocks' outside the reserved namespaces to 'root'@=
-files := map[Name]bool{}
-@<Project@/litar@/MCP Server@/collect in 'files' the paths of the file blocks of 'blocks'@>
-for _, b := range blocks {
-	if _, reserved := reservedNamespace(b.Ref.Module); reserved {
-		continue
-	}
-	if len(b.Ref.Module) == 0 && files[b.Ref.Chunk] {
-		@<Project@/litar@/MCP Server@/add the file chunk of 'b' to 'root' below File@>
-		continue
-	}
-	cur := root
-	for _, part := range b.Ref.Module {
-		cur = cur.addSub(string(part))
-	}
-	if b.Ref.Chunk != "" {
-		cur.addLeaf(string(b.Ref.Chunk))
-	}
-}
-@~ Project@/litar@/Go@/functions@/litar.reservedNamespace @~ Project@/litar@/Go@/methods@/litar.nest.addLeaf @~ Project@/litar@/Go@/methods@/litar.nest.addSub @~ Project@/litar@/Go@/types@/litar.Name @
-
-@<Project@/litar@/MCP Server@/collect in 'files' the paths of the file blocks of 'blocks'@=
-for _, b := range blocks {
-	if b.IsFile {
-		files[b.Path] = true
-	}
-}
-@
-
-@<Project@/litar@/MCP Server@/add the file chunk of 'b' to 'root' below File@=
-cur := root.addSub("File")
-parts := strings.Split(string(b.Ref.Chunk), "/")
-for _, part := range parts[:len(parts)-1] {
-	cur = cur.addSub(part)
-}
-cur.addLeaf(parts[len(parts)-1])
-@~ Project@/litar@/Go@/methods@/litar.nest.addLeaf @~ Project@/litar@/Go@/methods@/litar.nest.addSub @
 
 Builds the MCP file tree from the catalog of archive and mapped files, attaching descriptions from meta and assigning directory and file refs.
 @<mcp@:litar@:Language@/Go@/File@/functions@+
@@ -20413,8 +20347,6 @@ func TestSharedFUSEEdgeCasesAndStress(t *testing.T) {
 }
 
 @~ Project@/litar@/Go@/functions@/litar.NewEvaluator @~ Project@/litar@/Go@/functions@/litar.countLitarMounts @~ Project@/litar@/Go@/functions@/litar.fuseAvailable @~ Project@/litar@/Go@/functions@/litar.mustArch @~ Project@/litar@/Go@/functions@/litar.mustRef @~ Project@/litar@/Go@/methods@/litar.Evaluator.Eval @~ Project@/litar@/Go@/methods@/litar.Evaluator.setIdentity @
-The litar Go module lives in the project's home directory, litar.
-@<Language@/Go@/Module@/module directory@=litar@
 
 @<File@/litar@=
 {"description": "Home directory of the litar project."}
@@ -20481,3 +20413,246 @@ func TestSharedFUSESlotReuseWhileMounted(t *testing.T) {
 }
 
 @~ Project@/litar@/Go@/functions@/litar.NewEvaluator @~ Project@/litar@/Go@/functions@/litar.connectFuseDaemon @~ Project@/litar@/Go@/functions@/litar.countLitarMounts @~ Project@/litar@/Go@/functions@/litar.fuseAvailable @~ Project@/litar@/Go@/functions@/litar.mustArch @~ Project@/litar@/Go@/functions@/litar.mustRef @~ Project@/litar@/Go@/methods@/litar.Evaluator.Eval @~ Project@/litar@/Go@/methods@/litar.Evaluator.setIdentity @~ Project@/litar@/Go@/methods@/litar.fuseClient.close @
+The litar tool: its Go module and build files.
+
+The module path is litar, so the package reads litar/internal/litar in import paths.
+@<Language@/Go@/Module@/Meta@/module path@=litar@
+
+@<Language@/Go@/Module@/Meta@/go version@=1.25.0@
+
+The litar Go module lives in the project's home directory, litar.
+@<Language@/Go@/Module@/Meta@/module directory@=litar@
+
+@<litar@:Language@/Go@/Module@/Meta@/package directory@=internal/litar@
+
+The package litar holds the whole tool; the command litar only calls litar.Main.
+Each file of the package carries its own label, its base name,
+and a test file the base name of the file it tests followed by test.
+@<litar@:Language@/Go@/File@/Meta@/package name@=litar@
+refs returns the renamed targets of every chunk reference and filter invocation inside bl that r renames.
+@<rewrite@:litar@:Language@/Go@/File@/methods@+
+func (r renaming) refs(bl Block) []ChunkRef {
+	var out []ChunkRef
+	add := func(ref ChunkRef) {
+		if to, ok := r.apply(ref); ok {
+			out = append(out, to)
+		}
+	}
+	for _, part := range bl.Parts {
+		if part.Ref == nil {
+			continue
+		}
+		if part.Ref.Chunk != "" {
+			abs := part.Ref.ChunkRef
+			abs.Module = resolveModule(bl.Ref.Module, part.Ref.Module)
+			add(abs)
+		}
+		for _, f := range part.Ref.Filters {
+			add(f.Ref)
+		}
+	}
+	for _, f := range bl.Filters {
+		add(f.Ref)
+	}
+	return out
+}
+
+@~ Project@/litar@/Go@/functions@/litar.resolveModule @~ Project@/litar@/Go@/methods@/litar.renaming.apply @? Project@/litar@/Go@/methods@/litar.renaming.refs @~ Project@/litar@/Go@/types@/litar.Block @~ Project@/litar@/Go@/types@/litar.ChunkRef @~ Project@/litar@/Go@/types@/litar.renaming @
+
+editSelect rewrites one composer select entry when the renaming moves the chunk, module, item, or domain it names.
+@<rewrite@:litar@:Language@/Go@/File@/methods@+
+func (r renaming) editSelect(entry string) (string, bool) {
+	if rest, ok := strings.CutPrefix(entry, "Index@@/"); ok {
+		it, err := ParseItem(rest)
+		if err != nil {
+			return "", false
+		}
+		if to, ok := r.applyItem(it); ok {
+			return "Index@@/" + encodeItem(to), true
+		}
+		return "", false
+	}
+	if strings.HasPrefix(entry, "File@@/") || r.items {
+		return "", false
+	}
+	ref, err := ParseChunkRef(entry)
+	if err != nil {
+		return "", false
+	}
+	if to, ok := r.apply(ref); ok {
+		return encodeRef(to), true
+	}
+	return "", false
+}
+
+@~ Project@/litar@/Go@/functions@/litar.ParseChunkRef @~ Project@/litar@/Go@/functions@/litar.ParseItem @~ Project@/litar@/Go@/functions@/litar.encodeItem @~ Project@/litar@/Go@/functions@/litar.encodeRef @~ Project@/litar@/Go@/methods@/litar.renaming.apply @~ Project@/litar@/Go@/methods@/litar.renaming.applyItem @? Project@/litar@/Go@/methods@/litar.renaming.editSelect @~ Project@/litar@/Go@/types@/litar.renaming @
+
+rewriteSelect updates matching select entries in nodes and saves the composer file when any entry changes.
+@<rewrite@:litar@:Language@/Go@/File@/methods@+
+func (w *World) rewriteSelect(nodes []*Node, edit func(string) (string, bool)) error {
+	changed := false
+	for _, n := range nodes {
+		for i, entry := range n.Select {
+			if next, ok := edit(entry); ok && next != entry {
+				n.Select[i] = next
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := w.save(); err != nil {
+		return fmt.Errorf("could not write '%s'", w.Composer)
+	}
+	return nil
+}
+
+@~ Project@/litar@/Go@/methods@/litar.World.save @? Project@/litar@/Go@/methods@/litar.World.rewriteSelect @~ Project@/litar@/Go@/types@/litar.Node @~ Project@/litar@/Go@/types@/litar.World @
+
+@<Index@/Project@/litar@/Go@/methods@/litar.renaming.refs@=
+{"description": "Returns the renamed targets of every chunk reference and filter invocation in a block that the renaming moves."}
+@
+
+@<Index@/Project@/litar@/Go@/methods@/litar.renaming.editSelect@=
+{"description": "Rewrites a node select entry when the renaming moves the chunk, module, item, or domain it names."}
+@
+
+@<Index@/Project@/litar@/Go@/methods@/litar.World.rewriteSelect@=
+{"description": "Updates matching select entries across nodes and saves the composer file when any entry changed."}
+@
+@<Project@/litar@/Rewrite@/collect in 'moved' the chunks 'r' renames below 'n' and in 'taken' the others, failing if 'n' renames none@=
+found := false
+for _, sub := range w.subtree(n) {
+	for _, bl := range sub.Own {
+		if to, ok := r.apply(bl.Ref); ok {
+			if bl.IsFile {
+				return fmt.Errorf("'%s' is a file", name)
+			}
+			moved = append(moved, to)
+			found = found || sub == n
+		} else {
+			taken[chunkKey(bl.Ref)] = true
+		}
+		if refs := r.refs(bl); len(refs) > 0 {
+			moved = append(moved, refs...)
+			found = found || sub == n
+		}
+	}
+}
+if !found {
+	return fmt.Errorf("unknown %s '%s'", r.what(), name)
+}
+@~ Project@/litar@/Go@/functions@/litar.chunkKey @~ Project@/litar@/Go@/methods@/litar.World.subtree @~ Project@/litar@/Go@/methods@/litar.renaming.apply @~ Project@/litar@/Go@/methods@/litar.renaming.refs @~ Project@/litar@/Go@/methods@/litar.renaming.what @
+
+A file block's chunk is its path in the root module. The chunk tree lists such a chunk
+below File, one branch for each directory, as the File meta chunks name it,
+so a file never looks like a chunk of the root module.
+Chunks that are only referenced in block bodies or filters are listed too, so template
+slots defined in a base node can be browsed and renamed in that node.
+@<Project@/litar@/MCP Server@/add the modules and chunks of 'blocks' outside the reserved namespaces to 'root'@=
+files := map[Name]bool{}
+@<Project@/litar@/MCP Server@/collect in 'files' the paths of the file blocks of 'blocks'@>
+addChunk := func(mod ModulePath, chunk Name) {
+	if chunk == "" {
+		return
+	}
+	if _, reserved := reservedNamespace(mod); reserved {
+		return
+	}
+	if len(mod) == 0 && files[chunk] {
+		return
+	}
+	cur := root
+	for _, part := range mod {
+		cur = cur.addSub(string(part))
+	}
+	cur.addLeaf(string(chunk))
+}
+for _, b := range blocks {
+	if _, reserved := reservedNamespace(b.Ref.Module); reserved {
+		continue
+	}
+	if len(b.Ref.Module) == 0 && files[b.Ref.Chunk] {
+		@<Project@/litar@/MCP Server@/add the file chunk of 'b' to 'root' below File@>
+	} else {
+		addChunk(b.Ref.Module, b.Ref.Chunk)
+	}
+	for _, part := range b.Parts {
+		if part.Ref == nil {
+			continue
+		}
+		if part.Ref.Chunk != "" {
+			addChunk(resolveModule(b.Ref.Module, part.Ref.Module), part.Ref.Chunk)
+		}
+		for _, f := range part.Ref.Filters {
+			addChunk(f.Ref.Module, f.Ref.Chunk)
+		}
+	}
+	for _, f := range b.Filters {
+		addChunk(f.Ref.Module, f.Ref.Chunk)
+	}
+}
+@~ Project@/litar@/Go@/functions@/litar.reservedNamespace @~ Project@/litar@/Go@/functions@/litar.resolveModule @~ Project@/litar@/Go@/methods@/litar.nest.addLeaf @~ Project@/litar@/Go@/methods@/litar.nest.addSub @~ Project@/litar@/Go@/types@/litar.ModulePath @~ Project@/litar@/Go@/types@/litar.Name @
+
+@<Project@/litar@/MCP Server@/collect in 'files' the paths of the file blocks of 'blocks'@=
+for _, b := range blocks {
+	if b.IsFile {
+		files[b.Path] = true
+	}
+}
+@
+
+@<Project@/litar@/MCP Server@/add the file chunk of 'b' to 'root' below File@=
+cur := root.addSub("File")
+parts := strings.Split(string(b.Ref.Chunk), "/")
+for _, part := range parts[:len(parts)-1] {
+	cur = cur.addSub(part)
+}
+cur.addLeaf(parts[len(parts)-1])
+@~ Project@/litar@/Go@/methods@/litar.nest.addLeaf @~ Project@/litar@/Go@/methods@/litar.nest.addSub @
+TestRenameReferencedChunk verifies that a chunk only referenced in a base node cannot be renamed from a child node, can be renamed in the base node with all references, descriptions, child blocks, and select entries following, and appears in the base node's chunk tree.
+@<rewrite test@:litar@:Language@/Go@/File@/functions@+
+func TestRenameReferencedChunk(t *testing.T) {
+	root := "@@<Go@@/File@@/Header@@/clause@@=\n@@<..@@/package comment@@>\npackage p\n@@\n@@<Chunk@@/Go@@/File@@/package comment@@={\"description\": \"comment\"}@@\n"
+	child := "@@<pkg@@:Go@@/File@@/package comment@@=// Package p.@@\n"
+	w, a, b := rewriteWorld(t, root, child)
+	if err := w.SetSelect("root/child", []string{"pkg@@:Go@@/File@@/package comment"}); err != nil {
+		t.Fatal(err)
+	}
+	r := renaming{from: ModulePath{"Go", "File", "package comment"}, to: ModulePath{"Go", "File", "Meta", "package comment"}}
+	wantError(t, w.Rename("root/child", r), "chunk 'Go@@/File@@/package comment' is referenced in node 'root'")
+	tree := chunkTreeWith(w.Nodes[0].Own, metaInfo{})
+	if _, ok := findTree(tree, "Go", "File", "package comment"); !ok {
+		t.Fatalf("referenced chunk missing from chunk tree: %+v", tree)
+	}
+	if err := w.Rename("root", r); err != nil {
+		t.Fatal(err)
+	}
+	rootText := archiveText(t, a)
+	for _, want := range []string{
+		"@@<Go@@/File@@/Meta@@/package comment@@>",
+		"@@<Chunk@@/Go@@/File@@/Meta@@/package comment@@=",
+	} {
+		if !strings.Contains(rootText, want) {
+			t.Fatalf("missing %q in root:\n%s", want, rootText)
+		}
+	}
+	if got := archiveText(t, b); !strings.Contains(got, "@@<pkg@@:Go@@/File@@/Meta@@/package comment@@=") {
+		t.Fatalf("child:\n%s", got)
+	}
+	if got := w.Nodes[1].Select; len(got) != 1 || got[0] != "pkg@@:Go@@/File@@/Meta@@/package comment" {
+		t.Fatalf("select %v", got)
+	}
+	chain, _ := w.Chain("root/child")
+	got, err := NewEvaluator(chain, nil, nil).Eval(ChunkRef{Labels: []Name{"pkg"}, Module: ModulePath{"Go", "File", "Header"}, Chunk: "clause"}, nil)
+	if err != nil || got != "// Package p.\npackage p" {
+		t.Fatalf("eval %q %v", got, err)
+	}
+}
+
+@~ Project@/litar@/Go@/functions@/litar.NewEvaluator @? Project@/litar@/Go@/functions@/litar.TestRenameReferencedChunk @~ Project@/litar@/Go@/functions@/litar.archiveText @~ Project@/litar@/Go@/functions@/litar.chunkTreeWith @~ Project@/litar@/Go@/functions@/litar.findTree @~ Project@/litar@/Go@/functions@/litar.rewriteWorld @~ Project@/litar@/Go@/functions@/litar.wantError @~ Project@/litar@/Go@/methods@/litar.Evaluator.Eval @~ Project@/litar@/Go@/methods@/litar.World.Chain @~ Project@/litar@/Go@/methods@/litar.World.Rename @~ Project@/litar@/Go@/methods@/litar.World.SetSelect @~ Project@/litar@/Go@/types@/litar.ChunkRef @~ Project@/litar@/Go@/types@/litar.ModulePath @~ Project@/litar@/Go@/types@/litar.Name @~ Project@/litar@/Go@/types@/litar.metaInfo @~ Project@/litar@/Go@/types@/litar.renaming @
+
+@<Index@/Project@/litar@/Go@/functions@/litar.TestRenameReferencedChunk@=
+{"description": "Tests refusing child renames of base-referenced chunks and renaming referenced-only chunks in their owning node with references, descriptions, child blocks, and select entries following."}
+@

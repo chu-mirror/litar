@@ -640,38 +640,6 @@ fails help-as-value "missing -f, --file" -p --help
 @<File@/litar@/tests@/cases@/spec@/composer.json@=
 {"description": "Composer configuration for the spec fixture composition."}
 @
-Every file of the module directory outside the destination is written to a temporary name beside
-its place in the destination and renamed there, so a failed write keeps the old file;
-other files of the destination are left alone.
-An executable file gets mode 755 and any other file 644.
-The files of the module file directory, go.mod and go.sum, are written to the root of the
-destination, where the go command looks for them when it boots the next build without litar.
-The filter prints each written path: the files in sorted order, then the module files.
-@<Project@/litar@/Build@/Sync@/write files@=#!/bin/sh
-set -e
-dest=$(cat)
-cd '@<Language@/Go@/Module@/module directory@>'
-mod='@<Language@/Go@/Module@/module file directory@>'
-write() {
-	mkdir -p "$dest/$(dirname "$2")"
-	cat "$1" > "$dest/$2.litar-new"
-	if [ -x "$1" ]; then mode=755; else mode=644; fi
-	chmod "$mode" "$dest/$2.litar-new"
-	mv "$dest/$2.litar-new" "$dest/$2"
-	echo "$2"
-}
-find . \( -path "./$dest" -o -path "./$mod" \) -prune -o -type f -print | sed 's|^\./||' | LC_ALL=C sort |
-while IFS= read -r f; do
-	write "$f" "$f"
-done
-for f in "$mod"/*; do
-	[ ! -f "$f" ] || write "$f" "$(basename "$f")"
-done
-@
-
-The command under test is the binary that the build wrote into the command directory,
-which this node maps from bin of the repository.
-@<litar command@:UI@/Command Line@/Test@/command@=@<Language@/Go@/Module@/module directory@>/@<Language@/Go@/Module@/command directory@>/litar@
 
 The file and print options, in their short, long, and = forms; an option value must be a separate word or follow =.
 @<Project@/litar@/Tests@/Cases@/blocks@=
@@ -782,3 +750,35 @@ prints literal $'@@<c@@+A@@\n@@<s1@@:c@@+B@@\n@@<s2@@:s1@@:c@@+C@@\n@@<s2@@:s1@@
 @<File@/litar@/src@=
 {"description": "Host-mapped repository src directory that receives the synced source tree."}
 @
+Every file of the module directory outside the destination is written to a temporary name beside
+its place in the destination and renamed there, so a failed write keeps the old file;
+other files of the destination are left alone.
+An executable file gets mode 755 and any other file 644.
+The files of the module file directory, go.mod and go.sum, are written to the root of the
+destination, where the go command looks for them when it boots the next build without litar.
+The filter prints each written path: the files in sorted order, then the module files.
+@<Project@/litar@/Build@/Sync@/write files@=#!/bin/sh
+set -e
+dest=$(cat)
+cd '@<Language@/Go@/Module@/Meta@/module directory@>'
+mod='@<Language@/Go@/Module@/Meta@/module file directory@>'
+write() {
+	mkdir -p "$dest/$(dirname "$2")"
+	cat "$1" > "$dest/$2.litar-new"
+	if [ -x "$1" ]; then mode=755; else mode=644; fi
+	chmod "$mode" "$dest/$2.litar-new"
+	mv "$dest/$2.litar-new" "$dest/$2"
+	echo "$2"
+}
+find . \( -path "./$dest" -o -path "./$mod" \) -prune -o -type f -print | sed 's|^\./||' | LC_ALL=C sort |
+while IFS= read -r f; do
+	write "$f" "$f"
+done
+for f in "$mod"/*; do
+	[ ! -f "$f" ] || write "$f" "$(basename "$f")"
+done
+@
+
+The command under test is the binary that the build wrote into the command directory,
+which this node maps from bin of the repository.
+@<litar command@:UI@/Command Line@/Test@/command@=@<Language@/Go@/Module@/Meta@/module directory@>/@<Language@/Go@/Module@/Meta@/command directory@>/litar@

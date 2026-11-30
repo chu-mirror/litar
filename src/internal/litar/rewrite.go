@@ -312,6 +312,9 @@ func (w *World) baseChunks(n *Node, r renaming, taken map[string]bool) error {
 			if r.moves(bl) {
 				return fmt.Errorf("%s '%s' is defined in node '%s'", r.what(), formatModule(ModulePath(r.from)), base.Name)
 			}
+			if _, ok := r.apply(bl.Ref); ok || len(r.refs(bl)) > 0 {
+				return fmt.Errorf("%s '%s' is referenced in node '%s'", r.what(), formatModule(ModulePath(r.from)), base.Name)
+			}
 			taken[chunkKey(bl.Ref)] = true
 		}
 	}
@@ -334,16 +337,19 @@ func (w *World) checkRename(n *Node, r renaming) error {
 	found := false
 	for _, sub := range w.subtree(n) {
 		for _, bl := range sub.Own {
-			to, ok := r.apply(bl.Ref)
-			if !ok {
+			if to, ok := r.apply(bl.Ref); ok {
+				if bl.IsFile {
+					return fmt.Errorf("'%s' is a file", name)
+				}
+				moved = append(moved, to)
+				found = found || sub == n
+			} else {
 				taken[chunkKey(bl.Ref)] = true
-				continue
 			}
-			if bl.IsFile {
-				return fmt.Errorf("'%s' is a file", name)
+			if refs := r.refs(bl); len(refs) > 0 {
+				moved = append(moved, refs...)
+				found = found || sub == n
 			}
-			moved = append(moved, to)
-			found = found || sub == n && r.moves(bl)
 		}
 	}
 	if !found {
@@ -365,7 +371,11 @@ func (w *World) Rename(nodeName string, r renaming) error {
 	if err := w.checkRename(n, r); err != nil {
 		return err
 	}
-	return w.rewriteNodes(w.subtree(n), r.edit)
+	nodes := w.subtree(n)
+	if err := w.rewriteNodes(nodes, r.edit); err != nil {
+		return err
+	}
+	return w.rewriteSelect(nodes, r.editSelect)
 }
 
 func (m fileMove) apply(p string) (string, bool) {
@@ -703,6 +713,9 @@ func (r renaming) applyItem(it Item) (Item, bool) {
 }
 
 func (r renaming) carried(bl Block) bool {
+	if _, ok := r.apply(bl.Ref); ok {
+		return true
+	}
 	for _, it := range bl.Items {
 		if _, ok := r.applyItem(it); ok {
 			return true
@@ -846,6 +859,75 @@ func (w *World) MoveBlock(nodeName, ref, toName string) error {
 		return err
 	}
 	return store(n, fromData, fromArch)
+}
+
+func (r renaming) refs(bl Block) []ChunkRef {
+	var out []ChunkRef
+	add := func(ref ChunkRef) {
+		if to, ok := r.apply(ref); ok {
+			out = append(out, to)
+		}
+	}
+	for _, part := range bl.Parts {
+		if part.Ref == nil {
+			continue
+		}
+		if part.Ref.Chunk != "" {
+			abs := part.Ref.ChunkRef
+			abs.Module = resolveModule(bl.Ref.Module, part.Ref.Module)
+			add(abs)
+		}
+		for _, f := range part.Ref.Filters {
+			add(f.Ref)
+		}
+	}
+	for _, f := range bl.Filters {
+		add(f.Ref)
+	}
+	return out
+}
+
+func (r renaming) editSelect(entry string) (string, bool) {
+	if rest, ok := strings.CutPrefix(entry, "Index@/"); ok {
+		it, err := ParseItem(rest)
+		if err != nil {
+			return "", false
+		}
+		if to, ok := r.applyItem(it); ok {
+			return "Index@/" + encodeItem(to), true
+		}
+		return "", false
+	}
+	if strings.HasPrefix(entry, "File@/") || r.items {
+		return "", false
+	}
+	ref, err := ParseChunkRef(entry)
+	if err != nil {
+		return "", false
+	}
+	if to, ok := r.apply(ref); ok {
+		return encodeRef(to), true
+	}
+	return "", false
+}
+
+func (w *World) rewriteSelect(nodes []*Node, edit func(string) (string, bool)) error {
+	changed := false
+	for _, n := range nodes {
+		for i, entry := range n.Select {
+			if next, ok := edit(entry); ok && next != entry {
+				n.Select[i] = next
+				changed = true
+			}
+		}
+	}
+	if !changed {
+		return nil
+	}
+	if err := w.save(); err != nil {
+		return fmt.Errorf("could not write '%s'", w.Composer)
+	}
+	return nil
 }
 
 func scanSpans(raw string) ([]nameSpan, error) {

@@ -42,7 +42,7 @@ cproto -s
 @
 
 @<Language@/C@/Module@/Interface@/extract global declarations@=#!/bin/sh
-cproto -v -e @<-I flags@>
+cproto -v -e @<Language@/C@/Module@/Interface@/-I flags@>
 @
 Prefers clang-format-19 when available and falls back to clang-format,
 reading formatting rules from the view's .clang-format file.
@@ -245,11 +245,7 @@ gofmt
 {"description": "Package comment followed by the package clause."}
 @
 
-@<Chunk@/Language@/Go@/File@/Meta@/package name@=
-{"description": "Package identifier from the module meta information."}
-@
-
-@<Chunk@/Language@/Go@/File@/package comment@=
+@<Chunk@/Language@/Go@/File@/Meta@/package comment@=
 {"description": "Comment lines immediately above the package clause."}
 @
 
@@ -334,7 +330,7 @@ so a file block may close on the line after its reference.
 go doc attaches the comment that ends immediately above the package clause.
 Leave no blank line between that comment and the clause.
 @<Language@/Go@/File@/Header@/package clause@=
-@<..@/package comment@|Tool@/Text Processing@/remove ending newlines@>
+@<..@/Meta@/package comment@|Tool@/Text Processing@/remove ending newlines@>
 package @<..@/Meta@/package name@>
 @
 
@@ -347,12 +343,6 @@ func main() {
     @<UI@/Command Line@/Go@/parse command line arguments@>
     @<.@/main body@>
 }
-@
-@<Chunk@/Language@/Go@/File@/Meta@/module meta information@=
-{"description": "Package name and other properties, as a Jsonnet object."}
-@
-@<Chunk@/Language@/Go@/File@/module properties@=
-{"description": "Jsonnet fields that override the module meta information."}
 @
 @<Chunk@/UI@/Command Line@/Go@/usage literal@=
 {"description": "Go string literal of the shared usage lines, help flag, and option summary."}
@@ -397,10 +387,6 @@ echo 'go vet ./...: ok'
 {"description": "Run the go command on the files of the project."}
 @
 
-@<Chunk@/Language@/Go@/Module@/Meta@/module path@=
-{"description": "Module path from the project meta information."}
-@
-
 @<Chunk@/Language@/Go@/Module@/requirements@=
 {"description": "Direct requirements of the project: a module path and a version on each line."}
 @
@@ -409,7 +395,7 @@ echo 'go vet ./...: ok'
 {"description": "Flags of go mod edit that set the module path, the Go version, and the requirements."}
 @
 
-@<Chunk@/Language@/Go@/Module@/package directory@=
+@<Chunk@/Language@/Go@/Module@/Meta@/package directory@=
 {"description": "Directory of a package below the module root."}
 @
 
@@ -445,33 +431,13 @@ so the line break after each reference separates the checks.
 @<@|Language@/Go@/Module@/Go Command@/vet packages@+go module@|Tool@/Text Processing@/remove ending newlines@>
 @<@|Language@/Go@/Module@/Go Command@/test packages@+go module@|Tool@/Text Processing@/remove ending newlines@>
 @
-@<Chunk@/Language@/Go@/Module@/Meta@/project meta information@=
-{"description": "Module path, Go version, and other properties, as a Jsonnet object."}
-@
-@<Chunk@/Language@/Go@/Module@/project properties@=
-{"description": "Jsonnet fields that override the project meta information."}
-@
-
-The commands are built in a view of the file set go module, like the checks.
-The view must also hold the command directory; a composition wrapping the project
-maps it to a directory of the host, so the binaries leave the view.
-Each binary is named after the directory of its command;
-the go command replaces an existing binary instead of writing into it.
-@<Language@/Go@/Module@/Go Command@/build commands@=#!/bin/sh
-@<.@/go command settings@>
-go build -o '@<..@/command directory@>/' ./cmd/...
-echo 'go build -o @<..@/command directory@>/ ./cmd/...: ok'
-@
-
-The command directory is bin, below the module root of the view.
-@<Language@/Go@/Module@/command directory@=bin@
 
 
 @<Chunk@/Language@/Go@/Module@/Go Command@/build commands@=
 {"description": "Build every command of the project into the command directory."}
 @
 
-@<Chunk@/Language@/Go@/Module@/command directory@=
+@<Chunk@/Language@/Go@/Module@/Meta@/command directory@=
 {"description": "Directory of the view, below the module root, that receives the built commands."}
 @
 
@@ -614,52 +580,9 @@ printf '%s\n' "$report"
 {"description": "Shell functions of the acceptance test runner."}
 @
 
-@<Chunk@/Language@/Go@/Module@/module file directory@=
+@<Chunk@/Language@/Go@/Module@/Meta@/module file directory@=
 {"description": "Directory of the view, mapped from the host, that holds go.mod and go.sum."}
 @
-The input is the module file edits. go mod edit applies them to go.mod in the module file directory,
-then go mod tidy adds the indirect requirements, removes a requirement that no package imports,
-and writes go.sum. So the view must hold every Go file: the file set go module.
-A missing go.mod is started with the module line, which is all go mod edit needs.
-The module files are edited before the settings copy go.mod to the module root,
-so the copy carries the new Go version.
-@<Language@/Go@/Module@/Go Command@/tidy module files@=#!/bin/sh
-set -e
-mod='@<..@/module directory@>/@<..@/module file directory@>/go.mod'
-[ -s "$mod" ] || printf 'module %s\n' '@<..@/Meta@/module path@>' > "$mod"
-set --
-while IFS= read -r flag; do
-	[ -z "$flag" ] || set -- "$@@" "$flag"
-done
-go mod edit "$@@" "$mod"
-@<.@/go command settings@>
-go mod tidy
-echo 'go mod tidy: ok'
-@
-
-Each check runs the go command in a view of the file set go module,
-after entering the module directory.
-GOTOOLCHAIN=local keeps the go command from downloading another toolchain,
-and GOWORK=off ignores a workspace file outside the view.
--modfile makes the go command read and write go.mod in the module file directory,
-and go.sum beside it. The go command still looks for a go.mod at the module root,
-to find the root and to choose the toolchain from its go line, so the file is copied there;
-the copy is a new file of the view, and it is discarded with the view.
-The build cache and the module cache stay at their host locations.
-A failed check fails the evaluation, and the go command reports on stderr.
-@<Language@/Go@/Module@/Go Command@/go command settings@=
-set -e
-cd '@<..@/module directory@>'
-export GOTOOLCHAIN=local
-export GOWORK=off
-export GOFLAGS='-modfile=@<..@/module file directory@>/go.mod'
-cp '@<..@/module file directory@>/go.mod' go.mod
-@
-The go command manages go.mod and go.sum: it adds the indirect requirements and the checksums,
-so the two files are not archive files. They live in a directory of the host,
-which a project maps into its node at the module file directory, in the file set go module.
-The directory is mod, below the module root of the view.
-@<Language@/Go@/Module@/module file directory@=mod@
 
 @<Chunk@/Language@/Go@/Module@/Go Command@/tidy module files@=
 {"description": "Apply the go mod edit flags on stdin to go.mod, then run go mod tidy."}
@@ -788,12 +711,6 @@ the requirements, or the imports of a Go file; the checks never rewrite go.mod o
 @<Chunk@/Language@/C@/Module@/Format@/format C code@=
 {"description": "Filter that formats C code on stdin with clang-format using the view's .clang-format file."}
 @
-@<Chunk@/Language@/C@/Module@/Meta@=
-{"description": "Metadata configuration for a C module."}
-@
-@<Chunk@/Language@/C@/Module@/Meta@/module meta information@=
-{"description": "C module name and include-guard format, as a Jsonnet object."}
-@
 @<Chunk@/Language@/C@/Module@/module interface@=
 {"description": "Complete C header file assembled from exported sections, include guards, and formatting."}
 @
@@ -845,17 +762,8 @@ the requirements, or the imports of a Go file; the checks never rewrite go.mod o
 @<Chunk@/Language@/C@/Module@/main body@=
 {"description": "Statements inside main() for an executable C module."}
 @
-@<Chunk@/Language@/C@/Module@/module properties@=
-{"description": "Jsonnet fields that override the C module meta information."}
-@
 @<Chunk@/Language@/Go@/File@/Header@=
 {"description": "Package clause and import declaration at the top of a Go source file."}
-@
-@<Chunk@/Language@/Go@/File@/Meta@=
-{"description": "Metadata configuration for a Go source file's package."}
-@
-@<Chunk@/Language@/Go@/Module@/Meta@=
-{"description": "Metadata configuration for a Go module."}
 @
 @<Chunk@/Framework@/Light@/light.h@=
 {"description": "Generated header file of the Light C framework."}
@@ -938,12 +846,8 @@ the requirements, or the imports of a Go file; the checks never rewrite go.mod o
 @<Specialization@/command@=
 {"description": "Go file specialization for a main package with flag parsing and func main."}
 @
-The module directory is the directory of the view that holds the Go module.
-Projects that live in their own home directory set it to that directory;
-the default is the root of the view.
-@<Language@/Go@/Module@/module directory@=.@
 
-@<Chunk@/Language@/Go@/Module@/module directory@=
+@<Chunk@/Language@/Go@/Module@/Meta@/module directory@=
 {"description": "Directory of the view that holds the Go module."}
 @
 @<Chunk@/Language@/Python@=
@@ -1351,20 +1255,9 @@ for start, end, kind in spans:
     cursor = end + 1
 add_comments(cursor, len(lines))
 @
-@<Chunk@/Language@/C@/Module@/Meta@/included flag@=
-{"description": "Include-guard macro identifier formatted from the C module meta information."}
-@
 
 @<Chunk@/Language@/C@/Module@/Interface@=
 {"description": "Filters and helpers that extract extern declarations for a C module's header interface."}
-@
-
-@<Specialization@/evaluate@/c included flag@=
-{"description": "Evaluation filter that formats a C header include-guard identifier from module meta information."}
-@
-
-@<Specialization@/evaluate@/go package name@=
-{"description": "Evaluation filter that extracts the Go package identifier from module meta information."}
 @
 
 @<Specialization@/evaluate@/go imports@=
@@ -1374,45 +1267,6 @@ add_comments(cursor, len(lines))
 @<Specialization@/evaluate@/go import path@=
 {"description": "Evaluation filter that joins the Go module path with a relative package directory."}
 @
-
-@<Specialization@/evaluate@/go module@=
-{"description": "Evaluation scripts that validate Go project meta information with ProjectMeta."}
-@
-
-@<Specialization@/evaluate@/go module@/module path@=
-{"description": "Evaluation filter that extracts the Go module path from project meta information."}
-@
-
-@<Specialization@/evaluate@/go module@/module file edits@=
-{"description": "Evaluation filter that formats go mod edit flags from project meta information and requirements."}
-@
-
-@<Language@/Go@/File@/Meta@/package name@=
-@<.@/module meta information@|go package name@:evaluate@:Language@/Python@/File@/file@>
-@
-The name field is the package identifier.
-pkg stands in until a file sets its own name.
-A command does not read this name; its package clause says main.
-The module properties are the fields of a second Jsonnet object, which override these defaults;
-further fields belong there too, and Jsonnet rejects a field given twice.
-@<Language@/Go@/File@/Meta@/module meta information@=
-{
-    name: 'pkg',
-} + {
-    @<..@/module properties@>
-}
-@
-command is the rightmost label of a package main program.
-These blocks set the package name to main,
-add the flag, fmt, and os imports,
-add the command variable when the invocation syntax needs one,
-and add func main.
-func main parses the command line and then runs the main body.
-Parsing always uses the flag, fmt, and os packages,
-so those three imports stay used when the command has no flags.
-Replace module meta information to name the other files in the node.
-That replacement does not rename the command.
-@<command@:Language@/Go@/File@/Meta@/package name@=main@
 
 No import declaration is emitted when the path list is empty
 or contains only whitespace.
@@ -1427,26 +1281,6 @@ The paths are written unindented, one on a line; gofmt indents them.
 "flag"
 "fmt"
 "os"
-@
-
-The import path of a package is the module path joined with its directory.
-Reference it with the package label, inside quotes in import paths.
-A command needs no directory here, because no package imports a command.
-@<Language@/Go@/Module@/import path@=
-@<.@/package directory@|go import path@:evaluate@:Language@/Python@/File@/file@>
-@
-
-The package directory is the path of a package below the module root, without a leading slash.
-A package sets it under the package label.
-The package at the module root keeps the empty directory.
-@<Language@/Go@/Module@/package directory@=@
-
-The archive records what a project decides about go.mod: the module path, the Go version,
-and the direct requirements. Each becomes one flag of go mod edit, one flag on a line.
-A requirement is a line of the chunk requirements: a module path and a version.
-Blank lines are skipped; any other line with more or fewer than two fields is an error.
-@<Language@/Go@/Module@/module file edits@=
-@<.@/requirements@|module file edits@:go module@:evaluate@:Language@/Python@/File@/file@>
 @
 @<Specialization@/evaluate@/command line@=
 {"description": "Evaluation scripts that validate and render command-line invocation syntax."}
@@ -2835,25 +2669,6 @@ do {
 } while (0);
 @
 
-Formats included_flag_format with the uppercased module name.
-@<Language@/C@/Module@/Meta@/included flag@=
-@<.@/module meta information@|c included flag@:evaluate@:Language@/Python@/File@/file@>
-@
-The module meta information is a Jsonnet object.
-The module properties are the fields of a second object, which override these defaults;
-Jsonnet rejects a field given twice in the module properties.
-@<Language@/C@/Module@/Meta@/module meta information@=
-{
-    name: 'default',
-    included_flag_format: '_MODULE_%s',
-} + {
-    @<..@/module properties@>
-}
-@
-@<lightlib@:Language@/C@/Module@/module properties@+
-name: 'light',
-@
-
 @<UI@/Command Line@/C@/usage enumeration@=
 @<UI@/Command Line@/invocation syntax@|usage enumeration@:c@:command line@:evaluate@:Language@/Python@/File@/file@>
 @
@@ -2928,30 +2743,155 @@ A structure rejects the features its language does not support.
 @<UI@/Command Line@/invocation syntax@=
 {}
 @~ UI@/Command Line@/Python@/classes@/InvocationSyntax @
-A Go project is one Go module: packages in directories below the module root,
-with go.mod and go.sum in the module file directory, where the go command manages them.
-One node holds one project, so the blocks of this module carry no label,
-and every file of the node sees the same module.
-A package is a label, as in the Go file structure,
-and each file of a package carries that label with a label of its own.
-A command is a package whose rightmost label is command;
-by convention its files live in cmd, in a directory named after the command.
-A test file is one more file of its package, named after the file it tests with _test,
-and it adds testing to its own import paths.
-Declare every Go file in the file set go module, and map the module file directory into it,
-so the project checks below see the whole project.
 
-The module field is the module path, and the go field is the minimum Go version.
-example.com/project stands in until a project sets its own path.
-A project sets its fields in project properties, the fields of a second Jsonnet object,
-which override these defaults; Jsonnet rejects a field given twice.
-@<Language@/Go@/Module@/Meta@/project meta information@=
-{
-    module: 'example.com/project',
-    go: '1.24',
-} + {
-    @<..@/project properties@>
-}
+The include-guard macro defaults to _MODULE_ followed by the uppercased module name;
+a module that wants another guard sets this chunk directly.
+@<Language@/C@/Module@/Meta@/included flag@=
+@<.@/module name@|c included flag@:evaluate@:Language@/Python@/File@/file@>
+@
+The module name identifies the C module in its default include guard;
+default stands in until a module sets its own name.
+@<Language@/C@/Module@/Meta@/module name@=default@
+
+@<lightlib@:Language@/C@/Module@/Meta@/module name@=light@
+
+The package identifier of the package clause.
+pkg stands in until a package sets its own name under its label;
+command sets it to main.
+@<Language@/Go@/File@/Meta@/package name@=pkg@
+
+command is the rightmost label of a package main program.
+These blocks set the package name to main,
+add the flag, fmt, and os imports,
+add the command variable when the invocation syntax needs one,
+and add func main.
+func main parses the command line and then runs the main body.
+Parsing always uses the flag, fmt, and os packages,
+so those three imports stay used when the command has no flags.
+Set package name without a label, or under a package label, to name the other files in the node;
+that does not rename the command.
+@<command@:Language@/Go@/File@/Meta@/package name@=main@
+
+The import path of a package is the module path joined with its directory.
+Reference it with the package label, inside quotes in import paths.
+A command needs no directory here, because no package imports a command.
+@<Language@/Go@/Module@/import path@=
+@<.@/Meta@/package directory@|go import path@:evaluate@:Language@/Python@/File@/file@>
+@
+
+The package directory is the path of a package below the module root, without a leading slash.
+A package sets it under the package label.
+The package at the module root keeps the empty directory.
+@<Language@/Go@/Module@/Meta@/package directory@=@
+
+The archive records what a project decides about go.mod: the module path, the Go version,
+and the direct requirements. Each becomes one flag of go mod edit, one flag on a line.
+A requirement is a line of the chunk requirements: a module path and a version.
+Blank lines are skipped; any other line with more or fewer than two fields is an error.
+@<Language@/Go@/Module@/module file edits@=
+@<.@/requirements@|go module file edits@:evaluate@:Language@/Python@/File@/file@>
+@
+
+The commands are built in a view of the file set go module, like the checks.
+The view must also hold the command directory; a composition wrapping the project
+maps it to a directory of the host, so the binaries leave the view.
+Each binary is named after the directory of its command;
+the go command replaces an existing binary instead of writing into it.
+@<Language@/Go@/Module@/Go Command@/build commands@=#!/bin/sh
+@<.@/go command settings@>
+go build -o '@<..@/Meta@/command directory@>/' ./cmd/...
+echo 'go build -o @<..@/Meta@/command directory@>/ ./cmd/...: ok'
+@
+
+The command directory is bin, below the module root of the view.
+@<Language@/Go@/Module@/Meta@/command directory@=bin@
+
+The input is the module file edits. go mod edit applies them to go.mod in the module file directory,
+then go mod tidy adds the indirect requirements, removes a requirement that no package imports,
+and writes go.sum. So the view must hold every Go file: the file set go module.
+A missing go.mod is started with the module line, which is all go mod edit needs.
+The module files are edited before the settings copy go.mod to the module root,
+so the copy carries the new Go version.
+@<Language@/Go@/Module@/Go Command@/tidy module files@=#!/bin/sh
+set -e
+mod='@<..@/Meta@/module directory@>/@<..@/Meta@/module file directory@>/go.mod'
+[ -s "$mod" ] || printf 'module %s\n' '@<..@/Meta@/module path@>' > "$mod"
+set --
+while IFS= read -r flag; do
+	[ -z "$flag" ] || set -- "$@@" "$flag"
+done
+go mod edit "$@@" "$mod"
+@<.@/go command settings@>
+go mod tidy
+echo 'go mod tidy: ok'
+@
+
+Each check runs the go command in a view of the file set go module,
+after entering the module directory.
+GOTOOLCHAIN=local keeps the go command from downloading another toolchain,
+and GOWORK=off ignores a workspace file outside the view.
+-modfile makes the go command read and write go.mod in the module file directory,
+and go.sum beside it. The go command still looks for a go.mod at the module root,
+to find the root and to choose the toolchain from its go line, so the file is copied there;
+the copy is a new file of the view, and it is discarded with the view.
+The build cache and the module cache stay at their host locations.
+A failed check fails the evaluation, and the go command reports on stderr.
+@<Language@/Go@/Module@/Go Command@/go command settings@=
+set -e
+cd '@<..@/Meta@/module directory@>'
+export GOTOOLCHAIN=local
+export GOWORK=off
+export GOFLAGS='-modfile=@<..@/Meta@/module file directory@>/go.mod'
+cp '@<..@/Meta@/module file directory@>/go.mod' go.mod
+@
+The go command manages go.mod and go.sum: it adds the indirect requirements and the checksums,
+so the two files are not archive files. They live in a directory of the host,
+which a project maps into its node at the module file directory, in the file set go module.
+The directory is mod, below the module root of the view.
+@<Language@/Go@/Module@/Meta@/module file directory@=mod@
+The module directory is the directory of the view that holds the Go module.
+Projects that live in their own home directory set it to that directory;
+the default is the root of the view.
+@<Language@/Go@/Module@/Meta@/module directory@=.@
+
+@<Chunk@/Language@/C@/Module@/Meta@=
+{"description": "Meta information of a C module."}
+@
+
+@<Chunk@/Language@/C@/Module@/Meta@/module name@=
+{"description": "Name of the C module."}
+@
+
+@<Chunk@/Language@/C@/Module@/Meta@/included flag@=
+{"description": "Include-guard macro identifier of the C module header."}
+@
+
+@<Specialization@/evaluate@/c included flag@=
+{"description": "Evaluation filter that formats a C header include-guard identifier from the module name."}
+@
+
+@<Chunk@/Language@/Go@/File@/Meta@=
+{"description": "Meta information of a Go source file's package."}
+@
+
+@<Chunk@/Language@/Go@/File@/Meta@/package name@=
+{"description": "Package identifier of the package clause."}
+@
+
+@<Chunk@/Language@/Go@/Module@/Meta@=
+{"description": "Meta information of a Go module and its packages."}
+@
+
+@<Chunk@/Language@/Go@/Module@/Meta@/module path@=
+{"description": "Module path of the Go module."}
+@
+
+@<Chunk@/Language@/Go@/Module@/Meta@/go version@=
+{"description": "Minimum Go version of the Go module."}
+@
+
+@<Specialization@/evaluate@/go module file edits@=
+{"description": "Evaluation filter that formats go mod edit flags from the module meta information and requirements."}
 @
 
 The client is the interpreter of a script.
@@ -3348,75 +3288,11 @@ while chunk := connection.recv(64):
 sys.exit(int(status) if status else 1)
 @
 
-@<c included flag@:evaluate@:Language@/Python@/File@/classes@+
-class ModuleMeta(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra='allow')
-    name: str
-    included_flag_format: str
-@
-
-@<c included flag@:evaluate@:Language@/Python@/File@/main@=
-meta = configuration(ModuleMeta, sys.stdin.read())
-sys.stdout.write(meta.included_flag_format % meta.name.upper())
-@~ Tool@/Python@/functions@/configuration @
-
-@<go package name@:evaluate@:Language@/Python@/File@/classes@+
-class ModuleMeta(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra='allow')
-    name: str = pydantic.Field(pattern=r'^[A-Za-z_][A-Za-z0-9_]*$')
-@
-
-@<go package name@:evaluate@:Language@/Python@/File@/main@=
-meta = configuration(ModuleMeta, sys.stdin.read())
-print(meta.name, end='')
-@~ Tool@/Python@/functions@/configuration @
-
 @<go imports@:evaluate@:Language@/Python@/File@/main@=
 paths = sys.stdin.read().strip(' \t\n\r\f\v')
 if paths:
     print(f'import (\n{paths}\n)')
 @
-
-A module path has no blank and does not start with a slash;
-a Go version is 1.N or 1.N.P.
-Further fields are kept for other generators.
-@<go module@:evaluate@:Language@/Python@/File@/classes@+
-class ProjectMeta(pydantic.BaseModel):
-    model_config = pydantic.ConfigDict(extra='allow')
-    module: str = pydantic.Field(pattern=r'^[^\s/]\S*$')
-    go: str = pydantic.Field(pattern=r'^1\.\d+(\.\d+)?$')
-@
-
-@<module path@:go module@:evaluate@:Language@/Python@/File@/main@=
-meta = configuration(ProjectMeta, sys.stdin.read())
-print(meta.module, end='')
-@~ Tool@/Python@/functions@/configuration @
-
-@<go import path@:evaluate@:Language@/Python@/File@/main@=
-directory = sys.stdin.read().strip(' \t\n\r\f\v')
-if (re.search(r'^/|/$|//|\s', directory)
-        or any(part in ('.', '..') for part in directory.split('/'))):
-    fail(f"package directory '{directory}' is not valid")
-module = '@<Language@/Go@/Module@/Meta@/module path@>'
-print(f'{module}/{directory}' if directory else module, end='')
-@~ Tool@/Python@/functions@/fail @
-
-@<Language@/Go@/Module@/Meta@/module path@=
-@<.@/project meta information@|module path@:go module@:evaluate@:Language@/Python@/File@/file@>
-@
-
-@<module file edits@:go module@:evaluate@:Language@/Python@/File@/main@=
-meta = configuration(ProjectMeta, r'''
-@<Language@/Go@/Module@/Meta@/project meta information@>
-''')
-print(f'-module={meta.module}\n-go={meta.go}')
-for line in sys.stdin.read().splitlines():
-    fields = line.split()
-    if len(fields) == 2:
-        print(f'-require={fields[0]}@@{fields[1]}')
-    elif fields:
-        fail(f"requirement '{line.strip()}' is not a module path and a version")
-@~ Tool@/Python@/functions@/configuration @~ Tool@/Python@/functions@/fail @
 
 A long name follows two hyphens in the usage lines and the manpage of every structure.
 @<command line@:evaluate@:Language@/Python@/File@/constants@+
@@ -3903,3 +3779,62 @@ for opt in syntax.usages[0].options:
 @<usage literal@:go@:command line@:evaluate@:Language@/Python@/File@/main@=
 print(go_string(sys.stdin.read()), end='')
 @
+
+@<c included flag@:evaluate@:Language@/Python@/File@/main@=
+name = sys.stdin.read().strip(' \t\n\r\f\v')
+if not re.match(r'^[A-Za-z0-9_]+$', name):
+    fail(f"module name '{name}' is not valid")
+print(f'_MODULE_{name.upper()}', end='')
+@~ Tool@/Python@/functions@/fail @
+
+@<go import path@:evaluate@:Language@/Python@/File@/main@=
+directory = sys.stdin.read().strip(' \t\n\r\f\v')
+if (re.search(r'^/|/$|//|\s', directory)
+        or any(part in ('.', '..') for part in directory.split('/'))):
+    fail(f"package directory '{directory}' is not valid")
+module = r'''
+@<Language@/Go@/Module@/Meta@/module path@>
+'''.strip(' \t\n\r\f\v')
+if not re.match(r'^[^\s/]\S*$', module):
+    fail(f"module path '{module}' is not valid")
+print(f'{module}/{directory}' if directory else module, end='')
+@~ Tool@/Python@/functions@/fail @
+
+@<go module file edits@:evaluate@:Language@/Python@/File@/main@=
+module = r'''
+@<Language@/Go@/Module@/Meta@/module path@>
+'''.strip(' \t\n\r\f\v')
+if not re.match(r'^[^\s/]\S*$', module):
+    fail(f"module path '{module}' is not valid")
+go = r'''
+@<Language@/Go@/Module@/Meta@/go version@>
+'''.strip(' \t\n\r\f\v')
+if not re.match(r'^1\.\d+(\.\d+)?$', go):
+    fail(f"Go version '{go}' is not valid")
+print(f'-module={module}\n-go={go}')
+for line in sys.stdin.read().splitlines():
+    fields = line.split()
+    if len(fields) == 2:
+        print(f'-require={fields[0]}@@{fields[1]}')
+    elif fields:
+        fail(f"requirement '{line.strip()}' is not a module path and a version")
+@~ Tool@/Python@/functions@/fail @
+
+A Go project is one Go module: packages in directories below the module root,
+with go.mod and go.sum in the module file directory, where the go command manages them.
+One node holds one project, so the blocks of this module carry no label,
+and every file of the node sees the same module.
+A package is a label, as in the Go file structure,
+and each file of a package carries that label with a label of its own.
+A command is a package whose rightmost label is command;
+by convention its files live in cmd, in a directory named after the command.
+A test file is one more file of its package, named after the file it tests with _test,
+and it adds testing to its own import paths.
+Declare every Go file in the file set go module, and map the module file directory into it,
+so the project checks see the whole project.
+
+example.com/project stands in as the module path until a project sets its own.
+@<Language@/Go@/Module@/Meta@/module path@=example.com/project@
+
+The minimum Go version written to go.mod.
+@<Language@/Go@/Module@/Meta@/go version@=1.24@

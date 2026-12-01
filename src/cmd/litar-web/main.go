@@ -28,6 +28,19 @@ var command struct {
 //go:embed index.html
 var indexHTML []byte
 
+type cmdWriter struct {
+	io.WriteCloser
+	cmd *exec.Cmd
+}
+
+func (w *cmdWriter) Close() error {
+	err := w.WriteCloser.Close()
+	if werr := w.cmd.Wait(); err == nil {
+		err = werr
+	}
+	return err
+}
+
 func main() {
 	flag.StringVar(&command.flags.addr, "addr", "127.0.0.1:8080", "address to listen on")
 	flag.StringVar(&command.flags.litar, "litar", "litar", "litar binary that serves the compositions")
@@ -73,8 +86,29 @@ func connect(litar, file string) (*mcp.ClientSession, error) {
 	}
 	cmd := exec.Command(litar, args...)
 	cmd.Stderr = os.Stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "litar-web", Version: "0.1.0"}, nil)
-	return client.Connect(context.Background(), &mcp.CommandTransport{Command: cmd}, nil)
+	session, err := client.Connect(context.Background(), &mcp.IOTransport{
+		Reader:        io.NopCloser(stdout),
+		Writer:        &cmdWriter{WriteCloser: stdin, cmd: cmd},
+		MaxLineLength: -1,
+	}, nil)
+	if err != nil {
+		stdin.Close()
+		cmd.Wait()
+		return nil, err
+	}
+	return session, nil
 }
 
 func serveIndex(w http.ResponseWriter, r *http.Request) {

@@ -10,7 +10,6 @@ import (
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -1567,24 +1566,7 @@ func fileTreeWith(blocks []Block, mappings []Mapping, meta metaInfo) treeJSON {
 			cur.addLeaf(last)
 			continue
 		}
-		dir := cur.addSub(last)
-		_ = filepath.WalkDir(f.origin, func(p string, d os.DirEntry, err error) error {
-			rel, relErr := filepath.Rel(f.origin, p)
-			if err != nil || relErr != nil || rel == "." {
-				return nil
-			}
-			names := strings.Split(filepath.ToSlash(rel), "/")
-			at := dir
-			for _, name := range names[:len(names)-1] {
-				at = at.addSub(name)
-			}
-			if d.IsDir() {
-				at.addSub(names[len(names)-1])
-			} else {
-				at.addLeaf(names[len(names)-1])
-			}
-			return nil
-		})
+		cur.addSub(last)
 	}
 	tree := root.treeWith("/", meta.files[pathKey(nil)], nil,
 		func(path []Name) string { return meta.files[pathKey(path)] },

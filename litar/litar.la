@@ -2853,10 +2853,6 @@ Text is shown with line numbers; any other content is only measured and offered 
 @<filter@:litar@:Language@/Go@/File@/import paths@+
 "path/filepath"
 @
-
-@<mcp@:litar@:Language@/Go@/File@/import paths@+
-"path/filepath"
-@
 @<parse@:litar@:Language@/Go@/File@/import paths@+
 "bytes"
 @
@@ -4143,7 +4139,7 @@ const mntForce = 0x80000
 @
 
 @<Chunk@/Project@/litar@/MCP Server@/add each file of 'cat' to 'root', its directories as branches@=
-{"description": "Inserts each catalog entry into the file tree by splitting its slash-separated path into branch nodes, adding non-directory and archive files as leaves and walking mapped host directories."}
+{"description": "Inserts each catalog entry into the file tree by splitting its slash-separated path into branch nodes, adding non-directory and archive files as leaves and mapped directories as empty branches."}
 @
 
 @<Chunk@/Project@/litar@/MCP Server@/add each item of 'blocks' to 'root', its domains as branches@=
@@ -4152,10 +4148,6 @@ const mntForce = 0x80000
 
 @<Chunk@/Project@/litar@/MCP Server@/add the file chunk of 'b' to 'root' below File@=
 {"description": "Places a file block's chunk under the reserved File subtree by splitting its path on slashes into directory branches and a final file leaf."}
-@
-
-@<Chunk@/Project@/litar@/MCP Server@/add the files below the origin of 'f' to the branch 'last' of 'cur'@=
-{"description": "Walks a mapped directory's host origin with filepath.WalkDir to populate subdirectories and file leaves under its tree branch, leaving missing or unreadable directories as empty branches."}
 @
 
 @<Chunk@/Project@/litar@/MCP Server@/add the label path of 'labels' under 'root', the last label first@=
@@ -11530,6 +11522,8 @@ func copyPath(p []string) []string {
 @? Project@/litar@/Go@/functions@/litar.copyPath @
 
 The stderr of litar passes through, so its errors reach the terminal of litar-web.
+IOTransport with MaxLineLength -1 removes the 16 MiB inbound JSON-RPC frame cap
+that CommandTransport enforces, so large resources never close the session.
 @<litar-web@:command@:Language@/Go@/File@/functions@+
 func connect(litar, file string) (*mcp.ClientSession, error) {
 	args := []string{"-a"}
@@ -11538,11 +11532,32 @@ func connect(litar, file string) (*mcp.ClientSession, error) {
 	}
 	cmd := exec.Command(litar, args...)
 	cmd.Stderr = os.Stderr
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
 	client := mcp.NewClient(&mcp.Implementation{Name: "litar-web", Version: "0.1.0"}, nil)
-	return client.Connect(context.Background(), &mcp.CommandTransport{Command: cmd}, nil)
+	session, err := client.Connect(context.Background(), &mcp.IOTransport{
+		Reader:        io.NopCloser(stdout),
+		Writer:        &cmdWriter{WriteCloser: stdin, cmd: cmd},
+		MaxLineLength: -1,
+	}, nil)
+	if err != nil {
+		stdin.Close()
+		cmd.Wait()
+		return nil, err
+	}
+	return session, nil
 }
 
-@? Project@/litar@/Go@/functions@/litar-web.connect @
+@? Project@/litar@/Go@/functions@/litar-web.connect @~ Project@/litar@/Go@/types@/litar-web.cmdWriter @
 
 HTTP handler that serves the embedded indexHTML page with a UTF-8 HTML content type.
 @<litar-web@:command@:Language@/Go@/File@/functions@+
@@ -13584,8 +13599,8 @@ func TestDependInheritedLabels(t *testing.T) {
 
 @? Project@/litar@/Go@/functions@/litar.TestDependInheritedLabels @~ Project@/litar@/Go@/functions@/litar.blockDepends @~ Project@/litar@/Go@/functions@/litar.ParseArchive @~ Project@/litar@/Go@/functions@/litar.ParseChunkRef @
 
-A mapped directory shows in the file tree with the files of the host below it,
-and each of them is read through its file resource.
+A mapped directory shows in the file tree as an empty branch without walking its host files,
+and files below it are not exposed as file resources.
 @<mcp test@:litar@:Language@/Go@/File@/functions@+
 func TestMCPMappedDirectory(t *testing.T) {
 	f := newMCPFixture(t, "@@[a.txt@@=a@@\n")
@@ -13596,14 +13611,19 @@ func TestMCPMappedDirectory(t *testing.T) {
 	f.tool("map_file", "path", "in/", "origin", "host")
 	f.tool("map_file", "path", "later/", "origin", "missing")
 	tree := readResource(t, f.ctx, f.session, "tree://file/"+f.c+"/"+f.n)
-	for _, want := range []string{`"name":"in"`, `"name":"sub"`, `"name":"data.txt"`, `"name":"later"`} {
+	for _, want := range []string{`"name":"in"`, `"name":"later"`} {
 		if !strings.Contains(tree, want) {
 			t.Fatalf("missing %s in %s", want, tree)
 		}
 	}
+	for _, unwanted := range []string{`"name":"sub"`, `"name":"data.txt"`} {
+		if strings.Contains(tree, unwanted) {
+			t.Fatalf("unexpected %s in %s", unwanted, tree)
+		}
+	}
 	uri := "file://" + f.c + "/" + f.n + "/" + refOf("file", "in", "sub", "data.txt")
-	if got := readResource(t, f.ctx, f.session, uri); got != "inside" {
-		t.Fatalf("file of the mapped directory %q", got)
+	if _, err := f.session.ReadResource(f.ctx, &mcp.ReadResourceParams{URI: uri}); err == nil || !strings.Contains(err.Error(), "unknown file") {
+		t.Fatalf("expected unknown file error for host file under mapped directory, got %v", err)
 	}
 }
 
@@ -18612,8 +18632,8 @@ func fileTreeWith(blocks []Block, mappings []Mapping, meta metaInfo) treeJSON {
 
 @~ Project@/litar@/Go@/functions@/litar.assignRefs @~ Project@/litar@/Go@/functions@/litar.buildCatalog @? Project@/litar@/Go@/functions@/litar.fileTreeWith @~ Project@/litar@/Go@/functions@/litar.joinPath @~ Project@/litar@/Go@/functions@/litar.newNest @~ Project@/litar@/Go@/functions@/litar.pathKey @~ Project@/litar@/Go@/methods@/litar.nest.treeWith @~ Project@/litar@/Go@/types@/litar.Block @~ Project@/litar@/Go@/types@/litar.Mapping @~ Project@/litar@/Go@/types@/litar.Name @~ Project@/litar@/Go@/types@/litar.metaInfo @~ Project@/litar@/Go@/types@/litar.treeJSON @
 
-A mapped directory is a branch, like the directory of an archive file; the files below it
-are listed from the host each time, since filters and other programs write them.
+A mapped directory is an empty branch: its host files are not walked,
+so mapping a large workspace does not blow up the file tree.
 @<Project@/litar@/MCP Server@/add each file of 'cat' to 'root', its directories as branches@=
 for _, path := range cat.order {
 	parts := strings.Split(path, "/")
@@ -18627,30 +18647,8 @@ for _, path := range cat.order {
 		cur.addLeaf(last)
 		continue
 	}
-	@<Project@/litar@/MCP Server@/add the files below the origin of 'f' to the branch 'last' of 'cur'@>
+	cur.addSub(last)
 }
-@~ Project@/litar@/Go@/methods@/litar.nest.addLeaf @~ Project@/litar@/Go@/methods@/litar.nest.addSub @
-A directory that is missing or cannot be read is an empty branch: a filter creates it
-when it first runs, and the tree must not fail before that.
-@<Project@/litar@/MCP Server@/add the files below the origin of 'f' to the branch 'last' of 'cur'@=
-dir := cur.addSub(last)
-_ = filepath.WalkDir(f.origin, func(p string, d os.DirEntry, err error) error {
-	rel, relErr := filepath.Rel(f.origin, p)
-	if err != nil || relErr != nil || rel == "." {
-		return nil
-	}
-	names := strings.Split(filepath.ToSlash(rel), "/")
-	at := dir
-	for _, name := range names[:len(names)-1] {
-		at = at.addSub(name)
-	}
-	if d.IsDir() {
-		at.addSub(names[len(names)-1])
-	} else {
-		at.addLeaf(names[len(names)-1])
-	}
-	return nil
-})
 @~ Project@/litar@/Go@/methods@/litar.nest.addLeaf @~ Project@/litar@/Go@/methods@/litar.nest.addSub @
 
 Builds the MCP item tree grouped by domain from all items referenced or defined in the blocks, attaching descriptions from meta and refs.
@@ -20954,3 +20952,32 @@ func TestCLICommandAndMappings(t *testing.T) {
 }
 
 @~ Project@/litar@/Go@/functions@/litar.composerDoc @~ Project@/litar@/Go@/functions@/litar.fuseAvailable @~ Project@/litar@/Go@/functions@/litar.run @~ Project@/litar@/Go@/functions@/litar.runOut @~ Project@/litar@/Go@/functions@/litar.writeFile @~ Project@/litar@/Go@/types@/litar.Options @
+Wraps the stdin pipe of the litar subprocess so closing the transport closes stdin
+and waits for the subprocess to exit.
+@<litar-web@:command@:Language@/Go@/File@/types@+
+type cmdWriter struct {
+	io.WriteCloser
+	cmd *exec.Cmd
+}
+
+@? Project@/litar@/Go@/types@/litar-web.cmdWriter @
+
+Closes the subprocess stdin pipe and waits for the litar process to exit.
+@<litar-web@:command@:Language@/Go@/File@/methods@+
+func (w *cmdWriter) Close() error {
+	err := w.WriteCloser.Close()
+	if werr := w.cmd.Wait(); err == nil {
+		err = werr
+	}
+	return err
+}
+
+@? Project@/litar@/Go@/methods@/litar-web.cmdWriter.Close @~ Project@/litar@/Go@/types@/litar-web.cmdWriter @
+
+@<Index@/Project@/litar@/Go@/types@/litar-web.cmdWriter@=
+{"description": "WriteCloser wrapping the stdin pipe of the spawned litar subprocess so Close waits for process exit."}
+@
+
+@<Index@/Project@/litar@/Go@/methods@/litar-web.cmdWriter.Close@=
+{"description": "Closes the litar subprocess stdin pipe and waits for the process to exit."}
+@

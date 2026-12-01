@@ -2711,7 +2711,8 @@ A command with one usage may give its options and arguments at the top level ins
 An option is a switch when its type is bool; any other type takes a value,
 shown by its argument name, or by its own name, in upper case.
 The type is bool, string, int, int64, uint, uint64, or float64,
-and a default must suit it. A hidden option is left out of usage lines.
+and a default must suit it. A repeatable option collects every value given to it
+(string type, no default). A hidden option is left out of usage lines.
 A structure rejects the features its language does not support.
 
 {
@@ -2728,6 +2729,7 @@ A structure rejects the features its language does not support.
                     default: DEFAULT (optional),
                     description: DESCRIPTION (optional),
                     hide: HIDDEN_FROM_USAGE (optional),
+                    repeatable: REPEATABLE (optional, false by default),
                 },
                 ...
             ],
@@ -2739,7 +2741,6 @@ A structure rejects the features its language does not support.
         ...
     ],
 }
-
 @<UI@/Command Line@/invocation syntax@=
 {}
 @~ UI@/Command Line@/Python@/classes@/InvocationSyntax @
@@ -3326,10 +3327,16 @@ class Option(pydantic.BaseModel):
     default: bool | int | float | str | None = None
     description: str = ''
     hide: bool = False
+    repeatable: bool = False
 
     @pydantic.model_validator(mode='after')
     def check_default(self):
-        if self.default is not None and not valid_option_default(self.type, self.default):
+        if self.repeatable:
+            if self.type != 'string':
+                raise ValueError(f'repeatable option {self.name!r} must have type string')
+            if self.default is not None:
+                raise ValueError(f'repeatable option {self.name!r} cannot have a default')
+        elif self.default is not None and not valid_option_default(self.type, self.default):
             raise ValueError(f'default {self.default!r} does not suit type {self.type}')
         return self
 @? UI@/Command Line@/Python@/classes@/Option @
@@ -3423,7 +3430,11 @@ syntax = configuration(InvocationSyntax, sys.stdin.read())
 
 def usage_line(usage):
     words = [syntax.name]
-    words += [f'[{option_with_value(opt)}]' for opt in usage.options if not opt.hide]
+    words += [
+        f'[{option_with_value(opt)}]' + ('...' if opt.repeatable else '')
+        for opt in usage.options
+        if not opt.hide
+    ]
     words += map(placeholder, usage.arguments)
     return ' '.join(words)
 
@@ -3472,7 +3483,11 @@ syntax = configuration(InvocationSyntax, sys.stdin.read())
 
 def usage_lines(usage):
     lines = [f'.B {roff(syntax.name)}']
-    lines += [f'[{bold_option(opt)}]' for opt in usage.options if not opt.hide]
+    lines += [
+        f'[{bold_option(opt)}]' + ('...' if opt.repeatable else '')
+        for opt in usage.options
+        if not opt.hide
+    ]
     lines += [italic(placeholder(arg)) for arg in usage.arguments]
     return lines
 
@@ -3491,7 +3506,7 @@ syntax = configuration(InvocationSyntax, sys.stdin.read())
 print(''.join(map(option_entry, all_options(syntax))), end='')
 @~ UI@/Command Line@/Python@/classes@/InvocationSyntax @~ UI@/Command Line@/Python@/functions@/all_options @~ Tool@/Python@/functions@/configuration @~ UI@/Command Line@/Python@/functions@/italic @~ UI@/Command Line@/Python@/functions@/metavar @~ UI@/Command Line@/Python@/functions@/option_names @~ UI@/Command Line@/Python@/functions@/roff @
 getopt_long stores an option in a field of its own: an int for a switch and a string for a value,
-so an option in C is bool or string, and it has no default.
+so an option in C is bool or string, is not repeatable, and has no default.
 @<c@:command line@:evaluate@:Language@/Python@/File@/classes@+
 class CSyntax(InvocationSyntax):
     @pydantic.model_validator(mode='after')
@@ -3499,6 +3514,8 @@ class CSyntax(InvocationSyntax):
         for opt in all_options(self):
             if opt.type not in ('bool', 'string'):
                 raise ValueError(f'option {opt.name!r} has type {opt.type}; C takes bool or string')
+            if opt.repeatable:
+                raise ValueError(f'option {opt.name!r} is repeatable, which C does not take')
             if opt.default is not None:
                 raise ValueError(f'option {opt.name!r} has a default, which C does not take')
         return self
@@ -3672,6 +3689,7 @@ FLAG_FUNCS = {
 @
 
 The Go field is the option or argument name in camel case; hyphens, underscores, and spaces separate words.
+A Go keyword gets a trailing underscore so common option names like map or type remain valid fields.
 @<go@:command line@:evaluate@:Language@/Python@/File@/functions@+
 def field_name(name):
     parts = [part for part in re.split(r'[-_]+', re.sub(r'\s+', '-', name)) if part]
@@ -3685,7 +3703,7 @@ def take_field(name):
     if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', field):
         raise ValueError(f"name '{name}' is not a Go field")
     if field in GO_KEYWORDS:
-        raise ValueError(f"name '{name}' is a Go keyword")
+        return field + '_'
     return field
 @
 
@@ -3744,7 +3762,8 @@ if usage.options or usage.arguments:
     if usage.options:
         print('flags struct {')
         for opt in usage.options:
-            print(f'{take_field(opt.name)} {opt.type}')
+            go_type = f'[]{opt.type}' if opt.repeatable else opt.type
+            print(f'{take_field(opt.name)} {go_type}')
         print('}')
     if usage.arguments:
         print('arguments struct {')
@@ -3770,10 +3789,16 @@ syntax = configuration(GoSyntax, sys.stdin.read())
 for opt in syntax.usages[0].options:
     field = take_field(opt.name)
     for name in [opt.name] + ([opt.short] if opt.short else []):
-        print(
-            f'flag.{FLAG_FUNCS[opt.type]}(&command.flags.{field}, {go_string(name)}, '
-            f'{go_literal(opt)}, {go_string(opt.description)})'
-        )
+        if opt.repeatable:
+            print(
+                f'flag.Func({go_string(name)}, {go_string(opt.description)}, '
+                f'func(v string) error {{ command.flags.{field} = append(command.flags.{field}, v); return nil }})'
+            )
+        else:
+            print(
+                f'flag.{FLAG_FUNCS[opt.type]}(&command.flags.{field}, {go_string(name)}, '
+                f'{go_literal(opt)}, {go_string(opt.description)})'
+            )
 @~ Tool@/Python@/functions@/configuration @
 
 @<usage literal@:go@:command line@:evaluate@:Language@/Python@/File@/main@=

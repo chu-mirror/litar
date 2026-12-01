@@ -162,6 +162,72 @@ func (c *catalog) file(path string) *catFile {
 	return nil
 }
 
+func (c *catalog) allFiles() ([]viewFile, error) {
+	var out []viewFile
+	for _, path := range c.order {
+		if err := validFilePath(path); err != nil {
+			return nil, err
+		}
+		f := c.files[path]
+		if f == nil || (!f.archive && !f.mapping) {
+			continue
+		}
+		if f.archive && f.mapping || c.conflicts[path] {
+			return nil, fmt.Errorf("file '%s' is defined as both an archive file and a mapping", path)
+		}
+		out = append(out, viewFile{
+			path:       path,
+			executable: f.executable && f.archive,
+			origin:     f.origin,
+			archive:    f.archive,
+			dir:        f.dir && !f.archive,
+			readOnly:   f.readOnly,
+		})
+	}
+	return out, nil
+}
+
+func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	defer func() {
+		e.mu.Lock()
+		fc := e.fuse
+		e.fuse = nil
+		e.mu.Unlock()
+		if fc != nil {
+			fc.close()
+		}
+	}()
+	files, err := e.cat.allFiles()
+	if err != nil {
+		return 1, err
+	}
+	if err := e.tangle(files); err != nil {
+		return 1, err
+	}
+	slot := commandSlotKey(e.composer, e.node, files)
+	mnt, err := e.mountView(slot, files)
+	if err != nil {
+		return 1, err
+	}
+	defer mnt.close()
+
+	// The child must not enter the mount before exec. Until exec it shares
+	// memory with this process, whose FUSE server answers the chdir;
+	// a stop-the-world in between waits for the forking thread forever.
+	cmd := exec.Command("/bin/sh", "-c", `cd "$0" && exec /bin/sh -c "$1"`, mnt.dir, command)
+	cmd.Env = filterEnv()
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
+		if _, ok := err.(*exec.ExitError); ok {
+			return exitStatus(err), nil
+		}
+		return 1, err
+	}
+	return 0, nil
+}
+
 func buildCatalog(chain []Block, mappings []Mapping) *catalog {
 	c := &catalog{
 		files:     map[string]*catFile{},
@@ -372,6 +438,19 @@ func viewSlotKey(composer, node string, ref ChunkRef, view []ViewOp, files []vie
 	for _, op := range view {
 		fmt.Fprintf(h, "%d:%d:%s\n", op.Kind, len(op.Name), op.Name)
 	}
+	for _, f := range files {
+		if !f.archive {
+			fmt.Fprintf(h, "map:%d:%s:%d:%s:%t:%t\n",
+				len(f.path), f.path, len(f.origin), f.origin, f.dir, f.readOnly)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+func commandSlotKey(composer, node string, files []viewFile) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "litar command 1\n%d:%s\n%d:%s\n",
+		len(composer), composer, len(node), node)
 	for _, f := range files {
 		if !f.archive {
 			fmt.Fprintf(h, "map:%d:%s:%d:%s:%t:%t\n",

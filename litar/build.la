@@ -446,7 +446,7 @@ The usage is printed for -h and --help wherever they stand, unless they are the 
 @<Project@/litar@/Tests@/Cases@/help@=
 test_case help
 usage=$(cat <<'END'
-Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [-p EXPRESSION]
+Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [-p EXPRESSION] [-c COMMAND] [-m PATH=ORIGIN]...
 
 -h, --help: print the usage
 -a, --agent: open an MCP server to handle the requests from agents
@@ -456,6 +456,8 @@ Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHU
 -d, --depend CHUNK_REFERENCE: list all blocks that depend on CHUNK_REFERENCE
 -r, --reference ITEM: list all blocks that refer to ITEM
 -p, --print EXPRESSION: evaluate EXPRESSION, and print it
+-c, --command COMMAND: run shell COMMAND under a view of all files
+-m, --map PATH=ORIGIN: map host file or directory ORIGIN at PATH in the view
 END
 )
 prints help "$usage"$'\n' --help
@@ -662,10 +664,14 @@ fails unknown "could not find archive 'nope.la'" -f nope.la -p msg
 Every misuse of the command line fails with its message on stderr and nothing on stdout.
 @<Project@/litar@/Tests@/Cases@/errors@=
 test_case errors litar/tests/cases/errors
-fails none "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, or -a, --agent"
+fails none "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, -c, --command, or -a, --agent"
 fails combine "cannot combine print and literal" -p a -l a
 fails combine-rev "cannot combine print and literal" -l a -p b
+fails combine-cmd "cannot combine print and command" -p a -c true
 fails nofile "missing -f, --file" -p msg
+fails nofile-cmd "missing -f, --file" -c true
+fails map-literal "cannot use -m, --map with literal" -f archive.la -l msg -m a=b
+fails bad-map "invalid mapping 'noeq'" -f archive.la -c true -m noeq
 fails unknown "flag provided but not defined: -t" -t . -p msg
 fails cluster "flag provided but not defined: -al" -al
 fails positional "Usage: litar " archive.la
@@ -782,3 +788,36 @@ done
 The command under test is the binary that the build wrote into the command directory,
 which this node maps from bin of the repository.
 @<litar command@:UI@/Command Line@/Test@/command@=@<Language@/Go@/Module@/Meta@/module directory@>/@<Language@/Go@/Module@/Meta@/command directory@>/litar@
+@<Chunk@/Project@/litar@/Tests@/Cases@/command@=
+{"description": "Acceptance case for -c/--command under a view of all files and -m/--map options."}
+@
+
+@<Project@/litar@/Tests@/case results@+
+@<.@/Cases@/command@>
+@
+
+-c/--command runs a shell command under a view containing all files, supports repeatable -m/--map
+for host files and directories, and passes through the command's exit status; the case needs FUSE.
+@<Project@/litar@/Tests@/Cases@/command@=
+test_case command litar/tests/cases/fuse
+if [ "$(uname -s)" = Darwin ]; then
+	[ -x /Library/Filesystems/macfuse.fs/Contents/Resources/mount_macfuse ] ||
+	[ -x /Library/Filesystems/osxfuse.fs/Contents/Resources/mount_osxfuse ] ||
+	skip "no macFUSE"
+else
+	[ -e /dev/fuse ] || skip "no /dev/fuse"
+fi
+prints all-files $'hello worldyes\n' -f archive.la -c 'cat hello.txt && test -x run.sh && echo yes'
+printf 'mapped-in\n' > "$work/in.txt"
+prints map-file $'mapped-in\n' -f archive.la -m "in.txt=$work/in.txt" -c 'cat in.txt'
+prints map-dir $'mapped-in\n' -f archive.la -m "in.txt=$work/in.txt" -m "out/=$work/out-dir" -c 'cp in.txt out/copied.txt && cat out/copied.txt'
+checks=$((checks + 1))
+if [ "$(cat "$work/out-dir/copied.txt" 2>/dev/null)" != "mapped-in" ]; then
+	miss map-dir-host "host file missing or wrong"
+fi
+prints print-map 'hello world' -f archive.la -m "in.txt=$work/in.txt" -p '@@|show@@,hello.txt@@,in.txt'
+run -f archive.la -c 'exit 7'
+if [ "$status" -ne 7 ] || [ -s "$work/out" ] || [ -s "$work/err" ]; then
+	miss exit-code "status=$status" "$work/err"
+fi
+@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @

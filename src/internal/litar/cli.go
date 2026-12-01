@@ -7,13 +7,15 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 )
 
-const missingAction = "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, or -a, --agent"
+const missingAction = "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, -c, --command, or -a, --agent"
 
 var modeOrder = []string{
-	"print", "literal", "effective", "depend", "reference", "agent",
+	"print", "literal", "effective", "depend", "reference", "command", "agent",
 }
 
 type Options struct {
@@ -24,6 +26,8 @@ type Options struct {
 	Depend    string
 	Reference string
 	Print     string
+	Command   string
+	Map       []string
 }
 
 func Main(opts Options) int {
@@ -35,10 +39,10 @@ func Main(opts Options) int {
 		os.Exit(128 + int(sig.(syscall.Signal)))
 	}()
 	filterCacheDir = cacheDirFromEnv()
-	return run(opts, os.Stdout, os.Stderr)
+	return run(opts, os.Stdin, os.Stdout, os.Stderr)
 }
 
-func run(opts Options, stdout, stderr io.Writer) int {
+func run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	fail := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "Error: "+format+"\n", a...)
 		return 1
@@ -50,6 +54,7 @@ func run(opts Options, stdout, stderr io.Writer) int {
 		"effective": opts.Effective,
 		"depend":    opts.Depend,
 		"reference": opts.Reference,
+		"command":   opts.Command,
 	}
 	for _, name := range modeOrder {
 		given := operands[name] != ""
@@ -67,6 +72,9 @@ func run(opts Options, stdout, stderr io.Writer) int {
 	if mode == "" {
 		return fail("%s", missingAction)
 	}
+	if len(opts.Map) > 0 && mode != "command" && mode != "print" {
+		return fail("cannot use -m, --map with %s", mode)
+	}
 
 	archive := opts.File
 	sawFile := archive != ""
@@ -74,6 +82,10 @@ func run(opts Options, stdout, stderr io.Writer) int {
 		return fail("missing -f, --file")
 	}
 
+	cliMaps, err := parseCLIMappings(opts.Map)
+	if err != nil {
+		return fail("%s", err.Error())
+	}
 	var (
 		world *World
 		node  string
@@ -98,7 +110,15 @@ func run(opts Options, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	text, err := dispatch(world, node, mode, operand, stderr)
+	if mode == "command" {
+		code, err := runCommand(world, node, operand, cliMaps, stdin, stdout, stderr)
+		if err != nil {
+			return fail("%s", err.Error())
+		}
+		return code
+	}
+
+	text, err := dispatch(world, node, mode, operand, cliMaps, stderr)
 	if err != nil {
 		return fail("%s", err.Error())
 	}
@@ -108,7 +128,7 @@ func run(opts Options, stdout, stderr io.Writer) int {
 	return 0
 }
 
-func dispatch(world *World, node, mode, operand string, stderr io.Writer) (string, error) {
+func dispatch(world *World, node, mode, operand string, cliMaps []Mapping, stderr io.Writer) (string, error) {
 	if node == "" {
 		var err error
 		node, err = world.rootName()
@@ -134,6 +154,7 @@ func dispatch(world *World, node, mode, operand string, stderr io.Writer) (strin
 		if err != nil {
 			return "", err
 		}
+		maps = append(maps, cliMaps...)
 		ev := NewEvaluator(chain, maps, stderr)
 		ev.setIdentity(world.Composer, node)
 		return ev.Eval(ref, filters)
@@ -164,4 +185,52 @@ func dispatch(world *World, node, mode, operand string, stderr io.Writer) (strin
 	default:
 		return "", fmt.Errorf("unknown option '%s'", mode)
 	}
+}
+
+func parseCLIMappings(specs []string) ([]Mapping, error) {
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	out := make([]Mapping, 0, len(specs))
+	for _, spec := range specs {
+		path, origin, ok := strings.Cut(spec, "=")
+		if !ok || path == "" || origin == "" {
+			return nil, fmt.Errorf("invalid mapping '%s'", spec)
+		}
+		check, _ := strings.CutSuffix(path, "/")
+		if err := validFilePath(check); err != nil {
+			return nil, err
+		}
+		absOrigin, err := filepath.Abs(origin)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Mapping{
+			Path:   path,
+			Origin: absOrigin,
+		})
+	}
+	return out, nil
+}
+
+func runCommand(world *World, node, command string, cliMaps []Mapping, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if node == "" {
+		var err error
+		node, err = world.rootName()
+		if err != nil {
+			return 1, err
+		}
+	}
+	chain, err := world.Chain(node)
+	if err != nil {
+		return 1, err
+	}
+	maps, err := world.Mappings(node)
+	if err != nil {
+		return 1, err
+	}
+	maps = append(maps, cliMaps...)
+	ev := NewEvaluator(chain, maps, stderr)
+	ev.setIdentity(world.Composer, node)
+	return ev.RunCommand(command, stdin, stdout, stderr)
 }

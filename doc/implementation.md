@@ -261,7 +261,7 @@ Tests that require FUSE skip automatically when `/dev/fuse` (Linux) or macFUSE (
 # Command line
 
 ```
-Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [-p EXPRESSION]
+Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [-p EXPRESSION] [-c COMMAND] [-m PATH=ORIGIN]...
 
 -h, --help: print the usage
 -a, --agent: open an MCP server to handle the requests from agents
@@ -271,6 +271,8 @@ Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHU
 -d, --depend CHUNK_REFERENCE: list all blocks that depend on CHUNK_REFERENCE
 -r, --reference ITEM: list all blocks that refer to ITEM
 -p, --print EXPRESSION: evaluate EXPRESSION, and print it
+-c, --command COMMAND: run shell COMMAND under a view of all files
+-m, --map PATH=ORIGIN: map host file or directory ORIGIN at PATH in the view
 ```
 
 - The command is a command of the Go ground: Go's `flag` package parses the invocation
@@ -282,14 +284,22 @@ Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHU
 - `-h`, `-help`, or `--help` prints the usage on stdout and exits 0, unless it is the value
   of another option. An unknown flag prints the error and the usage on stderr and exits 2;
   a positional argument prints the usage on stderr and exits 1.
-- A repeated option keeps its last value.
+- A repeated option keeps its last value, except `-m, --map`, which is repeatable and collects
+  every `PATH=ORIGIN` mapping.
 - `ARCHIVE` is a path to a `.la` archive file; `CHUNK_REFERENCE`, `EXPRESSION`, and `ITEM`
   follow the command-line syntax in [syntax.md](syntax.md).
 - An action is given by a non-empty operand. Exactly one action (`-p`, `-l`, `-e`, `-d`, `-r`,
-  or `-a`) may be given per invocation.
+  `-c`, or `-a`) may be given per invocation.
   Combining two actions fails with `cannot combine <first> and <second>`, naming the earlier
-  action in the order `print`, `literal`, `effective`, `depend`, `reference`, `agent`.
+  action in the order `print`, `literal`, `effective`, `depend`, `reference`, `command`, `agent`.
 - `-f` is required for every action except `-a`.
+- `-c, --command COMMAND` tangles every archive file and mapping of the node's chain (plus any
+  `-m, --map` mappings), mounts a FUSE view containing all of them, runs `/bin/sh -c COMMAND`
+  inside it with `stdin`, `stdout`, and `stderr` attached directly, and exits with the command's
+  exit status.
+- `-m, --map PATH=ORIGIN` maps host file or directory `ORIGIN` (resolved relative to the current
+  working directory) at `PATH` in the view (a trailing `/` on `PATH` marks a directory mapping,
+  consistent with `composer.json`). It may be repeated and is accepted in `-c` and `-p` modes.
 - `-a -f ARCHIVE` starts the MCP server with `ARCHIVE`'s composition already imported;
   `-a` alone starts the server with no compositions imported.
 

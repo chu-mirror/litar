@@ -11,7 +11,7 @@ Go module structure brings them in step with this chunk and adds the indirect re
 Defines the canonical display order of CLI action modes.
 @<cli@:litar@:Language@/Go@/File@/variables@+
 var modeOrder = []string{
-	"print", "literal", "effective", "depend", "reference", "agent",
+	"print", "literal", "effective", "depend", "reference", "command", "agent",
 }
 
 @? Project@/litar@/Go@/variables@/litar.modeOrder @
@@ -1050,15 +1050,18 @@ os.Exit(litar.Main(litar.Options{
 	Depend:    command.flags.depend,
 	Reference: command.flags.reference,
 	Print:     command.flags.print,
+	Command:   command.flags.command,
+	Map:       command.flags.map_,
 }))
 @~ Project@/litar@/Go@/functions@/litar.Main @~ Project@/litar@/Go@/types@/litar.Options @
 Error message reported when the CLI is invoked without specifying any action flag.
 @<cli@:litar@:Language@/Go@/File@/constants@=
-const missingAction = "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, or -a, --agent"
+const missingAction = "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, -c, --command, or -a, --agent"
 
 @? Project@/litar@/Go@/constants@/litar.missingAction @
 
 Options is the command line of litar after parsing. An action is given by a non-empty operand; Agent takes none.
+Map holds repeatable PATH=ORIGIN view mappings for command and print modes.
 The command litar parses its command line with the flag package and passes the result here.
 @<cli@:litar@:Language@/Go@/File@/types@+
 type Options struct {
@@ -1069,6 +1072,8 @@ type Options struct {
 	Depend    string
 	Reference string
 	Print     string
+	Command   string
+	Map       []string
 }
 
 @? Project@/litar@/Go@/types@/litar.Options @
@@ -1085,6 +1090,8 @@ type Options struct {
 "io"
 "os"
 "os/signal"
+"path/filepath"
+"strings"
 "syscall"
 @
 The default address is on the loopback interface,
@@ -1168,6 +1175,21 @@ An action is chosen by giving its operand; agent takes none.
             type: 'string',
             argument: 'expression',
             description: 'evaluate EXPRESSION, and print it',
+        },
+        {
+            name: 'command',
+            short: 'c',
+            type: 'string',
+            argument: 'command',
+            description: 'run shell COMMAND under a view of all files',
+        },
+        {
+            name: 'map',
+            short: 'm',
+            type: 'string',
+            argument: 'path=origin',
+            repeatable: true,
+            description: 'map host file or directory ORIGIN at PATH in the view',
         },
     ],
 }
@@ -11740,7 +11762,7 @@ Test helper that executes the CLI run function with buffered stdout and stderr a
 func runOut(t *testing.T, opts Options) (int, string, string) {
 	t.Helper()
 	var out, err bytes.Buffer
-	code := run(opts, &out, &err)
+	code := run(opts, nil, &out, &err)
 	return code, out.String(), err.String()
 }
 
@@ -11756,7 +11778,15 @@ func TestCLIErrors(t *testing.T) {
 		{Options{File: "a.la"}, missingAction},
 		{Options{Print: "a", Literal: "a"}, "cannot combine print and literal"},
 		{Options{Reference: "a", Agent: true}, "cannot combine reference and agent"},
+		{Options{Print: "a", Command: "echo hi"}, "cannot combine print and command"},
+		{Options{Command: "echo hi", Agent: true}, "cannot combine command and agent"},
 		{Options{Print: "msg"}, "missing -f, --file"},
+		{Options{Command: "echo hi"}, "missing -f, --file"},
+		{Options{File: "a.la", Literal: "msg", Map: []string{"x=y"}}, "cannot use -m, --map with literal"},
+		{Options{File: "a.la", Command: "true", Map: []string{"noeq"}}, "invalid mapping 'noeq'"},
+		{Options{File: "a.la", Command: "true", Map: []string{"=origin"}}, "invalid mapping '=origin'"},
+		{Options{File: "a.la", Command: "true", Map: []string{"path="}}, "invalid mapping 'path='"},
+		{Options{File: "a.la", Command: "true", Map: []string{"../bad=origin"}}, "invalid file path '../bad'"},
 	}
 	for _, tc := range cases {
 		code, out, err := runOut(t, tc.opts)
@@ -12264,14 +12294,14 @@ func Main(opts Options) int {
 		os.Exit(128 + int(sig.(syscall.Signal)))
 	}()
 	filterCacheDir = cacheDirFromEnv()
-	return run(opts, os.Stdout, os.Stderr)
+	return run(opts, os.Stdin, os.Stdout, os.Stderr)
 }
 
 @~ Project@/litar@/Go@/functions@/litar.DetachMounts @? Project@/litar@/Go@/functions@/litar.Main @~ Project@/litar@/Go@/functions@/litar.cacheDirFromEnv @~ Project@/litar@/Go@/functions@/litar.run @~ Project@/litar@/Go@/types@/litar.Options @~ Project@/litar@/Go@/variables@/litar.filterCacheDir @
 
 Every error is reported as one line on stderr, and run exits with status 1.
 @<cli@:litar@:Language@/Go@/File@/functions@+
-func run(opts Options, stdout, stderr io.Writer) int {
+func run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	fail := func(format string, a ...any) int {
 		fmt.Fprintf(stderr, "Error: "+format+"\n", a...)
 		return 1
@@ -12289,6 +12319,10 @@ func run(opts Options, stdout, stderr io.Writer) int {
 @? Project@/litar@/Go@/functions@/litar.run @~ Project@/litar@/Go@/types@/litar.Options @
 
 @<Project@/litar@/Command Line@/run the action chosen by 'mode'@=
+cliMaps, err := parseCLIMappings(opts.Map)
+if err != nil {
+	return fail("%s", err.Error())
+}
 var (
 	world *World
 	node  string
@@ -12297,8 +12331,16 @@ var (
 
 @<Project@/litar@/Command Line@/serve agents in agent mode@>
 
+if mode == "command" {
+	code, err := runCommand(world, node, operand, cliMaps, stdin, stdout, stderr)
+	if err != nil {
+		return fail("%s", err.Error())
+	}
+	return code
+}
+
 @<Project@/litar@/Command Line@/dispatch 'mode' and write the result to 'stdout'@>
-@~ Project@/litar@/Go@/types@/litar.World @
+@~ Project@/litar@/Go@/functions@/litar.parseCLIMappings @~ Project@/litar@/Go@/functions@/litar.runCommand @~ Project@/litar@/Go@/types@/litar.World @
 
 @<Project@/litar@/Command Line@/load 'world' and 'node' from 'archive'@=
 if sawFile {
@@ -12311,7 +12353,7 @@ if sawFile {
 @~ Project@/litar@/Go@/functions@/litar.FindArchive @
 
 @<Project@/litar@/Command Line@/dispatch 'mode' and write the result to 'stdout'@=
-text, err := dispatch(world, node, mode, operand, stderr)
+text, err := dispatch(world, node, mode, operand, cliMaps, stderr)
 if err != nil {
 	return fail("%s", err.Error())
 }
@@ -12323,6 +12365,7 @@ return 0
 
 Only one action is allowed. Two actions are reported in the order of modeOrder,
 so the message does not depend on the order of the arguments.
+CLI mappings (-m, --map) are accepted only in command and print modes.
 @<Project@/litar@/Command Line@/choose 'mode' and 'operand' from the actions given in 'opts'@=
 operands := map[string]string{
 	"print":     opts.Print,
@@ -12330,6 +12373,7 @@ operands := map[string]string{
 	"effective": opts.Effective,
 	"depend":    opts.Depend,
 	"reference": opts.Reference,
+	"command":   opts.Command,
 }
 for _, name := range modeOrder {
 	given := operands[name] != ""
@@ -12347,6 +12391,9 @@ for _, name := range modeOrder {
 if mode == "" {
 	return fail("%s", missingAction)
 }
+if len(opts.Map) > 0 && mode != "command" && mode != "print" {
+	return fail("cannot use -m, --map with %s", mode)
+}
 @~ Project@/litar@/Go@/constants@/litar.missingAction @~ Project@/litar@/Go@/variables@/litar.modeOrder @
 
 The agent mode may start without an archive; compositions can be imported later.
@@ -12359,7 +12406,7 @@ if mode != "agent" && !sawFile {
 Printing evaluates the whole chain of the node; the listings show only what a reader of
 the node sees, which a select field narrows.
 @<cli@:litar@:Language@/Go@/File@/functions@+
-func dispatch(world *World, node, mode, operand string, stderr io.Writer) (string, error) {
+func dispatch(world *World, node, mode, operand string, cliMaps []Mapping, stderr io.Writer) (string, error) {
 	@<Project@/litar@/Command Line@/resolve an empty 'node' to the root node@>
 	read := world.Visible
 	if mode == "print" {
@@ -12376,7 +12423,7 @@ func dispatch(world *World, node, mode, operand string, stderr io.Writer) (strin
 	}
 }
 
-@? Project@/litar@/Go@/functions@/litar.dispatch @~ Project@/litar@/Go@/methods@/litar.World.Chain @~ Project@/litar@/Go@/methods@/litar.World.Visible @~ Project@/litar@/Go@/types@/litar.World @
+@? Project@/litar@/Go@/functions@/litar.dispatch @~ Project@/litar@/Go@/methods@/litar.World.Chain @~ Project@/litar@/Go@/methods@/litar.World.Visible @~ Project@/litar@/Go@/types@/litar.Mapping @~ Project@/litar@/Go@/types@/litar.World @
 
 A caller that gives no node path gets the root node of the composition.
 @<Project@/litar@/Command Line@/resolve an empty 'node' to the root node@=
@@ -12399,6 +12446,7 @@ case "print":
 	if err != nil {
 		return "", err
 	}
+	maps = append(maps, cliMaps...)
 	ev := NewEvaluator(chain, maps, stderr)
 	ev.setIdentity(world.Composer, node)
 	return ev.Eval(ref, filters)
@@ -20656,3 +20704,253 @@ func TestRenameReferencedChunk(t *testing.T) {
 @<Index@/Project@/litar@/Go@/functions@/litar.TestRenameReferencedChunk@=
 {"description": "Tests refusing child renames of base-referenced chunks and renaming referenced-only chunks in their owning node with references, descriptions, child blocks, and select entries following."}
 @
+allFiles returns every archive file and mapping in the catalog, in catalog order,
+rejecting any path that is defined as both an archive file and a mapping.
+@<filter@:litar@:Language@/Go@/File@/methods@+
+func (c *catalog) allFiles() ([]viewFile, error) {
+	var out []viewFile
+	for _, path := range c.order {
+		if err := validFilePath(path); err != nil {
+			return nil, err
+		}
+		f := c.files[path]
+		if f == nil || (!f.archive && !f.mapping) {
+			continue
+		}
+		if f.archive && f.mapping || c.conflicts[path] {
+			return nil, fmt.Errorf("file '%s' is defined as both an archive file and a mapping", path)
+		}
+		out = append(out, viewFile{
+			path:       path,
+			executable: f.executable && f.archive,
+			origin:     f.origin,
+			archive:    f.archive,
+			dir:        f.dir && !f.archive,
+			readOnly:   f.readOnly,
+		})
+	}
+	return out, nil
+}
+
+@? Project@/litar@/Go@/methods@/litar.catalog.allFiles @~ Project@/litar@/Go@/functions@/litar.validFilePath @~ Project@/litar@/Go@/types@/litar.catalog @~ Project@/litar@/Go@/types@/litar.viewFile @
+
+RunCommand tangles every file in the catalog, mounts a FUSE view showing all of them,
+and executes command via /bin/sh -c with stdin, stdout, and stderr attached directly.
+The child enters the mount after exec to avoid the Go vfork/FUSE deadlock.
+@<filter@:litar@:Language@/Go@/File@/methods@+
+func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	defer func() {
+		e.mu.Lock()
+		fc := e.fuse
+		e.fuse = nil
+		e.mu.Unlock()
+		if fc != nil {
+			fc.close()
+		}
+	}()
+	files, err := e.cat.allFiles()
+	if err != nil {
+		return 1, err
+	}
+	if err := e.tangle(files); err != nil {
+		return 1, err
+	}
+	slot := commandSlotKey(e.composer, e.node, files)
+	mnt, err := e.mountView(slot, files)
+	if err != nil {
+		return 1, err
+	}
+	defer mnt.close()
+
+	// The child must not enter the mount before exec. Until exec it shares
+	// memory with this process, whose FUSE server answers the chdir;
+	// a stop-the-world in between waits for the forking thread forever.
+	cmd := exec.Command("/bin/sh", "-c", `cd "$0" && exec /bin/sh -c "$1"`, mnt.dir, command)
+	cmd.Env = filterEnv()
+	cmd.Stdin = stdin
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
+	if err := cmd.Run(); err != nil {
+		if _, ok := err.(*exec.ExitError); ok {
+			return exitStatus(err), nil
+		}
+		return 1, err
+	}
+	return 0, nil
+}
+
+@? Project@/litar@/Go@/methods@/litar.Evaluator.RunCommand @~ Project@/litar@/Go@/functions@/litar.commandSlotKey @~ Project@/litar@/Go@/functions@/litar.exitStatus @~ Project@/litar@/Go@/functions@/litar.filterEnv @~ Project@/litar@/Go@/methods@/litar.Evaluator.mountView @~ Project@/litar@/Go@/methods@/litar.Evaluator.tangle @~ Project@/litar@/Go@/methods@/litar.catalog.allFiles @~ Project@/litar@/Go@/methods@/litar.mount.close @~ Project@/litar@/Go@/types@/litar.Evaluator @
+
+commandSlotKey hashes the composition, node, and mapped files of a CLI command view
+into a fixed 24-hex-digit slot name so repeated runs keep the same mount path across edits.
+@<filter@:litar@:Language@/Go@/File@/functions@+
+func commandSlotKey(composer, node string, files []viewFile) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "litar command 1\n%d:%s\n%d:%s\n",
+		len(composer), composer, len(node), node)
+	for _, f := range files {
+		if !f.archive {
+			fmt.Fprintf(h, "map:%d:%s:%d:%s:%t:%t\n",
+				len(f.path), f.path, len(f.origin), f.origin, f.dir, f.readOnly)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:24]
+}
+
+@? Project@/litar@/Go@/functions@/litar.commandSlotKey @~ Project@/litar@/Go@/types@/litar.viewFile @
+
+@<Index@/Project@/litar@/Go@/methods@/litar.catalog.allFiles@=
+{"description": "Returns every archive file and mapping in the catalog as viewFiles."}
+@
+
+@<Index@/Project@/litar@/Go@/methods@/litar.Evaluator.RunCommand@=
+{"description": "Mounts a FUSE view of all files in the catalog and runs a shell command inside it."}
+@
+
+@<Index@/Project@/litar@/Go@/functions@/litar.commandSlotKey@=
+{"description": "Computes the fixed FUSE view slot key for a CLI command invocation."}
+@
+parseCLIMappings parses repeatable -m/--map PATH=ORIGIN options into Mappings.
+A trailing slash on PATH marks a directory mapping, consistent with composer.json;
+ORIGIN is resolved relative to the current working directory.
+@<cli@:litar@:Language@/Go@/File@/functions@+
+func parseCLIMappings(specs []string) ([]Mapping, error) {
+	if len(specs) == 0 {
+		return nil, nil
+	}
+	out := make([]Mapping, 0, len(specs))
+	for _, spec := range specs {
+		path, origin, ok := strings.Cut(spec, "=")
+		if !ok || path == "" || origin == "" {
+			return nil, fmt.Errorf("invalid mapping '%s'", spec)
+		}
+		check, _ := strings.CutSuffix(path, "/")
+		if err := validFilePath(check); err != nil {
+			return nil, err
+		}
+		absOrigin, err := filepath.Abs(origin)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Mapping{
+			Path:   path,
+			Origin: absOrigin,
+		})
+	}
+	return out, nil
+}
+
+@? Project@/litar@/Go@/functions@/litar.parseCLIMappings @~ Project@/litar@/Go@/functions@/litar.validFilePath @~ Project@/litar@/Go@/types@/litar.Mapping @
+
+runCommand resolves the node chain and mappings, appends any CLI mappings,
+and executes the shell command in a FUSE view showing all files.
+@<cli@:litar@:Language@/Go@/File@/functions@+
+func runCommand(world *World, node, command string, cliMaps []Mapping, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	if node == "" {
+		var err error
+		node, err = world.rootName()
+		if err != nil {
+			return 1, err
+		}
+	}
+	chain, err := world.Chain(node)
+	if err != nil {
+		return 1, err
+	}
+	maps, err := world.Mappings(node)
+	if err != nil {
+		return 1, err
+	}
+	maps = append(maps, cliMaps...)
+	ev := NewEvaluator(chain, maps, stderr)
+	ev.setIdentity(world.Composer, node)
+	return ev.RunCommand(command, stdin, stdout, stderr)
+}
+
+@? Project@/litar@/Go@/functions@/litar.runCommand @~ Project@/litar@/Go@/functions@/litar.NewEvaluator @~ Project@/litar@/Go@/methods@/litar.Evaluator.RunCommand @~ Project@/litar@/Go@/methods@/litar.Evaluator.setIdentity @~ Project@/litar@/Go@/methods@/litar.World.Chain @~ Project@/litar@/Go@/methods@/litar.World.Mappings @~ Project@/litar@/Go@/methods@/litar.World.rootName @~ Project@/litar@/Go@/types@/litar.Mapping @~ Project@/litar@/Go@/types@/litar.World @
+
+@<Index@/Project@/litar@/Go@/functions@/litar.parseCLIMappings@=
+{"description": "Parses repeatable CLI -m/--map PATH=ORIGIN specifications into Mappings."}
+@
+
+@<Index@/Project@/litar@/Go@/functions@/litar.runCommand@=
+{"description": "Runs a shell command in a FUSE view of all files of a node, with optional CLI mappings."}
+@
+Verifies -c/--command under a view showing all files, repeatable -m/--map for files and directories,
+stdin/exit-code passthrough, -m with -p, and archive/mapping conflict reporting.
+@<cli test@:litar@:Language@/Go@/File@/functions@+
+func TestCLICommandAndMappings(t *testing.T) {
+	if !fuseAvailable() {
+		t.Skip("no FUSE")
+	}
+	dir := t.TempDir()
+	hostBase := filepath.Join(dir, "base.txt")
+	hostExtra := filepath.Join(dir, "extra.txt")
+	hostOut := filepath.Join(dir, "out")
+	writeFile(t, hostBase, "from-composer\n")
+	writeFile(t, hostExtra, "from-cli\n")
+	arch := "" +
+		"@@[a.txt@@=\narchive-a\n\n@@\n" +
+		"@@(run.sh@@`scripts@@=\n#!/bin/sh\necho exe-ok\n@@\n" +
+		"@@<show@@=\n#!/bin/sh\ncat extra.txt\n@@\n"
+	archPath := filepath.Join(dir, "a.la")
+	writeFile(t, archPath, arch)
+	writeFile(t, filepath.Join(dir, "composer.json"), composerDoc(`[
+    {"name":"root","archive":"./a.la","description":"","mappings":[{"path":"base.txt","fileset":[],"origin":"base.txt"}],"base":[]}
+]`))
+
+	// All archive files and composer mappings are visible in -c.
+	code, out, errText := runOut(t, Options{
+		File:    archPath,
+		Command: "cat a.txt && ./run.sh && cat base.txt",
+	})
+	if code != 0 || errText != "" || out != "archive-a\nexe-ok\nfrom-composer\n" {
+		t.Fatalf("all files: code=%d out=%q err=%q", code, out, errText)
+	}
+
+	// Repeatable -m maps a file and a writable directory; writes persist on the host.
+	code, out, errText = runOut(t, Options{
+		File:    archPath,
+		Command: "cat extra.txt && printf 'written\\n' > out/res.txt",
+		Map:     []string{"extra.txt=" + hostExtra, "out/=" + hostOut},
+	})
+	if code != 0 || errText != "" || out != "from-cli\n" {
+		t.Fatalf("cli maps: code=%d out=%q err=%q", code, out, errText)
+	}
+	data, err := os.ReadFile(filepath.Join(hostOut, "res.txt"))
+	if err != nil || string(data) != "written\n" {
+		t.Fatalf("mapped dir write: err=%v data=%q", err, data)
+	}
+
+	// Stdin passes through and non-zero exit code is returned directly without Error: prefix.
+	var stdoutBuf, stderrBuf bytes.Buffer
+	code = run(Options{
+		File:    archPath,
+		Command: "cat; exit 7",
+	}, strings.NewReader("from-stdin\n"), &stdoutBuf, &stderrBuf)
+	if code != 7 || stdoutBuf.String() != "from-stdin\n" || stderrBuf.String() != "" {
+		t.Fatalf("stdin/exit: code=%d out=%q err=%q", code, stdoutBuf.String(), stderrBuf.String())
+	}
+
+	// -m also applies to -p filter views.
+	code, out, errText = runOut(t, Options{
+		File:  archPath,
+		Print: "@@|show@@,extra.txt",
+		Map:   []string{"extra.txt=" + hostExtra},
+	})
+	if code != 0 || errText != "" || out != "from-cli\n" {
+		t.Fatalf("print with -m: code=%d out=%q err=%q", code, out, errText)
+	}
+
+	// Mapping an existing archive file path fails with a conflict error.
+	code, out, errText = runOut(t, Options{
+		File:    archPath,
+		Command: "ls",
+		Map:     []string{"a.txt=" + hostExtra},
+	})
+	if code != 1 || out != "" || !strings.Contains(errText, "defined as both an archive file and a mapping") {
+		t.Fatalf("conflict: code=%d out=%q err=%q", code, out, errText)
+	}
+}
+
+@~ Project@/litar@/Go@/functions@/litar.composerDoc @~ Project@/litar@/Go@/functions@/litar.fuseAvailable @~ Project@/litar@/Go@/functions@/litar.run @~ Project@/litar@/Go@/functions@/litar.runOut @~ Project@/litar@/Go@/functions@/litar.writeFile @~ Project@/litar@/Go@/types@/litar.Options @

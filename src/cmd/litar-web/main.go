@@ -1,4 +1,3 @@
-// Command litar-web serves a browser interface for litar compositions.
 package main
 
 import (

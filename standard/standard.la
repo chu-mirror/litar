@@ -2894,6 +2894,273 @@ the default is the root of the view.
 @<Specialization@/evaluate@/go module file edits@=
 {"description": "Evaluation filter that formats go mod edit flags from the module meta information and requirements."}
 @
+@<Chunk@/Language@/TypeScript@=
+{"description": "Structures of TypeScript programming."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@=
+{"description": "Common structures in TypeScript and TSX source files."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/Format@=
+{"description": "Format a TypeScript source file."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/Format@/format TypeScript code@=
+{"description": "Normalize blank lines and trailing newline of a TypeScript source file without external tools."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/file@=
+{"description": "One TypeScript or TSX source file."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/shebang@=
+{"description": "Shebang line at the top of an executable TypeScript script."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/file comment@=
+{"description": "Leading file-level comment block."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/imports@=
+{"description": "Import declarations."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/types@=
+{"description": "Type alias, interface, and enum declarations."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/constants@=
+{"description": "Module-level constant declarations."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/variables@=
+{"description": "Module-level mutable variable declarations."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/classes@=
+{"description": "Top-level class declarations."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/functions@=
+{"description": "Top-level function and component declarations."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/exports@=
+{"description": "Re-exports and default export statements."}
+@
+
+@<Chunk@/Language@/TypeScript@/File@/main@=
+{"description": "Top-level entry point or script statements at the bottom of the file."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@=
+{"description": "Structures of a whole TypeScript project managed by pnpm."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/project directory@=
+{"description": "Directory of the view that holds package.json."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/lock file directory@=
+{"description": "Directory of the view, mapped from the host, that holds pnpm-lock.yaml."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/environment directory@=
+{"description": "Shell word for the directory of the host that caches node_modules for the project."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/lock file report@=
+{"description": "Output of bringing pnpm-lock.yaml in the lock file directory in step with package.json."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/pnpm Command@=
+{"description": "Run pnpm on the files of the project."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/pnpm Command@/pnpm command settings@=
+{"description": "Extra shell lines run after pnpm settings prepares the work directory, such as environment variables."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/pnpm Command@/pnpm settings@=
+{"description": "Shell lines that copy the project into a temporary work directory and restore pnpm-lock.yaml."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/pnpm Command@/ensure environment@=
+{"description": "Shell lines that sync node_modules in the host environment directory with pnpm-lock.yaml and symlink it into the work directory."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/pnpm Command@/lock project@=
+{"description": "Resolve the dependencies of package.json and write pnpm-lock.yaml."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/pnpm Command@/test project@=
+{"description": "Run pnpm test on the project with the locked dependencies."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/pnpm Command@/check project@=
+{"description": "Run pnpm run typecheck on the project with the locked dependencies."}
+@
+
+@<Chunk@/Language@/TypeScript@/Project@/pnpm Command@/build project@=
+{"description": "Run pnpm run build on the project with the locked dependencies."}
+@
+Use only the Python standard library so formatting works without external tools on PATH.
+Collapsing runs of multiple blank lines and ensuring a single trailing newline keeps
+assembled chunks clean without altering block-internal formatting or TSX syntax.
+@<Language@/TypeScript@/File@/Format@/format TypeScript code@=#!/usr/bin/env python3
+import sys
+
+source = sys.stdin.read()
+if not source.strip():
+    sys.exit(0)
+
+out = []
+blank = False
+for line in source.splitlines():
+    if line.strip() == "":
+        if out and not blank:
+            out.append("")
+            blank = True
+    else:
+        out.append(line)
+        blank = False
+
+while out and out[-1] == "":
+    out.pop()
+
+sys.stdout.write("\n".join(out) + "\n")
+@
+
+pnpm install --lockfile-only resolves dependencies without installing node_modules,
+and copies pnpm-lock.yaml back to the lock file directory where it leaves the view.
+@<Language@/TypeScript@/Project@/pnpm Command@/lock project@=#!/bin/sh
+@<.@/pnpm settings@>
+pnpm install --lockfile-only >&2
+cp pnpm-lock.yaml "$lock/pnpm-lock.yaml"
+echo 'pnpm lock: ok'
+@
+
+Run pnpm test with frozen dependencies. Test output is captured and written to stderr
+on failure because a failed filter's stdout is dropped.
+@<Language@/TypeScript@/Project@/pnpm Command@/test project@=#!/bin/sh
+@<.@/pnpm settings@>
+@<.@/ensure environment@>
+report=$(pnpm test 2>&1) || {
+	printf '%s\n' "$report" >&2
+	exit 1
+}
+printf '%s\n' "$report"
+@
+
+Run pnpm run typecheck with frozen dependencies and write diagnostics to stderr on failure.
+@<Language@/TypeScript@/Project@/pnpm Command@/check project@=#!/bin/sh
+@<.@/pnpm settings@>
+@<.@/ensure environment@>
+report=$(pnpm run typecheck 2>&1) || {
+	printf '%s\n' "$report" >&2
+	exit 1
+}
+echo 'typecheck: ok'
+@
+
+Run pnpm run build with frozen dependencies and write compiler output to stderr on failure.
+@<Language@/TypeScript@/Project@/pnpm Command@/build project@=#!/bin/sh
+@<.@/pnpm settings@>
+@<.@/ensure environment@>
+report=$(pnpm run build 2>&1) || {
+	printf '%s\n' "$report" >&2
+	exit 1
+}
+echo 'build: ok'
+@
+
+Evaluate the lock file report after a change of the dependencies in package.json;
+the tests and checks never rewrite pnpm-lock.yaml.
+@<Language@/TypeScript@/Project@/lock file report@=
+@<@|Language@/TypeScript@/Project@/pnpm Command@/lock project@+typescript project@>
+@
+A TypeScript or TSX source file is one tree: an optional shebang, file comment,
+imports, types, constants, variables, classes, functions, exports, and an optional
+main section at the bottom. Extend each sequence with blocks carrying the file's
+specialization labels.
+@<Language@/TypeScript@/File@/file@=
+@<.@/shebang@>
+@<.@/file comment@>
+
+@<.@/imports@>
+
+@<.@/types@>
+
+@<.@/constants@>
+
+@<.@/variables@>
+
+@<.@/classes@>
+
+@<.@/functions@>
+
+@<.@/exports@>
+
+@<.@/main@>
+@|Language@/TypeScript@/File@/Format@/format TypeScript code@
+Each filter runs pnpm on a copy of the project in a temporary directory of the host:
+pnpm and TypeScript tools write caches and build outputs that the read-only view does not
+allow. The copy is made writable and removed when the filter ends. view remembers the root
+of the view so project-specific settings can reference mapped fixtures.
+@<Language@/TypeScript@/Project@/pnpm Command@/pnpm settings@=
+set -e
+view=$PWD
+lock=$PWD/'@<..@/project directory@>/@<..@/lock file directory@>'
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -R '@<..@/project directory@>/.' "$work"
+chmod -R u+w "$work"
+cd "$work"
+rm -rf '@<..@/lock file directory@>'
+[ ! -f "$lock/pnpm-lock.yaml" ] || cp "$lock/pnpm-lock.yaml" pnpm-lock.yaml
+envdir=@<..@/environment directory@>
+export pnpm_config_verify_deps_before_run=false
+@<.@/pnpm command settings@>
+@
+
+pnpm manages pnpm-lock.yaml: it resolves versions and writes integrity hashes, so the file
+is not an archive file. It lives in a directory of the host, which a project maps into its
+node at the lock file directory, in the file set of the project. The directory is lock,
+below the project directory.
+@<Language@/TypeScript@/Project@/lock file directory@=lock@
+
+Installing node_modules once in the host environment directory avoids re-extracting
+packages and native addons on every evaluation. When package.json, pnpm-lock.yaml, or
+pnpm-workspace.yaml changes, pnpm install --frozen-lockfile updates the cached directory
+(preferring offline mode so builds work without network access).
+@<Language@/TypeScript@/Project@/pnpm Command@/ensure environment@=
+mkdir -p "$envdir"
+need_install=0
+[ -d "$envdir/node_modules" ] || need_install=1
+for f in package.json pnpm-lock.yaml pnpm-workspace.yaml; do
+	if [ -f "$f" ]; then
+		if [ ! -f "$envdir/$f" ] || ! cmp -s "$f" "$envdir/$f"; then
+			rm -f "$envdir/$f"
+			cp "$f" "$envdir/$f"
+			chmod u+w "$envdir/$f"
+			need_install=1
+		fi
+	elif [ -f "$envdir/$f" ]; then
+		rm -f "$envdir/$f"
+		need_install=1
+	fi
+done
+if [ "$need_install" -eq 1 ]; then
+	(
+		cd "$envdir"
+		if ! pnpm install --frozen-lockfile --offline >/dev/null 2>&1; then
+			pnpm install --frozen-lockfile >&2
+		fi
+	)
+fi
+ln -s "$envdir/node_modules" "$work/node_modules"
+@
 
 The client is the interpreter of a script.
 It passes its standard streams, arguments, directory and environment to the server,

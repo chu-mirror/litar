@@ -383,7 +383,7 @@ It's too cumbersome, far from convenient!
 
 The author of litar does not want to limit the powerful flexibility of Unix tools.
 So unlike traditional literate programming tools, litar has syntax to introduce
-the concept of files explicitly to the kernel of it. This is done by using `@[` and `@(`.
+the concept of files explicitly to the kernel of it. This is done by using `@[`.
 
 ```
 @[hello.c@=
@@ -397,19 +397,10 @@ int main() {
 @<print hello world@=
 printf("Hello, world!\n");
 @
-
-@(hello.sh@=
-#!/bin/sh
-echo "Hello, world!"
-@
 ```
 
-There are two files in this example, "hello.c" and "hello.sh".
-The difference between `@[` and `@(` is that `@(` specifies
-an executable file but `@[` introduces a regular file.
-
-`@[` and `@(` are paired only with `@=`.
-The files cannot be specialized or modularized.
+There is a file in this example, "hello.c".
+A file is also a chunk, it can be modularized and specialized too.
 
 The discussion above implies that a litar archive has a file system inside.
 To be compatible with Unix programming environment, litar uses a technology called
@@ -430,11 +421,9 @@ relate to. The circular dependency does not only happen more frequently but also
 litar solves this problem by explicit file system declaration.
 
 litar requires all invocations of filters to specify which files they can see explicitly.
-File sets are introduced to ease this work. The following example adds the file hello.c
-to two file sets: source files and executables.
 
 ```
-@[hello.c@`source files@`executables@=
+@[src/hello.c@=
 #include <stdio.h>
 
 int main()
@@ -444,23 +433,23 @@ int main()
 @
 ```
 
-Invocations specify which files they can see using expressions based on file sets.
+Invocations specify which files they can see using file expressions.
 
 ```
 @<list files@=#!/bin/sh
-ls
+ls src
 @
 
 @<print source files@=
-printf("@<@|list files@+source files@>");
+printf("@<@|list files@+src@>");
 @
 ```
 
 The expressions support basic set operations. By default, an invocation cannot see any file
-exported from the archive. @+ adds all files from the file set to the files the invocation
-can see, @- subtracts, @, adds a single file, @! deletes a single file.
-For example, "@+file set1@-file set2@,file1@,file2@!file3" is every file in
-`file set1` except the files in `file set2`, plus `file1` and `file2`, except `file3`.
+exported from the archive. `@+` adds a directory or a file to the files the invocation can see, `@-` subtracts. 
+For example, "@+dir@-dir/subdir@+file1@+file2@-file3" is every file under
+`dir` except the files under `dir/subdir`, plus `file1` and `file2`, except `file3`.
+`@+` and `@-` are evaluated left to right.  `@+/` add all files.
 
 litar calculates final files using lazy evaluation; the calculation happens just before the invocation.
 After the calculation, litar mounts a FUSE filesystem and runs the filter under the mountpoint.
@@ -468,18 +457,39 @@ The FUSE filesystem has several characteristics:
 
 - it contains the files specified as above;
 - it behaves as an overlay filesystem, a filter might create files,
-  litar creates a temporary directory in the host filesystem,
+  litar create a temporary directory in the host filesystem
   and maps all writing to the temporary directory.
 
 In the end, litar shall notice and provide helpful information if a circular dependency occurs.
 Users can use the information to limit the files that an invocation depends on.
+
+## Scope
+
+Every block belongs to a module:
+
+- if the block is applied to an unspecialized chunk reference,
+  it belongs to the scope of the chunk reference's module;
+- if the block is applied to a specialized chunk reference,
+  and there is a module preceding the chunk reference, like `module1@/spec@:module2@/chunk`,
+  it belongs to that module's scope,
+  else if there is not such a module, it belongs to the chunk reference's module.
+
+A scope is all blocks a module can see.
+Every chunk or module has a property named "exported",
+it controls whether it can be seen from the outside of the module.
+A block is in the scope of a module if,
+
+- it's in the module,
+- it's viewable for the parent module,
+- it's applied to an exported chunk in a submodule,
+  a chunk is exported if all components in the chunk path
+  starting from the submodule (excludely) are exporetd.
 
 ## Reserved Namespaces
 
 litar reserves some namespaces for saving meta information:
 
 - `Chunk@/{chunk path}`,
-- `Specialization@/{labels}`,
 - `File@/{file path}`,
 - `Index@/{item path}`.
 
@@ -489,28 +499,23 @@ They are all chunks of a json object.
 
 ```
 {
-    "description": "<description for the chunk or module>"
+    "description": "<description for the chunk or module>",
+    "exported": <boolean>
 }
 ```
 
-`Specialization@/{labels}`:
-
-```
-{
-    "description": "<description for the specialization>"
-}
-```
-
-The path `{labels}` is organized reversed, for example,
-the path for specialization `label2@:label1` is `Specialization@/label1@/label2`.
+The property `exported` is explained above.  It's false by default.
 
 `File@/{file path}`:
 
 ```
 {
-    "description": "<description for the file or directory>"
+    "description": "<description for the file or directory>",
+    "executable": <boolean>
 }
 ```
+
+If `executable` is true, the file is an executable. It's false by default.
 
 `Index@/{item path}`:
 
@@ -521,7 +526,7 @@ the path for specialization `label2@:label1` is `Specialization@/label1@/label2`
 ```
 
 Users can assign a JSON object to these chunks to set up meta information,
-this meta information may be used by litar to improve user interface
+this meta information is used by litar to improve user interface
 or influence the behaviour of litar.
 
 # Authoring
@@ -819,8 +824,6 @@ A chunk tree might look like the following:
     - Tests
     - Documents
 
-Every chunk is free to refer to any other chunk.
-
 ## Items
 
 An item path answers three questions in order:
@@ -1040,7 +1043,6 @@ to the FUSE filesystem created when an invocation happens.
             "mappings": [
                 {
                     "path": "data/samples.txt",
-                    "fileset": ["data"],
                     "origin": "./samples.txt"
                 }
             ],
@@ -1050,7 +1052,7 @@ to the FUSE filesystem created when an invocation happens.
 }
 ```
 
-The example above adds a file `data/samples.txt` to the node and attaches it to the fileset `data`;
+The example above adds a file `data/samples.txt` to the node;
 the content of the file is the same as `./samples.txt` relative to the composer file.
 A child keeps its base's mappings and can add more.
 
@@ -1224,3 +1226,4 @@ Each sub-task can be divided too.
 The new compositions are usually placed under the directory of the original composition.
 The acceptance is in a chunk that initializes the nodes of a sub-task's composition.
 After the task is finished, `todo list` shall be removed from the composition.
+

@@ -25,8 +25,7 @@ let LLMs write programs in literate program form to make the output more accessi
 
 Programmers have a lot of text to deal with: they write code,
 they write code to compile code, they write documents, they write
-code to format documents, they write code to parse whatever text,
-they even type commands to control a computer through shells.
+code to format documents, they write code to parse whatever text.
 Basically, all work that programmers do is writing text.
 
 The traditional unit of text is the file; text of different types
@@ -56,21 +55,17 @@ should be as simple as possible. The syntax of a litar archive is built upon
 control characters, which are @ followed by a non-alphabetic character.
 `@@` is an escape for one ordinary `@`.
 
-A litar archive consists of comments and expressions. Expressions start with a control character,
-end with a special control character, @ followed by a space, tab, carriage return, newline,
-or the end of the archive.
+A litar archive consists of comments and block expressions.
 
 ```
 Some comments.
 
-@X expression 1 @
+<block expression 1>
 
 Some other comments.
 
-@X expression 2 @
+<block expression 2>
 ```
-
-`X` is a non-alphabetic character.
 
 ## Block
 
@@ -102,14 +97,14 @@ The contents of block4.
 @
 ```
 
-The expanded content of `chunk1` is
+The content of `chunk1` is evaluated to
 
 ```
 The contents of block1.
 The contents of block3.
 ```
 
-but the expanded content of `chunk2` is
+but the content of `chunk2` is evaluated to
 
 ```
 The contents of block4.
@@ -141,7 +136,7 @@ The contents of block2.
 `block2` contains a reference to `chunk1`; we say: `block2` contains `chunk1`
 at the position of the reference to `chunk1`.
 
-The content of `chunk2` is
+The content of `chunk2` is evaluated to
 
 ```
 The contents of block2.
@@ -155,42 +150,6 @@ with each reference replaced by the content of that chunk**.
 
 It's a recursive procedure to evaluate the content of a chunk,
 so be careful to avoid circular dependency.
-
-## Module
-
-The syntax above describes some common concepts that all literate programming tools have.
-litar has some useful extensions, which make it a general purpose tool
-for text processing rather than only a literate programming tool.
-
-When a litar archive becomes bigger and bigger, even though a chunk name
-is usually a long phrase, names might conflict.
-So litar supports modularization.
-
-```
-@<module1@/submodule@/chunk@=
-    The contents.
-@
-
-@<module1@/chunk@=
-    @<.@/submodule@/chunk@>
-@
-
-@<module2@/chunk@=
-    @<module1@/chunk@>
-@
-```
-
-litar allows attaching a series of module names to a chunk name;
-the series of module names, from left to right, form a path like a file path in a filesystem.
-Each module name is a directory name, the chunk name is a file name;
-a module is a directory, a chunk is a file.
-
-The parent module of all modules is called root module,
-written as `/`; it can be omitted usually, but if you must specify it, use this name.
-In the content of a block,
-you can refer to the module of the chunk reference that the block is applied to as `.`;
-`..` is also supported, just as `..` in a file path.
-`.` and `..` cannot be used outside the content of a block.
 
 ## Specialization
 
@@ -247,27 +206,83 @@ printf("Hello from program1\n");
 ```
 
 `program1` and `program2` here are called labels.
-Labels, module name, and chunk name construct a chunk reference.
-Extending through a chunk reference does not affect
-other chunk references of the same chunk but specialized differently.
 
-litar allows multiple specializations at once to further specialize a chunk reference.
-For example, `@<spec2@:spec1@:module@/chunk@=` specializes `spec1@:module@/chunk` further with the label `spec2`,
-but it should be pointed out that, `spec2@:spec1@:module@/chunk` does not include blocks applied to
-`spec2@:module@/chunk`.
-What `spec2@:spec1@:module@/chunk` specializes is `spec1@:module@/chunk`,
-and `spec1@:module@/chunk` does not contain blocks applied to `spec2@:module@/chunk`;
-`spec2@:module@/chunk` follows a different path to specialize `module@/chunk`.
+litar allows to further specialize a chunk.  For example,
+`@<spec2@:spec1@:chunk@=` specializes `spec1@:chunk` further with the label `spec2`,
+but it should be pointed out that,
+`spec2@:spec1@:chunk` does not include blocks applied to `spec2@:chunk`.
+What `spec2@:spec1@:chunk` specializes is `spec1@:chunk`;
+`spec2@:chunk` follows a different path to specialize `chunk`.
 
-After chunk references are introduced, the evaluation of content is based on chunk references:
-**the result content of all applying to the predecessors and the current in order,
-and all chunk references are replaced by the content**.
+The first step of evaluating a specialized chunk is,
+**applying blocks of the preceding first, then the current**.
 
-The predecessors of `spec2@:spec1@:module@/chunk` are `spec1@:module@/chunk` and `module@/chunk`.
+The preceding of `spec2@:spec1@:chunk` is `spec1@:chunk`.
+
+## Module
+
+When a litar archive becomes bigger and bigger,
+even though a chunk name is usually a long phrase, names might conflict.
+So litar supports modularization.
+
+```
+@<module1@/submodule@/chunk@=
+    The contents.
+@
+
+@<module1@/chunk@=
+    @<.@/submodule@/chunk@>
+@
+
+@<module2@/chunk@=
+    @<module1@/chunk@>
+@
+```
+
+litar allows attaching a series of module names to a chunk name;
+the series of module names, from left to right, form a path like a file path in a filesystem.
+Each module name is a directory name, the chunk name is a file name;
+a module is a directory, a chunk is a file.
+
+The parent module of all modules is called root module, written as `/`;
+it can be omitted usually, but if you must specify it, use this name.
+In the content of a block,
+you can refer to the module of the chunk that the block is applied to as `.`;
+`..` is also supported, just as `..` in a file path.
+`.` and `..` cannot be used outside the content of a block.
+
+Here is a problem left, what's the module of a specialized chunk?
+A specialized chunk usually is not used in the original chunk's module.
+A typical case is that a module want to specialize a template from another module
+for using in its own.
+litar declares the module by another module path preceding the labels,
+like `module1@/spec@:module2@/chunk`.
+The module path can be omitted.
+Depending on the place of the omission,
+the specialized chunk may choose its module from different sources:
+
+- inside a block's content, it inherit the module from the chunk the block is applied to;
+- being applied to, its module is the original chunk's module.
+
+## Scope
+
+A scope is all chunks a module can see.
+Every chunk or module has a property named "exported",
+it controls whether the chunk can be seen from the outside of the parent module.
+A chunk is in the scope of a module if,
+
+- it's in the module,
+- it's in the scope of the parent module,
+- it's exported from a submodule of the module,
+  a chunk is exported if all components in the chunk path
+  starting from the submodule (excludely) are exporetd.
+
+We evaluate a chunk's content against its module's scope;
+a chunk outside the scope is evaluated to empty,
+litar may warn the user if the chunk refers to such chunks.
 
 ## Filter
 
-Another major extension is user defined filters.
 The following simple program explains the usage of filters in litar.
 
 ```
@@ -288,9 +303,10 @@ sed 's/world/WORLD/'
 @
 ```
 
-The final output of this program is "Hello, WORLD!". The creation
-of a chunk is pretty easy compared to files, and so is operating on
-the chunk. Operations are applied through pipes; an operation is called a filter.
+The final output of this program is "Hello, WORLD!".
+The creation of a chunk is pretty easy compared to files,
+and so is operating on the chunk.
+Operations are applied through pipes; an operation is called a filter.
 The filters themselves are nothing more than a chunk.
 Filter and pipe are borrowed directly from the context of Unix shell.
 
@@ -318,8 +334,8 @@ To arrange multiple filters in one pipeline is possible:
 
 The two relations, between block and chunk, are hence extended:
 
-- a block is applied to a chunk reference, the block might be transformed by filters;
-- a block contains a chunk reference, the chunk reference might be transformed by filters.
+- a block is applied to a chunk, the block might be transformed by filters;
+- a block contains a chunk, the chunk might be transformed by filters.
 
 This is the hardest part; filters are executed by litar,
 so litar has to face the complication of building a correct process.
@@ -328,7 +344,7 @@ how to decide what files a filter can access, etc.
 
 The rule of evaluation is completed now that filters are introduced,
 here is a little addition: evaluation also keeps indentation.
-If only spaces and tabs precede a chunk reference on its line,
+If only spaces and tabs precede a chunk on its line,
 the content replacing it is indented at the same level:
 each of its lines after the first is preceded by the same spaces and tabs.
 This little tuning makes the evaluation more intuitive,
@@ -338,33 +354,34 @@ and makes programming an indentation based language, Python for instance, less p
 
 litar allows browsing among related blocks. For example,
 
-- all effective blocks of a chunk reference;
-- all blocks that depend on a chunk reference.
+- all effective blocks of a chunk;
+- all blocks that depend on a chunk.
 
 These relations help with understanding a litar archive,
 but litar does not have knowledge of text it manages.
 It does not recognize variable names or function names in programming languages.
 
 We can mark these concrete items explicitly to build underlying connections.
+A block can define or refrence an item; the item is bound to a module.
 
 ```
 Variable 'times' saves the number of occurrences of an event.
-@<chunk@=
+@<module@/chunk@=
 int times;
 @|filter
-@? C@/variables@/times @
+@? .@/variable-times @
 
 @<count once@=
 ++times;
-@~ C@/variables@/times @
+@~ module@/variable-times @
 ```
 
 `@?` means that this block defines the item,
-`@~` means that this block refers to the item,
-`@/` means that the item is under a domain.
-litar allows arbitrary further classification of a domain.
-A block may carry several items, each introduced by `@?` or `@~`;
-a block carries every item attached to it, and refers to those it does not define.
+`@~` means that this block refers to the item.
+A block may carry several items, each introduced by `@?` or `@~`.
+
+An item's accessibility is also limited by scope:
+an item defined in a hiden chunk cannot be referred outside the module.
 
 ## File System
 
@@ -382,8 +399,9 @@ Should we extract the file from the litar archive manually then run the sed comm
 It's too cumbersome, far from convenient!
 
 The author of litar does not want to limit the powerful flexibility of Unix tools.
-So unlike traditional literate programming tools, litar has syntax to introduce
-the concept of files explicitly to the kernel of it. This is done by using `@[`.
+So unlike traditional literate programming tools,
+litar has syntax to introduce the concept of files explicitly to the kernel of it.
+This is done by using `@[`.
 
 ```
 @[hello.c@=
@@ -401,15 +419,19 @@ printf("Hello, world!\n");
 
 There is a file in this example, "hello.c".
 A file is also a chunk, it can be modularized and specialized too.
-
-The discussion above implies that a litar archive has a file system inside.
-To be compatible with Unix programming environment, litar uses a technology called
-Filesystem in Userspace (FUSE), which allows litar to create a custom file system
-and mount it. So a filter can access an archive file when its view names that file.
+But there's a difference with chunks when handling name conflicts.
+The file names share a single name space for any scope without prefixed by module path.
+If there are two files `module1@/file` and `module2@/file`, and both files are exported,
+then a conflict happens: they are different chunks, but both point to a same file path.
 
 ## Invocation
 
-Now it's time to face this hard problem in the design of litar.
+The discussion last section implies that a litar archive has a file system inside.
+To be compatible with Unix programming environment, litar uses a technology called
+Filesystem in Userspace (FUSE), which allows litar to create a custom file system
+and mount it. So a filter can access a file in an archive directly.
+
+Now it's time to face this hardest problem.
 Introducing a file system causes a lot of consequences.
 One major problem is that the circular dependencies are not easy to detect as before.
 
@@ -434,6 +456,7 @@ int main()
 ```
 
 Invocations specify which files they can see using file expressions.
+litar searchs the files inside the scope of the chunk being applied to.
 
 ```
 @<list files@=#!/bin/sh
@@ -463,71 +486,30 @@ The FUSE filesystem has several characteristics:
 In the end, litar shall notice and provide helpful information if a circular dependency occurs.
 Users can use the information to limit the files that an invocation depends on.
 
-## Scope
+## Reserved Module
 
-Every block belongs to a module:
-
-- if the block is applied to an unspecialized chunk reference,
-  it belongs to the scope of the chunk reference's module;
-- if the block is applied to a specialized chunk reference,
-  and there is a module preceding the chunk reference, like `module1@/spec@:module2@/chunk`,
-  it belongs to that module's scope,
-  else if there is not such a module, it belongs to the chunk reference's module.
-
-A scope is all blocks a module can see.
-Every chunk or module has a property named "exported",
-it controls whether it can be seen from the outside of the module.
-A block is in the scope of a module if,
-
-- it's in the module,
-- it's viewable for the parent module,
-- it's applied to an exported chunk in a submodule,
-  a chunk is exported if all components in the chunk path
-  starting from the submodule (excludely) are exporetd.
-
-## Reserved Namespaces
-
-litar reserves some namespaces for saving meta information:
-
-- `Chunk@/{chunk path}`,
-- `File@/{file path}`,
-- `Index@/{item path}`.
+litar reserves a module for saving meta information of chunks: `.@/{chunk path}`.
+`.` is interpreted differently inside a block,
+so it's impossible for a normal block referring to these meta information.
 
 They are all chunks of a json object.
 
-`Chunk@/{chunk path}`:
-
 ```
 {
-    "description": "<description for the chunk or module>",
-    "exported": <boolean>
-}
-```
-
-The property `exported` is explained above.  It's false by default.
-
-`File@/{file path}`:
-
-```
-{
-    "description": "<description for the file or directory>",
+    "description": <string>,
+    "exported": <boolean>,
     "executable": <boolean>
 }
 ```
 
-If `executable` is true, the file is an executable. It's false by default.
-
-`Index@/{item path}`:
-
-```
-{
-    "description": "<description for the item or domain>"
-}
-```
+- `description`: a brief description complementing the name of the chunk, empty by default;
+- `exported`: explained above, false by default;
+- `executable`: when the chunk is a file and `executable` is true,
+  the chunk appears in the FUSE as an executable file, false by default.
 
 Users can assign a JSON object to these chunks to set up meta information,
-this meta information is used by litar to improve user interface
-or influence the behaviour of litar.
+this meta information is used by litar to improve user interface or influence the behaviour of litar.
+Any property may be omitted.
 
 # Authoring
 
@@ -614,35 +596,6 @@ then the chunk name shall be `save the sum of 'number1' and 'number2' to 'number
 Other structures, such as a complicated data structure or a structured document, etc,
 shall be named with a noun phrase, **name a tree with a noun phrase if it's not an action**.
 
-## Encapsulate a chunk that shall not be referred to outside the module into a submodule
-
-This rule is derived from the general rule: hide the unnecessary details.
-Here is an example that shows each case:
-
-```
-@<C Structure@/module@=
-@<.@/includes@>
-@<.@/definitions@>
-@
-
-@<C Structure@/definitions@+
-void print_hello()
-{
-    @<.@/Output@/print hello to stdout@>
-}
-@
-
-@<C Structure@/Output@/print hello to stdout@=
-printf("Hello\n");
-@
-```
-
-The chunk `includes` and `definitions` are in the same module as `module`,
-but `print hello to stdout` is in the submodule `Output`.
-Because the former two form a template, when another module use `module` to create
-a C module, it must access the two chunks directly, but `print hello to stdout`
-is used only by the function `print_hello`, it's not supposed to be accessed outside the module.
-
 ## If a tree is big enough, divide it
 
 So how do we determine whether a tree is big enough?
@@ -720,7 +673,7 @@ Write the specification of command line interface declaratively in a chunk;
 it can be in any format like json, yaml, toml,
 data structure in script languages (python, perl, for example), etc.
 Then for each form, write a filter to transform the specification,
-finally use chunk references to insert the transformed specification into proper places.
+finally use chunk to insert the transformed specification into proper places.
 
 The rule: **use filters to generate different forms of a single piece of information**.
 
@@ -733,21 +686,13 @@ current block. If not, build reference to that item:
 
 Here are some rules:
 
-- **write the definition in the reserved namespace `Index@/{item path}`**,
-  the description of a concept or a term is its one-line definition,
-  so the item tree works as a glossary;
 - **explain an item fully in the comment of the block that defines it**,
   every other block only refers to the item;
 - **define an item in blocks, if it has a definition**,
   a function, a variable, or a concept is defined once,
   but a topic, and usually a term, has no defining block and is only referred to;
 - **create an item only when it connects blocks**,
-  at least two blocks carry it, or soon will.
-
-Selecting the context of a task (see [Context](#context)) traces *R* edges
-from the blocks that refer to an item to the block that defines it,
-so an item without a defining block cannot be traced,
-and a definition marked with `@~` is taken for one more use.
+  at least two blocks are expected to carry it, or soon will.
 
 There are some cases we want to avoid cross-reference:
 
@@ -788,9 +733,9 @@ void hello()
 # Category
 
 The Authoring section gives general advice about
-how to create chunks and items and when to put a chunk under a module,
+how to create chunks and when to put a chunk under a module,
 but that's not the whole story.
-The chunks and items are categorized under modules and domains,
+The chunks and items are categorized under modules,
 and the files are under directories.
 When the scale expands, a firm strategy to classify them becomes important.
 
@@ -826,66 +771,34 @@ A chunk tree might look like the following:
 
 ## Items
 
-An item path answers three questions in order:
-in which context the name means something, what kind of thing it is, and what it is called.
+An item name answers two questions in order:
+what kind of thing it is, and what it is called.
 
 ```
-<owner>@/<kind>@/<name>
+<kind>-<name>
 ```
-
-The owner is the narrowest context in which the name is unambiguous.
-It is written with the same path as the module that owns the chunks of that context,
-so chunks and items share one tree:
-
-- `Tool`
-- `Language@/Go`
-- `UI@/Command Line`
-- `Framework@/Light`
-- `Project@/litar`
-
-An item moves up to a wider owner only when a second owner starts using it.
-
-Kinds come from a short closed list.
-A kind is a plural noun, like the name of a sequence in the Authoring section.
-There are two families of kinds.
-
-Code kinds sit under the language,
-because they are specific to the language and a project can mix languages:
-`Go@/functions`, `Go@/methods`, `Go@/types`, `Go@/variables`, `C@/macros`, etc.
-
-Knowledge kinds have no language level:
-
-- `concepts`: one block defines it, other blocks depend on that definition;
-- `terms`: a word given a narrower meaning in this context,
-  the thing it names is described elsewhere or needs no definition;
-- `topics`: a subject several blocks are about, with no single definition;
-- `options`: a switch or setting that users face.
-
-When a name could be a term or a concept, choose `concepts`.
-
-A code item keeps the name as the language qualifies it, such as `litar.run`.
-A knowledge item is named by a singular phrase,
-not capitalized and without a period, the same as a chunk.
 
 Here are some examples:
 
 ```
-Project@/litar@/Go@/functions@/litar.run
-Project@/litar@/concepts@/effective block
-Project@/litar@/terms@/view
-Project@/litar@/topics@/filter cache
-Project@/litar@/options@/--agent
-Framework@/Light@/C@/macros@/LIGHT_TEST
-Language@/Go@/concepts@/build constraint
+Project@/litar@/Command Line@/function-run
+Project@/litar@/concept-effective-block
+Project@/litar@/term-view
+Project@/litar@/Filter@/topic-cache
+Project@/litar@/Command Line@/option-agent
 ```
+
+The items are meant to build cross-referencing between blocks.
+It is okay as far as you can name them uniquely,
+so it is relatively easy to name them.
 
 ## Files
 
-A composition may contain many independent projects,
-which means a lot of files. Just like chunks and items,
-we shall be careful to manage all these files.
-
-A project shall have its own home directory.
+A composition may contain many independent projects, which means a lot of files.
+But it is rare that you have to deal with multiple projects at once.
+It totally depends on the scopes: if two projects co-exist in a same scope,
+then you should put files specific to a particular project under the project folder;
+if that's not the case, just treat the root directory as the project home directory.
 
 # Composing
 
@@ -1042,8 +955,9 @@ to the FUSE filesystem created when an invocation happens.
             "description": "Analyze the samples.",
             "mappings": [
                 {
-                    "path": "data/samples.txt",
-                    "origin": "./samples.txt"
+                    "path": "module@/data/samples.txt",
+                    "origin": "./samples.txt",
+                    "exported": true
                 }
             ],
             "base": []
@@ -1052,7 +966,8 @@ to the FUSE filesystem created when an invocation happens.
 }
 ```
 
-The example above adds a file `data/samples.txt` to the node;
+The example above adds a file `data/samples.txt` to the node under the module `module`,
+and set the `exported` property to true;
 the content of the file is the same as `./samples.txt` relative to the composer file.
 A child keeps its base's mappings and can add more.
 
@@ -1071,12 +986,14 @@ The context is too big, for human, also for LLMs.
 
 A well defined context is the key to good understandability,
 it shall be as small as possible, but complete.
+Scopes already gives a firm starting point, we will explore this topic more.
+
 The flat structure of litar archives makes the management of contexts really easy:
 a context for litar is simply a set of blocks,
 then the question is reduced to how to select blocks for a task.
 
 All blocks, as Donald Knuth said, are organized as a web.
-A block may contain a chunk reference, hence contain all the effective blocks of that chunk reference.
+A block may contain a chunk, hence contain all the effective blocks of that chunk.
 A block may refer to an item defined in other blocks.
 All these relations make a graph;
 this graph is the theoretical basis for our context management.
@@ -1084,8 +1001,8 @@ this graph is the theoretical basis for our context management.
 The graph is a directed graph, it has two types of edges: contain and refer.
 We call them *C* edge, and *R* edge.
 
-- a *C* edge points from A to B if A contains a chunk reference to which B is applied,
-  or A contains a chunk reference filtered by a chunk reference to which B is applied,
+- a *C* edge points from A to B if A contains a chunk to which B is applied,
+  or A contains a chunk filtered by a chunk to which B is applied,
   the former is also called a *Ca* edge, the latter is called a *Cf* edge;
 - an *R* edge points from A to B if A refers to an item which B defines.
 
@@ -1114,13 +1031,13 @@ litar provides a mechanism to shrink the context to fit a task's needs.
 The selection of blocks is based on a concept which is called functional unit.
 Let's define the related terms first:
 
-- a functional unit is a file, a chunk reference, or an item;
+- a functional unit is a file, a chunk, or an item;
 - a construction block of a functional unit is a block that can be visited by
   traveling through the *C* edges from the applied blocks or defining blocks of a functional unit.
 
 Traditional programming only treats an item or a file as a functional unit,
 and the examination or test is usually performed upon the behaviour.
-Introducing a chunk reference as a functional unit and focusing on plain text rather than execution
+Introducing a chunk reference as a functional unit and focusing on text rather than execution
 makes another way of examination more convenient.
 That is formal verification, which might be adopted extensively in future.
 

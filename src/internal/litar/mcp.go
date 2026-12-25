@@ -1325,49 +1325,67 @@ func collectNodeFiles(blocks []Block, mappings []Mapping) nodeFileIndex {
 		byPath:    map[string]scopeFile{},
 		conflicts: map[string]error{},
 	}
-	rootScope := na.scopeFor(nil)
-	// First collect root-scope visible files and record any root-scope conflict.
-	rootArchive := map[string]bool{}
-	rootMapping := map[string]bool{}
 	_, modExp, _, _ := extractModuleMeta(blocks)
 	overridden := na.overridden
 	if overridden == nil {
 		overridden = make([]bool, len(blocks))
 	}
-	for i, b := range blocks {
-		if overridden[i] || !b.IsFile {
+	effMaps := effectiveMappings(mappings)
+	// Record path conflicts in every scope (not only the root scope).
+	scopeKeys := make([]string, 0, len(na.scopes))
+	for k := range na.scopes {
+		scopeKeys = append(scopeKeys, k)
+	}
+	slices.Sort(scopeKeys)
+	for _, sk := range scopeKeys {
+		s := na.scopes[sk]
+		if s.fileConflict == nil {
 			continue
 		}
-		if inScope(b.Ref.Module, b.Exported, nil, modExp) {
+		sArchive := map[string]bool{}
+		sMapping := map[string]bool{}
+		for i, b := range blocks {
+			if overridden[i] || !b.IsFile || !inScope(b.Ref.Module, b.Exported, s.mod, modExp) {
+				continue
+			}
 			p := string(b.Path)
-			if rootArchive[p] || rootMapping[p] {
-				ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+			if sArchive[p] || sMapping[p] {
+				if ix.conflicts[p] == nil {
+					ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+				}
 			}
-			rootArchive[p] = true
+			sArchive[p] = true
 		}
-	}
-	for _, m := range effectiveMappings(mappings) {
-		if inScope(m.Module, m.Exported, nil, modExp) {
+		for _, m := range effMaps {
+			if !inScope(m.Module, m.Exported, s.mod, modExp) {
+				continue
+			}
 			p := m.RelPath
-			if rootArchive[p] {
-				ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
-			} else if rootMapping[p] {
-				ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+			if sArchive[p] {
+				if ix.conflicts[p] == nil {
+					ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+				}
+			} else if sMapping[p] {
+				if ix.conflicts[p] == nil {
+					ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+				}
 			}
-			rootMapping[p] = true
+			sMapping[p] = true
 		}
 	}
+	rootScope := na.scopeFor(nil)
 	for _, sf := range rootScope.files {
 		ix.byPath[sf.path] = sf
 		ix.order = append(ix.order, sf.path)
 	}
-	// Also include un-exported modularized files/mappings whose path is not already present.
+	// Also include un-exported modularized files/mappings; flag disjoint-scope
+	// path ambiguity so file:// and delete_file never silently hit the wrong module.
 	for i, b := range blocks {
 		if overridden[i] || !b.IsFile {
 			continue
 		}
 		p := string(b.Path)
-		if _, exists := ix.byPath[p]; !exists {
+		if existing, exists := ix.byPath[p]; !exists {
 			ix.byPath[p] = scopeFile{
 				module:     b.Ref.Module,
 				path:       p,
@@ -1376,11 +1394,19 @@ func collectNodeFiles(blocks []Block, mappings []Mapping) nodeFileIndex {
 				blockIdx:   i,
 			}
 			ix.order = append(ix.order, p)
+		} else if !modulesEqual(existing.module, b.Ref.Module) {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' exists in multiple modules; access it as a modularized chunk", p)
+			}
+		} else if !existing.archive {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+			}
 		}
 	}
-	for _, m := range effectiveMappings(mappings) {
+	for _, m := range effMaps {
 		p := m.RelPath
-		if _, exists := ix.byPath[p]; !exists {
+		if existing, exists := ix.byPath[p]; !exists {
 			isDir := m.TrailingSlash
 			if !isDir && m.Origin != "" {
 				if st, err := os.Stat(m.Origin); err == nil && st.IsDir() {
@@ -1396,6 +1422,14 @@ func collectNodeFiles(blocks []Block, mappings []Mapping) nodeFileIndex {
 				readOnly: m.ReadOnly,
 			}
 			ix.order = append(ix.order, p)
+		} else if !modulesEqual(existing.module, m.Module) {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' exists in multiple modules; access it as a modularized chunk", p)
+			}
+		} else if existing.archive {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+			}
 		}
 	}
 	return ix

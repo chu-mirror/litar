@@ -43,15 +43,34 @@ type renaming struct {
 }
 
 type fileMove struct {
-	from, to string
-	dir      bool
+	mod       ModulePath
+	hasMod    bool
+	from, to  string
+	dir       bool
+	exported  bool
+	ambiguous bool
+	modExp    map[string]bool
 }
 
 type fileMoves []fileMove
 
+type ownFile struct {
+	mod      ModulePath
+	path     string
+	exported bool
+}
+
+type foreignFile struct {
+	mod   ModulePath
+	path  string
+	isDir bool
+	where string
+}
+
 type fileIndex struct {
-	own   map[string]bool // files of the node's own blocks
-	other map[string]string
+	own    []ownFile
+	other  []foreignFile
+	modExp map[string]bool
 }
 
 func (s *spanScanner) header() error {
@@ -658,101 +677,212 @@ func (ms fileMoves) apply(p string) (string, bool) {
 	return p, false
 }
 
-func (ms fileMoves) edit(_ Block, sp nameSpan) (string, bool) {
-	switch sp.role {
-	case spanFileHeader:
-		to, ok := ms.apply(string(sp.name))
-		if !ok {
-			return "", false
+func (ms fileMoves) matchesBlock(mod ModulePath, p string) bool {
+	for _, m := range ms {
+		if m.hasMod && !modulesEqual(m.mod, mod) {
+			continue
 		}
-		return encodeFileHeader(sp.ref.Module, Name(to)), true
-	case spanViewPath:
-		to, ok := ms.apply(string(sp.name))
-		if !ok {
-			return "", false
-		}
-		return encodeName(Name(to)), true
-	}
-	return "", false
-}
-
-func (w *World) indexFiles(n *Node) (fileIndex, error) {
-	ix := fileIndex{own: map[string]bool{}, other: map[string]string{}}
-	rev, err := w.ancestry(formatNodePath(nodePath(*n)))
-	if err != nil {
-		return ix, err
-	}
-	for i, node := range rev {
-		for _, m := range node.Mappings {
-			p := m.RelPath
-			if m.TrailingSlash {
-				p += "/"
-			}
-			ix.other[p] = "a mapping"
-		}
-		for _, bl := range node.Own {
-			switch {
-			case !bl.IsFile:
-			case i == 0:
-				ix.own[string(bl.Path)] = true
-			default:
-				ix.other[string(bl.Path)] = fmt.Sprintf("node '%s'", node.Name)
-			}
-		}
-	}
-	return ix, nil
-}
-
-func (ix fileIndex) under(p string) []string {
-	var files []string
-	for f := range ix.own {
-		if f == p || strings.HasPrefix(f, p+"/") {
-			files = append(files, f)
-		}
-	}
-	sort.Strings(files)
-	return files
-}
-
-func (ix fileIndex) foreign(p string) (string, bool) {
-	var keys []string
-	for k := range ix.other {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		f := strings.TrimSuffix(k, "/")
-		inside := strings.HasSuffix(k, "/") && strings.HasPrefix(p, k)
-		if f == p || strings.HasPrefix(f, p+"/") || inside {
-			return ix.other[k], true
-		}
-	}
-	return "", false
-}
-
-func (ix fileIndex) isDir(p string) bool {
-	for f := range ix.own {
-		if strings.HasPrefix(f, p+"/") {
-			return true
-		}
-	}
-	for f := range ix.other {
-		if strings.HasPrefix(f, p+"/") {
+		if _, ok := m.apply(p); ok {
 			return true
 		}
 	}
 	return false
 }
 
-func (ix fileIndex) source(arg string) (p string, files []string, dir bool, err error) {
-	if p, err = cleanPath(arg); err != nil {
-		return "", nil, false, err
+func (ms fileMoves) edit(bl Block, sp nameSpan) (string, bool) {
+	switch sp.role {
+	case spanFileHeader:
+		for _, m := range ms {
+			if m.hasMod && !modulesEqual(m.mod, sp.ref.Module) {
+				continue
+			}
+			if to, ok := m.apply(string(sp.name)); ok {
+				return encodeFileHeader(sp.ref.Module, Name(to)), true
+			}
+		}
+	case spanViewPath:
+		for _, m := range ms {
+			if m.ambiguous && m.hasMod && !inScope(m.mod, m.exported, bl.Module(), m.modExp) {
+				continue
+			}
+			if to, ok := m.apply(string(sp.name)); ok {
+				return encodeName(Name(to)), true
+			}
+		}
 	}
-	if where, ok := ix.foreign(p); ok {
-		return "", nil, false, fmt.Errorf("'%s' comes from %s", p, where)
+	return "", false
+}
+
+func (w *World) indexFiles(n *Node) (fileIndex, error) {
+	ix := fileIndex{}
+	rev, err := w.ancestry(formatNodePath(nodePath(*n)))
+	if err != nil {
+		return ix, err
 	}
-	files = ix.under(p)
-	return p, files, len(files) > 0 && !ix.own[p], nil
+	var full []Block
+	for i := len(rev) - 1; i >= 0; i-- {
+		full = append(full, rev[i].Own...)
+	}
+	_, modExp, _, _ := extractModuleMeta(full)
+	ix.modExp = modExp
+
+	ownIdx := map[string]int{}
+	for i, node := range rev {
+		for _, m := range node.Mappings {
+			ix.other = append(ix.other, foreignFile{
+				mod:   copyModule(m.Module),
+				path:  m.RelPath,
+				isDir: m.TrailingSlash,
+				where: "a mapping",
+			})
+		}
+		for _, bl := range node.Own {
+			switch {
+			case !bl.IsFile:
+			case i == 0:
+				k := mappingKey(bl.Ref.Module, string(bl.Path))
+				entry := ownFile{mod: copyModule(bl.Ref.Module), path: string(bl.Path), exported: bl.Exported}
+				if pos, ok := ownIdx[k]; ok {
+					ix.own[pos] = entry
+				} else {
+					ownIdx[k] = len(ix.own)
+					ix.own = append(ix.own, entry)
+				}
+			default:
+				ix.other = append(ix.other, foreignFile{
+					mod:   copyModule(bl.Ref.Module),
+					path:  string(bl.Path),
+					where: fmt.Sprintf("node '%s'", node.Name),
+				})
+			}
+		}
+	}
+	return ix, nil
+}
+
+func (ix fileIndex) under(mod ModulePath, hasMod bool, p string) []ownFile {
+	var files []ownFile
+	for _, f := range ix.own {
+		if hasMod && !modulesEqual(f.mod, mod) {
+			continue
+		}
+		if f.path == p || strings.HasPrefix(f.path, p+"/") {
+			files = append(files, f)
+		}
+	}
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].path != files[j].path {
+			return files[i].path < files[j].path
+		}
+		return moduleKey(files[i].mod) < moduleKey(files[j].mod)
+	})
+	return files
+}
+
+func (ix fileIndex) foreign(mod ModulePath, hasMod bool, p string) (string, bool) {
+	sorted := append([]foreignFile(nil), ix.other...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].path != sorted[j].path {
+			return sorted[i].path < sorted[j].path
+		}
+		return moduleKey(sorted[i].mod) < moduleKey(sorted[j].mod)
+	})
+	for _, o := range sorted {
+		if hasMod && !modulesEqual(o.mod, mod) {
+			continue
+		}
+		inside := o.isDir && strings.HasPrefix(p, o.path+"/")
+		if o.path == p || strings.HasPrefix(o.path, p+"/") || inside {
+			return o.where, true
+		}
+	}
+	return "", false
+}
+
+func (ix fileIndex) isDir(mod ModulePath, hasMod bool, p string) bool {
+	for _, f := range ix.own {
+		if hasMod && !modulesEqual(f.mod, mod) {
+			continue
+		}
+		if strings.HasPrefix(f.path, p+"/") {
+			return true
+		}
+	}
+	for _, o := range ix.other {
+		if hasMod && !modulesEqual(o.mod, mod) {
+			continue
+		}
+		if strings.HasPrefix(o.path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func (ix fileIndex) ownHas(mod ModulePath, p string) bool {
+	for _, f := range ix.own {
+		if f.path == p && modulesEqual(f.mod, mod) {
+			return true
+		}
+	}
+	return false
+}
+
+func (ix fileIndex) hasOtherModAt(mod ModulePath, p string, dir bool) bool {
+	match := func(q string) bool {
+		return q == p || (dir && strings.HasPrefix(q, p+"/"))
+	}
+	for _, f := range ix.own {
+		if !modulesEqual(f.mod, mod) && match(f.path) {
+			return true
+		}
+	}
+	for _, o := range ix.other {
+		if !modulesEqual(o.mod, mod) && match(o.path) {
+			return true
+		}
+	}
+	return false
+}
+
+func (ix fileIndex) source(arg string) (mod ModulePath, hasMod bool, p string, files []ownFile, dir bool, err error) {
+	mod, hasMod, p, _, err = parseFileOpArg(arg)
+	if err != nil {
+		return nil, false, "", nil, false, err
+	}
+	if where, ok := ix.foreign(mod, hasMod, p); ok {
+		return nil, false, "", nil, false, fmt.Errorf("'%s' comes from %s", p, where)
+	}
+	files = ix.under(mod, hasMod, p)
+	if !hasMod && len(files) > 1 {
+		seen := map[string]bool{}
+		for _, f := range files {
+			if seen[f.path] {
+				return nil, false, "", nil, false, fmt.Errorf("file '%s' exists in multiple modules; specify 'module@/path'", f.path)
+			}
+			seen[f.path] = true
+		}
+	}
+	exact := false
+	for _, f := range files {
+		if f.path == p {
+			exact = true
+			break
+		}
+	}
+	if !hasMod && len(files) > 0 {
+		same := true
+		for _, f := range files[1:] {
+			if !modulesEqual(f.mod, files[0].mod) {
+				same = false
+				break
+			}
+		}
+		if same {
+			mod, hasMod = files[0].mod, true
+		}
+	}
+	return mod, hasMod, p, files, len(files) > 0 && !exact, nil
 }
 
 func (w *World) OperateFiles(nodeName, command string) (string, error) {
@@ -798,7 +928,7 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 			lines = append(lines, "unmapped "+unmapped)
 			continue
 		}
-		p, files, dir, err := ix.source(arg)
+		_, _, p, files, dir, err := ix.source(arg)
 		switch {
 		case err != nil:
 			return nil, err
@@ -809,9 +939,9 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 		case dir && !recursive:
 			return nil, fmt.Errorf("'%s' is a directory", p)
 		}
-		gone = append(gone, fileMove{from: p, dir: dir})
 		for _, f := range files {
-			lines = append(lines, "removed "+f)
+			gone = append(gone, fileMove{mod: f.mod, hasMod: true, from: f.path})
+			lines = append(lines, "removed "+f.path)
 		}
 	}
 	if len(gone) > 0 {
@@ -819,8 +949,7 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 			if !b.IsFile {
 				return true
 			}
-			_, ok := gone.apply(string(b.Path))
-			return !ok
+			return !gone.matchesBlock(b.Ref.Module, string(b.Path))
 		})
 	}
 	if err == nil && len(kept) != len(n.Mappings) {
@@ -834,65 +963,125 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 	return lines, err
 }
 
-func (ix fileIndex) moveTarget(args []string) (target string, into bool, err error) {
+func (ix fileIndex) moveTarget(args []string) (tMod ModulePath, tHasMod bool, target string, into bool, err error) {
 	if len(args) < 2 {
-		return "", false, fmt.Errorf("mv needs a source and a target")
+		return nil, false, "", false, fmt.Errorf("mv needs a source and a target")
 	}
 	last := args[len(args)-1]
-	if target, err = cleanPath(last); err != nil {
-		return "", false, err
+	var trailingSlash bool
+	if tMod, tHasMod, target, trailingSlash, err = parseFileOpArg(last); err != nil {
+		return nil, false, "", false, err
 	}
-	into = ix.isDir(target) || strings.HasSuffix(last, "/")
+	into = ix.isDir(tMod, tHasMod, target) || trailingSlash
 	if len(args) > 2 && !into {
-		return "", false, fmt.Errorf("target '%s' is not a directory", target)
+		return nil, false, "", false, fmt.Errorf("target '%s' is not a directory", target)
 	}
-	return target, into, nil
+	return tMod, tHasMod, target, into, nil
 }
 
-func (ix fileIndex) planMoves(sources []string, target string, into bool) (fileMoves, error) {
+func (ix fileIndex) planMoves(sources []string, tMod ModulePath, tHasMod bool, target string, into bool) (fileMoves, error) {
 	var moves fileMoves
 	for _, arg := range sources {
-		p, files, dir, err := ix.source(arg)
+		sMod, sHasMod, p, files, dir, err := ix.source(arg)
 		if err != nil {
 			return nil, err
 		}
 		if len(files) == 0 {
 			return nil, fmt.Errorf("no such file '%s'", p)
 		}
-		m := fileMove{from: p, to: target, dir: dir}
-		if into {
-			m.to = path.Join(target, path.Base(p))
+		if tHasMod {
+			for _, f := range files {
+				if !modulesEqual(f.mod, tMod) {
+					return nil, fmt.Errorf("cannot move '%s' across modules", p)
+				}
+			}
 		}
-		if dir && strings.HasPrefix(m.to+"/", p+"/") {
+		to := target
+		if into {
+			to = path.Join(target, path.Base(p))
+		}
+		if dir && strings.HasPrefix(to+"/", p+"/") {
 			return nil, fmt.Errorf("cannot move '%s' into itself", p)
 		}
-		moves = append(moves, m)
+		if sHasMod {
+			exported := false
+			for _, f := range files {
+				if f.exported {
+					exported = true
+					break
+				}
+			}
+			moves = append(moves, fileMove{
+				mod:       sMod,
+				hasMod:    true,
+				from:      p,
+				to:        to,
+				dir:       dir,
+				exported:  exported,
+				ambiguous: ix.hasOtherModAt(sMod, p, dir),
+				modExp:    ix.modExp,
+			})
+			continue
+		}
+		seenMods := map[string]bool{}
+		for _, f := range files {
+			mk := moduleKey(f.mod)
+			if seenMods[mk] {
+				continue
+			}
+			seenMods[mk] = true
+			exported := false
+			for _, f2 := range files {
+				if modulesEqual(f2.mod, f.mod) && f2.exported {
+					exported = true
+					break
+				}
+			}
+			moves = append(moves, fileMove{
+				mod:       f.mod,
+				hasMod:    true,
+				from:      p,
+				to:        to,
+				dir:       dir,
+				exported:  exported,
+				ambiguous: ix.hasOtherModAt(f.mod, p, dir),
+				modExp:    ix.modExp,
+			})
+		}
 	}
 	return moves, nil
 }
 
 func (ix fileIndex) settle(moves fileMoves) ([]string, error) {
-	moving := map[string]string{}
+	type moveItem struct {
+		f  ownFile
+		to string
+	}
+	moving := map[string]moveItem{}
 	var order []string
 	for _, m := range moves {
-		for _, f := range ix.under(m.from) {
-			if _, ok := moving[f]; !ok {
-				moving[f], _ = m.apply(f)
-				order = append(order, f)
+		for _, f := range ix.under(m.mod, m.hasMod, m.from) {
+			k := mappingKey(f.mod, f.path)
+			if _, ok := moving[k]; !ok {
+				to, _ := m.apply(f.path)
+				moving[k] = moveItem{f: f, to: to}
+				order = append(order, k)
 			}
 		}
 	}
 	var lines []string
 	taken := map[string]bool{}
-	for _, f := range order {
-		to := moving[f]
-		_, leaves := moving[to]
-		_, foreign := ix.foreign(to)
-		if taken[to] || foreign || ix.own[to] && !leaves || ix.isDir(to) {
+	for _, k := range order {
+		it := moving[k]
+		to := it.to
+		toKey := mappingKey(it.f.mod, to)
+		_, leaves := moving[toKey]
+		_, foreign := ix.foreign(it.f.mod, true, to)
+		if taken[toKey] || foreign || ix.ownHas(it.f.mod, to) && !leaves || ix.isDir(it.f.mod, true, to) {
 			return nil, fmt.Errorf("file '%s' already exists", to)
 		}
-		taken[to] = true
-		lines = append(lines, f+" -> "+to)
+		taken[toKey] = true
+		lines = append(lines, it.f.path+" -> "+to)
 	}
 	return lines, nil
 }
@@ -902,11 +1091,11 @@ func (w *World) moveFiles(n *Node, ix fileIndex, words []string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	target, into, err := ix.moveTarget(args)
+	tMod, tHasMod, target, into, err := ix.moveTarget(args)
 	if err != nil {
 		return nil, err
 	}
-	moves, err := ix.planMoves(args[:len(args)-1], target, into)
+	moves, err := ix.planMoves(args[:len(args)-1], tMod, tHasMod, target, into)
 	if err != nil {
 		return nil, err
 	}
@@ -1178,6 +1367,29 @@ func formatMappingPath(mod ModulePath, relPath string, trailingSlash bool) strin
 		return p
 	}
 	return encodeModule(mod) + "@/" + encodeName(Name(p))
+}
+
+func parseFileOpArg(arg string) (mod ModulePath, hasMod bool, p string, trailingSlash bool, err error) {
+	if strings.Contains(arg, "@/") {
+		pr := &parser{src: []byte(arg), expr: true}
+		rawMod, _, explicitMod, name, _, n, perr := pr.parseModSeg(qOpt{allowEOF: true, fileName: true})
+		if perr != nil || n != 0 || pr.i != len(pr.src) {
+			return nil, false, "", false, fmt.Errorf("invalid path '%s'", arg)
+		}
+		s := string(name)
+		trailingSlash = strings.HasSuffix(s, "/")
+		rel, cerr := cleanPath(s)
+		if cerr != nil {
+			return nil, false, "", false, fmt.Errorf("invalid path '%s'", arg)
+		}
+		return rawMod, explicitMod, rel, trailingSlash, nil
+	}
+	trailingSlash = strings.HasSuffix(arg, "/")
+	rel, cerr := cleanPath(arg)
+	if cerr != nil {
+		return nil, false, "", false, cerr
+	}
+	return nil, false, rel, trailingSlash, nil
 }
 
 func scanSpans(raw string) ([]nameSpan, error) {

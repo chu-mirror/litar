@@ -700,12 +700,18 @@ func nodesFrom(composerPath string, raw []composerNode) ([]Node, error) {
 		if err != nil {
 			return nil, err
 		}
+		seenMaps := map[string]bool{}
 		maps := make([]Mapping, len(n.Mappings))
 		for j, m := range n.Mappings {
 			parsed, err := parseMapping(m, dir)
 			if err != nil {
 				return nil, err
 			}
+			mk := mappingKey(parsed.Module, parsed.RelPath)
+			if seenMaps[mk] {
+				return nil, fmt.Errorf("mapping '%s' already exists", parsed.RelPath)
+			}
+			seenMaps[mk] = true
 			maps[j] = parsed
 		}
 		nodes[i] = Node{

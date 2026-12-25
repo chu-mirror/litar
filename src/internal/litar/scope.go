@@ -245,9 +245,16 @@ func (s *scopeState) step2a(_ []Block) bool {
 }
 
 func (s *scopeState) step2b(chain []Block) bool {
-	changed := false
 	entries := s.sortedEntries()
+	slices.SortStableFunc(entries, func(a, b *chainEntry) int {
+		return cmp.Compare(len(a.chain), len(b.chain))
+	})
+	changed := false
+	changedLen := 0
 	for _, ent := range entries {
+		if changed && len(ent.chain) > changedLen {
+			break
+		}
 		edges := s.upwardByChild[ent.base.key()]
 		for _, edge := range edges {
 			if s.followedByMatchingSet(chain, edge.pos, edge.pk, ent.label, ent.chain) {
@@ -255,6 +262,7 @@ func (s *scopeState) step2b(chain []Block) bool {
 			}
 			if s.assign(ent.label, edge.p, ent.chain) {
 				changed = true
+				changedLen = len(ent.chain)
 			}
 		}
 	}
@@ -1099,14 +1107,18 @@ func computeOverridden(
 		allMods = collectAllModules(chain, mappings)
 	}
 	overridden := initialOverridden(chain, metaOverridden)
-	prefixScopes := map[int]map[string]*scopeState{}
-	scopesAt := func(end int) map[string]*scopeState {
-		if cached, ok := prefixScopes[end]; ok {
-			return cached
+	type prefixResult struct {
+		ov []bool
+		sc map[string]*scopeState
+	}
+	prefixes := map[int]prefixResult{}
+	prefixAt := func(end int) ([]bool, map[string]*scopeState) {
+		if cached, ok := prefixes[end]; ok {
+			return cached.ov, cached.sc
 		}
-		_, sc := computeOverridden(chain[:end], mappings, metaOverridden[:end], modExp, fileByBase, nil, hasOwnCandBlock[:end])
-		prefixScopes[end] = sc
-		return sc
+		ov, sc := computeOverridden(chain[:end], mappings, metaOverridden[:end], modExp, fileByBase, nil, hasOwnCandBlock[:end])
+		prefixes[end] = prefixResult{ov: ov, sc: sc}
+		return ov, sc
 	}
 
 	var scopes map[string]*scopeState
@@ -1143,13 +1155,7 @@ func computeOverridden(
 				continue
 			}
 			si := scopes[moduleKey(b.Module())]
-			hi, _, okI := si.resolveHeader(b.Ref)
-			if !okI && i+1 < len(chain) {
-				hi, _, okI = scopesAt(i + 1)[moduleKey(b.Module())].resolveHeader(b.Ref)
-			}
-			if !okI {
-				continue
-			}
+			hiBase, _, okIBase := si.resolveHeader(b.Ref)
 			for j := i + 1; j < len(chain); j++ {
 				bj := chain[j]
 				if overridden[j] || bj.IsFile || bj.Ref.Chunk == ".meta" || bj.Op != OpSet {
@@ -1158,10 +1164,28 @@ func computeOverridden(
 				if !baseChunksEqual(bj.Ref.base(), baseI) {
 					continue
 				}
+				hi, okI := hiBase, okIBase
+				if !okI {
+					ovJ, scJ := prefixAt(j)
+					if ovJ[i] {
+						overridden[i] = true
+						refined = true
+						break
+					}
+					hi, _, okI = scJ[moduleKey(b.Module())].resolveHeader(b.Ref)
+					if !okI && i+1 < j {
+						_, scI := prefixAt(i + 1)
+						hi, _, okI = scI[moduleKey(b.Module())].resolveHeader(b.Ref)
+					}
+				}
+				if !okI {
+					continue
+				}
 				sj := scopes[moduleKey(bj.Module())]
 				hj, _, okJ := sj.resolveHeader(bj.Ref)
 				if !okJ && j+1 < len(chain) {
-					hj, _, okJ = scopesAt(j + 1)[moduleKey(bj.Module())].resolveHeader(bj.Ref)
+					_, scJ1 := prefixAt(j + 1)
+					hj, _, okJ = scJ1[moduleKey(bj.Module())].resolveHeader(bj.Ref)
 				}
 				if okJ && isChainSuffix(hj, hi) {
 					overridden[i] = true
@@ -1242,10 +1266,10 @@ func analyzeNode(chain []Block, rawMappings []Mapping) *nodeAnalysis {
 	// Check ordinary chunk vs file/mapping same-name collisions in any module.
 	ordByBase := map[string]BaseChunk{}
 	for i, b := range chain {
-		if b.IsFile || b.Ref.Chunk == ".meta" {
+		if b.Ref.Chunk == ".meta" {
 			continue
 		}
-		if len(b.Ref.Labels) == 0 {
+		if !b.IsFile && len(b.Ref.Labels) == 0 {
 			base := b.Ref.base()
 			ordByBase[base.key()] = base
 		}
@@ -1350,6 +1374,18 @@ func buildScope(mod ModulePath, chain []Block, mappings []Mapping, overridden []
 				archive:    true,
 				blockIdx:   idx,
 			})
+			for _, pt := range b.Parts {
+				if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" {
+					if len(pt.Ref.Labels) == 0 {
+						db := pt.Ref.base()
+						if _, isFile := allFileChunks[db.key()]; !isFile {
+							s.baseChunks[db.key()] = db
+						}
+					} else {
+						s.specHeaders = append(s.specHeaders, pt.Ref.ChunkRef)
+					}
+				}
+			}
 			continue
 		}
 		base := b.Ref.base()

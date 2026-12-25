@@ -42,11 +42,12 @@ type cachedFile struct {
 }
 
 type dependency struct {
-	chunk   resolvedChunk
-	evalMod ModulePath
-	view    []ViewOp
-	isView  bool
-	sum     [sha256.Size]byte
+	chunk       resolvedChunk
+	evalMod     ModulePath
+	view        []ViewOp
+	isView      bool
+	uncacheable bool
+	sum         [sha256.Size]byte
 }
 
 func (e *cycleError) Error() string {
@@ -155,9 +156,18 @@ func (e *Evaluator) expandFileLocked(rc resolvedChunk, cacheKey string) (string,
 		return "", err
 	}
 	e.addDeps(deps)
-	fileCache.Lock()
-	fileCache.files[cacheKey] = cachedFile{text: text, deps: deps}
-	fileCache.Unlock()
+	cacheable := true
+	for _, dep := range deps {
+		if dep.uncacheable {
+			cacheable = false
+			break
+		}
+	}
+	if cacheable {
+		fileCache.Lock()
+		fileCache.files[cacheKey] = cachedFile{text: text, deps: deps}
+		fileCache.Unlock()
+	}
 	return text, nil
 }
 
@@ -254,19 +264,28 @@ func (e *Evaluator) recordView(evalMod ModulePath, view []ViewOp) {
 	for _, op := range view {
 		fmt.Fprintf(&key, " %d:%q", op.Kind, op.Name)
 	}
+	sum, mapped := e.viewSum(evalMod, view)
 	deps[key.String()] = dependency{
-		evalMod: copyModule(evalMod),
-		view:    view,
-		isView:  true,
-		sum:     e.viewSum(evalMod, view),
+		evalMod:     copyModule(evalMod),
+		view:        view,
+		isView:      true,
+		uncacheable: mapped,
+		sum:         sum,
 	}
 }
 
 func (e *Evaluator) unchanged(deps map[string]dependency) bool {
 	for _, dep := range deps {
+		if dep.uncacheable {
+			return false
+		}
 		var sum [sha256.Size]byte
 		if dep.isView {
-			sum = e.viewSum(dep.evalMod, dep.view)
+			var mapped bool
+			sum, mapped = e.viewSum(dep.evalMod, dep.view)
+			if mapped {
+				return false
+			}
 		} else {
 			sum = e.chunkSum(dep.chunk)
 		}
@@ -281,8 +300,24 @@ func (e *Evaluator) chunkSum(rc resolvedChunk) [sha256.Size]byte {
 	h := sha256.New()
 	for _, idx := range e.byBase[rc.base.key()] {
 		b := e.na.chain[idx]
-		if isChainSuffix(e.na.blocks[idx].headerChain, rc.chain) {
-			fmt.Fprintf(h, "%d:%s", len(b.Raw), b.Raw)
+		rb := e.na.blocks[idx]
+		if isChainSuffix(rb.headerChain, rc.chain) {
+			fmt.Fprintf(h, "%d:%s\x00%s\x00", len(b.Raw), b.Raw, canonicalChunkKey(rb.headerChain, b.Ref.base()))
+			for pi, pt := range b.Parts {
+				if pt.Ref == nil {
+					continue
+				}
+				if pt.Ref.Chunk != "" {
+					pr := rb.partRefs[pi]
+					fmt.Fprintf(h, "r%d:%s\x00", pi, canonicalChunkKey(pr.chain, pr.base))
+				}
+				for fi, fr := range rb.partFilters[pi] {
+					fmt.Fprintf(h, "pf%d:%d:%s\x00", pi, fi, canonicalChunkKey(fr.chain, fr.base))
+				}
+			}
+			for fi, fr := range rb.blkFilters {
+				fmt.Fprintf(h, "bf%d:%s\x00", fi, canonicalChunkKey(fr.chain, fr.base))
+			}
 		}
 	}
 	var sum [sha256.Size]byte
@@ -290,18 +325,22 @@ func (e *Evaluator) chunkSum(rc resolvedChunk) [sha256.Size]byte {
 	return sum
 }
 
-func (e *Evaluator) viewSum(evalMod ModulePath, view []ViewOp) [sha256.Size]byte {
+func (e *Evaluator) viewSum(evalMod ModulePath, view []ViewOp) ([sha256.Size]byte, bool) {
 	h := sha256.New()
 	files, err := e.na.scopeFor(evalMod).applyView(view)
 	if err != nil {
 		fmt.Fprintf(h, "error %s\n", err)
 	}
+	mapped := false
 	for _, f := range files {
+		if !f.archive {
+			mapped = true
+		}
 		fmt.Fprintf(h, "%q %q %t %t %t %t %q\n", formatModule(f.module), f.path, f.archive, f.executable, f.dir, f.readOnly, f.origin)
 	}
 	var sum [sha256.Size]byte
 	copy(sum[:], h.Sum(nil))
-	return sum
+	return sum, mapped
 }
 
 func (e *Evaluator) expandBlock(idx int, applied resolvedChunk) (string, error) {

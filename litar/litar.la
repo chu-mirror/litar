@@ -3651,10 +3651,11 @@ func initialOverridden(chain []Block, metaOverridden []bool) []bool {
 @? function-litar.initialOverridden @~ .@/constant-litar.OpSet @~ .@/function-litar.baseChunksEqual @~ .@/function-litar.isChainSuffix @~ .@/method-litar.ChunkRef.base @~ .@/type-litar.Block @
 
 When a shorthand specialized block (such as @@<s3@@:s2@@:C2@@+) is followed by a less-specialized @@= reset
-that also overrides intermediate blocks upward containment relied on, its header no longer resolves in the full
-scope. Resolving such a header in the prefix chain[:i+1] under overrides computed strictly within that prefix
-recovers the resolved header chain it had when applied, without polluting earlier blocks with later conflicts
-or resets.
+that also overrides intermediate blocks upward containment or chain definitions relied on, its header no longer
+resolves in the full scope. Resolving such a header in the prefix chain[:j] before a candidate overriding @@=
+block at j (or chain[:i+1] if needed) under overrides computed strictly within that prefix recovers either
+that i was already overridden before j or the resolved header chain it had immediately before j, without
+polluting earlier blocks with later conflicts or resets.
 @<Project@/litar@/scope@:litar@:Language@/Go@/File@/functions@+
 func computeOverridden(
 	chain []Block,
@@ -3669,14 +3670,18 @@ func computeOverridden(
 		allMods = collectAllModules(chain, mappings)
 	}
 	overridden := initialOverridden(chain, metaOverridden)
-	prefixScopes := map[int]map[string]*scopeState{}
-	scopesAt := func(end int) map[string]*scopeState {
-		if cached, ok := prefixScopes[end]; ok {
-			return cached
+	type prefixResult struct {
+		ov []bool
+		sc map[string]*scopeState
+	}
+	prefixes := map[int]prefixResult{}
+	prefixAt := func(end int) ([]bool, map[string]*scopeState) {
+		if cached, ok := prefixes[end]; ok {
+			return cached.ov, cached.sc
 		}
-		_, sc := computeOverridden(chain[:end], mappings, metaOverridden[:end], modExp, fileByBase, nil, hasOwnCandBlock[:end])
-		prefixScopes[end] = sc
-		return sc
+		ov, sc := computeOverridden(chain[:end], mappings, metaOverridden[:end], modExp, fileByBase, nil, hasOwnCandBlock[:end])
+		prefixes[end] = prefixResult{ov: ov, sc: sc}
+		return ov, sc
 	}
 
 	var scopes map[string]*scopeState
@@ -3713,13 +3718,7 @@ func computeOverridden(
 				continue
 			}
 			si := scopes[moduleKey(b.Module())]
-			hi, _, okI := si.resolveHeader(b.Ref)
-			if !okI && i+1 < len(chain) {
-				hi, _, okI = scopesAt(i + 1)[moduleKey(b.Module())].resolveHeader(b.Ref)
-			}
-			if !okI {
-				continue
-			}
+			hiBase, _, okIBase := si.resolveHeader(b.Ref)
 			for j := i + 1; j < len(chain); j++ {
 				bj := chain[j]
 				if overridden[j] || bj.IsFile || bj.Ref.Chunk == ".meta" || bj.Op != OpSet {
@@ -3728,10 +3727,28 @@ func computeOverridden(
 				if !baseChunksEqual(bj.Ref.base(), baseI) {
 					continue
 				}
+				hi, okI := hiBase, okIBase
+				if !okI {
+					ovJ, scJ := prefixAt(j)
+					if ovJ[i] {
+						overridden[i] = true
+						refined = true
+						break
+					}
+					hi, _, okI = scJ[moduleKey(b.Module())].resolveHeader(b.Ref)
+					if !okI && i+1 < j {
+						_, scI := prefixAt(i + 1)
+						hi, _, okI = scI[moduleKey(b.Module())].resolveHeader(b.Ref)
+					}
+				}
+				if !okI {
+					continue
+				}
 				sj := scopes[moduleKey(bj.Module())]
 				hj, _, okJ := sj.resolveHeader(bj.Ref)
 				if !okJ && j+1 < len(chain) {
-					hj, _, okJ = scopesAt(j + 1)[moduleKey(bj.Module())].resolveHeader(bj.Ref)
+					_, scJ1 := prefixAt(j + 1)
+					hj, _, okJ = scJ1[moduleKey(bj.Module())].resolveHeader(bj.Ref)
 				}
 				if okJ && isChainSuffix(hj, hi) {
 					overridden[i] = true
@@ -3815,10 +3832,10 @@ func analyzeNode(chain []Block, rawMappings []Mapping) *nodeAnalysis {
 	// Check ordinary chunk vs file/mapping same-name collisions in any module.
 	ordByBase := map[string]BaseChunk{}
 	for i, b := range chain {
-		if b.IsFile || b.Ref.Chunk == ".meta" {
+		if b.Ref.Chunk == ".meta" {
 			continue
 		}
-		if len(b.Ref.Labels) == 0 {
+		if !b.IsFile && len(b.Ref.Labels) == 0 {
 			base := b.Ref.base()
 			ordByBase[base.key()] = base
 		}
@@ -3929,6 +3946,18 @@ func buildScope(mod ModulePath, chain []Block, mappings []Mapping, overridden []
 				archive:    true,
 				blockIdx:   idx,
 			})
+			for _, pt := range b.Parts {
+				if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" {
+					if len(pt.Ref.Labels) == 0 {
+						db := pt.Ref.base()
+						if _, isFile := allFileChunks[db.key()]; !isFile {
+							s.baseChunks[db.key()] = db
+						}
+					} else {
+						s.specHeaders = append(s.specHeaders, pt.Ref.ChunkRef)
+					}
+				}
+			}
 			continue
 		}
 		base := b.Ref.base()
@@ -4194,11 +4223,21 @@ func (s *scopeState) step2a(_ []Block) bool {
 
 @? method-litar.scopeState.step2a @~ .@/method-litar.Block.Module @~ .@/method-litar.scopeState.assign @~ .@/method-litar.scopeState.resolveRef @~ .@/type-litar.Block @~ .@/type-litar.ChunkRef @~ .@/type-litar.Label @~ .@/type-litar.scopeState @
 
+Upward propagation runs one chain-length tier at a time so that shorter chains
+saturate through explicit headers (step2a) before longer chains test whether a
+later @@= block on the parent has a matching suffix header.
 @<Project@/litar@/scope@:litar@:Language@/Go@/File@/methods@+
 func (s *scopeState) step2b(chain []Block) bool {
-	changed := false
 	entries := s.sortedEntries()
+	slices.SortStableFunc(entries, func(a, b *chainEntry) int {
+		return cmp.Compare(len(a.chain), len(b.chain))
+	})
+	changed := false
+	changedLen := 0
 	for _, ent := range entries {
+		if changed && len(ent.chain) > changedLen {
+			break
+		}
 		edges := s.upwardByChild[ent.base.key()]
 		for _, edge := range edges {
 			if s.followedByMatchingSet(chain, edge.pos, edge.pk, ent.label, ent.chain) {
@@ -4206,13 +4245,14 @@ func (s *scopeState) step2b(chain []Block) bool {
 			}
 			if s.assign(ent.label, edge.p, ent.chain) {
 				changed = true
+				changedLen = len(ent.chain)
 			}
 		}
 	}
 	return changed
 }
 
-@? method-litar.scopeState.step2b @~ .@/method-litar.ChunkRef.base @~ .@/method-litar.scopeState.assign @~ .@/method-litar.scopeState.followedByMatchingSet @~ .@/method-litar.scopeState.sortedEntries @~ .@/type-litar.Block @~ .@/type-litar.scopeState @
+@? method-litar.scopeState.step2b @~ .@/method-litar.ChunkRef.base @~ .@/method-litar.scopeState.assign @~ .@/method-litar.scopeState.followedByMatchingSet @~ .@/method-litar.scopeState.sortedEntries @~ .@/type-litar.Block @~ .@/type-litar.chainEntry @~ .@/type-litar.scopeState @
 
 @<Project@/litar@/scope@:litar@:Language@/Go@/File@/methods@+
 func (s *scopeState) resolvePosHeader(chain []Block, pos int) ([]Label, bool) {
@@ -5092,11 +5132,12 @@ type cachedFile struct {
 
 @<Project@/litar@/eval@:litar@:Language@/Go@/File@/types@+
 type dependency struct {
-	chunk   resolvedChunk
-	evalMod ModulePath
-	view    []ViewOp
-	isView  bool
-	sum     [sha256.Size]byte
+	chunk       resolvedChunk
+	evalMod     ModulePath
+	view        []ViewOp
+	isView      bool
+	uncacheable bool
+	sum         [sha256.Size]byte
 }
 
 @? type-litar.dependency @~ .@/type-litar.ModulePath @~ .@/type-litar.ViewOp @~ .@/type-litar.resolvedChunk @
@@ -5216,6 +5257,9 @@ func (e *Evaluator) expandLocked(rc resolvedChunk) (string, error) {
 
 @? method-litar.Evaluator.expandLocked @~ .@/method-litar.Evaluator.addDeps @~ .@/method-litar.Evaluator.expandChunkLocked @~ .@/method-litar.Evaluator.expandFileLocked @~ .@/method-litar.Evaluator.isArchiveFile @~ .@/method-litar.Evaluator.unchanged @~ .@/type-litar.Evaluator @~ .@/type-litar.resolvedChunk @~ .@/variable-litar.fileCache @
 
+Archive files whose evaluation depends on any mapped host file or directory
+are left out of fileCache so edits to mapped host paths are never masked by a
+stale cached output.
 @<Project@/litar@/eval@:litar@:Language@/Go@/File@/methods@+
 func (e *Evaluator) expandFileLocked(rc resolvedChunk, cacheKey string) (string, error) {
 	e.deps = append(e.deps, map[string]dependency{})
@@ -5226,9 +5270,18 @@ func (e *Evaluator) expandFileLocked(rc resolvedChunk, cacheKey string) (string,
 		return "", err
 	}
 	e.addDeps(deps)
-	fileCache.Lock()
-	fileCache.files[cacheKey] = cachedFile{text: text, deps: deps}
-	fileCache.Unlock()
+	cacheable := true
+	for _, dep := range deps {
+		if dep.uncacheable {
+			cacheable = false
+			break
+		}
+	}
+	if cacheable {
+		fileCache.Lock()
+		fileCache.files[cacheKey] = cachedFile{text: text, deps: deps}
+		fileCache.Unlock()
+	}
 	return text, nil
 }
 
@@ -5343,11 +5396,13 @@ func (e *Evaluator) recordView(evalMod ModulePath, view []ViewOp) {
 	for _, op := range view {
 		fmt.Fprintf(&key, " %d:%q", op.Kind, op.Name)
 	}
+	sum, mapped := e.viewSum(evalMod, view)
 	deps[key.String()] = dependency{
-		evalMod: copyModule(evalMod),
-		view:    view,
-		isView:  true,
-		sum:     e.viewSum(evalMod, view),
+		evalMod:     copyModule(evalMod),
+		view:        view,
+		isView:      true,
+		uncacheable: mapped,
+		sum:         sum,
 	}
 }
 
@@ -5356,9 +5411,16 @@ func (e *Evaluator) recordView(evalMod ModulePath, view []ViewOp) {
 @<Project@/litar@/eval@:litar@:Language@/Go@/File@/methods@+
 func (e *Evaluator) unchanged(deps map[string]dependency) bool {
 	for _, dep := range deps {
+		if dep.uncacheable {
+			return false
+		}
 		var sum [sha256.Size]byte
 		if dep.isView {
-			sum = e.viewSum(dep.evalMod, dep.view)
+			var mapped bool
+			sum, mapped = e.viewSum(dep.evalMod, dep.view)
+			if mapped {
+				return false
+			}
 		} else {
 			sum = e.chunkSum(dep.chunk)
 		}
@@ -5371,13 +5433,32 @@ func (e *Evaluator) unchanged(deps map[string]dependency) bool {
 
 @? method-litar.Evaluator.unchanged @~ .@/method-litar.Evaluator.chunkSum @~ .@/method-litar.Evaluator.viewSum @~ .@/type-litar.Evaluator @~ .@/type-litar.dependency @
 
+Hash both the raw block text and the resolved header, inner-reference, and filter
+specialization chains so that switching to a node whose scope binds the same
+shorthand reference to a different specialization chain invalidates fileCache.
 @<Project@/litar@/eval@:litar@:Language@/Go@/File@/methods@+
 func (e *Evaluator) chunkSum(rc resolvedChunk) [sha256.Size]byte {
 	h := sha256.New()
 	for _, idx := range e.byBase[rc.base.key()] {
 		b := e.na.chain[idx]
-		if isChainSuffix(e.na.blocks[idx].headerChain, rc.chain) {
-			fmt.Fprintf(h, "%d:%s", len(b.Raw), b.Raw)
+		rb := e.na.blocks[idx]
+		if isChainSuffix(rb.headerChain, rc.chain) {
+			fmt.Fprintf(h, "%d:%s\x00%s\x00", len(b.Raw), b.Raw, canonicalChunkKey(rb.headerChain, b.Ref.base()))
+			for pi, pt := range b.Parts {
+				if pt.Ref == nil {
+					continue
+				}
+				if pt.Ref.Chunk != "" {
+					pr := rb.partRefs[pi]
+					fmt.Fprintf(h, "r%d:%s\x00", pi, canonicalChunkKey(pr.chain, pr.base))
+				}
+				for fi, fr := range rb.partFilters[pi] {
+					fmt.Fprintf(h, "pf%d:%d:%s\x00", pi, fi, canonicalChunkKey(fr.chain, fr.base))
+				}
+			}
+			for fi, fr := range rb.blkFilters {
+				fmt.Fprintf(h, "bf%d:%s\x00", fi, canonicalChunkKey(fr.chain, fr.base))
+			}
 		}
 	}
 	var sum [sha256.Size]byte
@@ -5385,21 +5466,25 @@ func (e *Evaluator) chunkSum(rc resolvedChunk) [sha256.Size]byte {
 	return sum
 }
 
-@? method-litar.Evaluator.chunkSum @~ .@/function-litar.isChainSuffix @~ .@/type-litar.Evaluator @~ .@/type-litar.resolvedChunk @
+@? method-litar.Evaluator.chunkSum @~ .@/function-litar.canonicalChunkKey @~ .@/function-litar.isChainSuffix @~ .@/method-litar.ChunkRef.base @~ .@/type-litar.Evaluator @~ .@/type-litar.resolvedChunk @
 
 @<Project@/litar@/eval@:litar@:Language@/Go@/File@/methods@+
-func (e *Evaluator) viewSum(evalMod ModulePath, view []ViewOp) [sha256.Size]byte {
+func (e *Evaluator) viewSum(evalMod ModulePath, view []ViewOp) ([sha256.Size]byte, bool) {
 	h := sha256.New()
 	files, err := e.na.scopeFor(evalMod).applyView(view)
 	if err != nil {
 		fmt.Fprintf(h, "error %s\n", err)
 	}
+	mapped := false
 	for _, f := range files {
+		if !f.archive {
+			mapped = true
+		}
 		fmt.Fprintf(h, "%q %q %t %t %t %t %q\n", formatModule(f.module), f.path, f.archive, f.executable, f.dir, f.readOnly, f.origin)
 	}
 	var sum [sha256.Size]byte
 	copy(sum[:], h.Sum(nil))
-	return sum
+	return sum, mapped
 }
 
 @? method-litar.Evaluator.viewSum @~ .@/function-litar.formatModule @~ .@/method-litar.nodeAnalysis.scopeFor @~ .@/method-litar.scopeState.applyView @~ .@/type-litar.Evaluator @~ .@/type-litar.ModulePath @~ .@/type-litar.ViewOp @
@@ -9109,12 +9194,18 @@ func nodesFrom(composerPath string, raw []composerNode) ([]Node, error) {
 		if err != nil {
 			return nil, err
 		}
+		seenMaps := map[string]bool{}
 		maps := make([]Mapping, len(n.Mappings))
 		for j, m := range n.Mappings {
 			parsed, err := parseMapping(m, dir)
 			if err != nil {
 				return nil, err
 			}
+			mk := mappingKey(parsed.Module, parsed.RelPath)
+			if seenMaps[mk] {
+				return nil, fmt.Errorf("mapping '%s' already exists", parsed.RelPath)
+			}
+			seenMaps[mk] = true
 			maps[j] = parsed
 		}
 		nodes[i] = Node{
@@ -9131,7 +9222,7 @@ func nodesFrom(composerPath string, raw []composerNode) ([]Node, error) {
 	return nodes, nil
 }
 
-@? function-litar.nodesFrom @~ .@/function-litar.ParseArchive @~ .@/function-litar.copyPath @~ .@/function-litar.identityPath @~ .@/function-litar.parseMapping @~ .@/function-litar.resolveArchive @~ .@/method-litar.World.Mappings @~ .@/type-litar.Mapping @~ .@/type-litar.Node @~ .@/type-litar.composerNode @
+@? function-litar.nodesFrom @~ .@/function-litar.ParseArchive @~ .@/function-litar.copyPath @~ .@/function-litar.identityPath @~ .@/function-litar.mappingKey @~ .@/function-litar.parseMapping @~ .@/function-litar.resolveArchive @~ .@/method-litar.World.Mappings @~ .@/type-litar.Mapping @~ .@/type-litar.Node @~ .@/type-litar.composerNode @
 
 @<Project@/litar@/compose@:litar@:Language@/Go@/File@/functions@+
 func distinctArchives(nodes []Node) error {
@@ -10006,24 +10097,51 @@ type renaming struct {
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/types@+
 type fileMove struct {
-	from, to string
-	dir      bool
+	mod       ModulePath
+	hasMod    bool
+	from, to  string
+	dir       bool
+	exported  bool
+	ambiguous bool
+	modExp    map[string]bool
 }
 
-@? type-litar.fileMove @
+@? type-litar.fileMove @~ .@/type-litar.ModulePath @
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/types@+
 type fileMoves []fileMove
 
 @? type-litar.fileMoves @~ .@/type-litar.fileMove @
 
+An own file recorded in fileIndex with its owning module and export flag.
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/types@+
-type fileIndex struct {
-	own   map[string]bool // files of the node's own blocks
-	other map[string]string
+type ownFile struct {
+	mod      ModulePath
+	path     string
+	exported bool
 }
 
-@? type-litar.fileIndex @
+@? type-litar.ownFile @~ .@/type-litar.ModulePath @
+
+A non-editable file (from a base node or a mapping) recorded in fileIndex.
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/types@+
+type foreignFile struct {
+	mod   ModulePath
+	path  string
+	isDir bool
+	where string
+}
+
+@? type-litar.foreignFile @~ .@/type-litar.ModulePath @
+
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/types@+
+type fileIndex struct {
+	own    []ownFile
+	other  []foreignFile
+	modExp map[string]bool
+}
+
+@? type-litar.fileIndex @~ .@/type-litar.foreignFile @~ .@/type-litar.ownFile @
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
 func (s *spanScanner) header() error {
@@ -10753,119 +10871,268 @@ func (ms fileMoves) apply(p string) (string, bool) {
 @? method-litar.fileMoves.apply @~ .@/type-litar.fileMoves @
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
-func (ms fileMoves) edit(_ Block, sp nameSpan) (string, bool) {
-	switch sp.role {
-	case spanFileHeader:
-		to, ok := ms.apply(string(sp.name))
-		if !ok {
-			return "", false
+func (ms fileMoves) matchesBlock(mod ModulePath, p string) bool {
+	for _, m := range ms {
+		if m.hasMod && !modulesEqual(m.mod, mod) {
+			continue
 		}
-		return encodeFileHeader(sp.ref.Module, Name(to)), true
-	case spanViewPath:
-		to, ok := ms.apply(string(sp.name))
-		if !ok {
-			return "", false
-		}
-		return encodeName(Name(to)), true
-	}
-	return "", false
-}
-
-@~ .@/constant-litar.spanFileHeader @~ .@/constant-litar.spanViewPath @~ .@/function-litar.encodeFileHeader @~ .@/function-litar.encodeName @~ .@/method-litar.Block.Module @~ .@/method-litar.fileMoves.apply @~ .@/type-litar.Block @~ .@/type-litar.Name @~ .@/type-litar.fileMoves @~ .@/type-litar.nameSpan @
-
-@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
-func (w *World) indexFiles(n *Node) (fileIndex, error) {
-	ix := fileIndex{own: map[string]bool{}, other: map[string]string{}}
-	rev, err := w.ancestry(formatNodePath(nodePath(*n)))
-	if err != nil {
-		return ix, err
-	}
-	for i, node := range rev {
-		for _, m := range node.Mappings {
-			p := m.RelPath
-			if m.TrailingSlash {
-				p += "/"
-			}
-			ix.other[p] = "a mapping"
-		}
-		for _, bl := range node.Own {
-			switch {
-			case !bl.IsFile:
-			case i == 0:
-				ix.own[string(bl.Path)] = true
-			default:
-				ix.other[string(bl.Path)] = fmt.Sprintf("node '%s'", node.Name)
-			}
-		}
-	}
-	return ix, nil
-}
-
-@? method-litar.World.indexFiles @~ .@/function-litar.formatNodePath @~ .@/function-litar.nodePath @~ .@/method-litar.World.Mappings @~ .@/method-litar.World.ancestry @~ .@/type-litar.Node @~ .@/type-litar.World @~ .@/type-litar.fileIndex @
-
-@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
-func (ix fileIndex) under(p string) []string {
-	var files []string
-	for f := range ix.own {
-		if f == p || strings.HasPrefix(f, p+"/") {
-			files = append(files, f)
-		}
-	}
-	sort.Strings(files)
-	return files
-}
-
-@? method-litar.fileIndex.under @~ .@/type-litar.fileIndex @
-
-@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
-func (ix fileIndex) foreign(p string) (string, bool) {
-	var keys []string
-	for k := range ix.other {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		f := strings.TrimSuffix(k, "/")
-		inside := strings.HasSuffix(k, "/") && strings.HasPrefix(p, k)
-		if f == p || strings.HasPrefix(f, p+"/") || inside {
-			return ix.other[k], true
-		}
-	}
-	return "", false
-}
-
-@? method-litar.fileIndex.foreign @~ .@/type-litar.fileIndex @
-
-@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
-func (ix fileIndex) isDir(p string) bool {
-	for f := range ix.own {
-		if strings.HasPrefix(f, p+"/") {
-			return true
-		}
-	}
-	for f := range ix.other {
-		if strings.HasPrefix(f, p+"/") {
+		if _, ok := m.apply(p); ok {
 			return true
 		}
 	}
 	return false
 }
 
-@? method-litar.fileIndex.isDir @~ .@/type-litar.fileIndex @
+@? method-litar.fileMoves.matchesBlock @~ .@/function-litar.modulesEqual @~ .@/type-litar.ModulePath @~ .@/type-litar.fileMoves @
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
-func (ix fileIndex) source(arg string) (p string, files []string, dir bool, err error) {
-	if p, err = cleanPath(arg); err != nil {
-		return "", nil, false, err
+func (ms fileMoves) edit(bl Block, sp nameSpan) (string, bool) {
+	switch sp.role {
+	case spanFileHeader:
+		for _, m := range ms {
+			if m.hasMod && !modulesEqual(m.mod, sp.ref.Module) {
+				continue
+			}
+			if to, ok := m.apply(string(sp.name)); ok {
+				return encodeFileHeader(sp.ref.Module, Name(to)), true
+			}
+		}
+	case spanViewPath:
+		for _, m := range ms {
+			if m.ambiguous && m.hasMod && !inScope(m.mod, m.exported, bl.Module(), m.modExp) {
+				continue
+			}
+			if to, ok := m.apply(string(sp.name)); ok {
+				return encodeName(Name(to)), true
+			}
+		}
 	}
-	if where, ok := ix.foreign(p); ok {
-		return "", nil, false, fmt.Errorf("'%s' comes from %s", p, where)
-	}
-	files = ix.under(p)
-	return p, files, len(files) > 0 && !ix.own[p], nil
+	return "", false
 }
 
-@? method-litar.fileIndex.source @~ .@/function-litar.cleanPath @~ .@/method-litar.fileIndex.foreign @~ .@/method-litar.fileIndex.under @~ .@/type-litar.fileIndex @
+@~ .@/constant-litar.spanFileHeader @~ .@/constant-litar.spanViewPath @~ .@/function-litar.encodeFileHeader @~ .@/function-litar.encodeName @~ .@/function-litar.inScope @~ .@/function-litar.modulesEqual @~ .@/method-litar.Block.Module @~ .@/type-litar.Block @~ .@/type-litar.Name @~ .@/type-litar.fileMoves @~ .@/type-litar.nameSpan @
+
+Parse an operate_files path argument, allowing an optional module@@/ prefix so
+modularized files sharing a relative path across disjoint scopes can be targeted
+unambiguously.
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/functions@+
+func parseFileOpArg(arg string) (mod ModulePath, hasMod bool, p string, trailingSlash bool, err error) {
+	if strings.Contains(arg, "@@/") {
+		pr := &parser{src: []byte(arg), expr: true}
+		rawMod, _, explicitMod, name, _, n, perr := pr.parseModSeg(qOpt{allowEOF: true, fileName: true})
+		if perr != nil || n != 0 || pr.i != len(pr.src) {
+			return nil, false, "", false, fmt.Errorf("invalid path '%s'", arg)
+		}
+		s := string(name)
+		trailingSlash = strings.HasSuffix(s, "/")
+		rel, cerr := cleanPath(s)
+		if cerr != nil {
+			return nil, false, "", false, fmt.Errorf("invalid path '%s'", arg)
+		}
+		return rawMod, explicitMod, rel, trailingSlash, nil
+	}
+	trailingSlash = strings.HasSuffix(arg, "/")
+	rel, cerr := cleanPath(arg)
+	if cerr != nil {
+		return nil, false, "", false, cerr
+	}
+	return nil, false, rel, trailingSlash, nil
+}
+
+@? function-litar.parseFileOpArg @~ .@/function-litar.cleanPath @~ .@/method-litar.parser.parseModSeg @~ .@/type-litar.ModulePath @~ .@/type-litar.parser @~ .@/type-litar.qOpt @
+
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
+func (w *World) indexFiles(n *Node) (fileIndex, error) {
+	ix := fileIndex{}
+	rev, err := w.ancestry(formatNodePath(nodePath(*n)))
+	if err != nil {
+		return ix, err
+	}
+	var full []Block
+	for i := len(rev) - 1; i >= 0; i-- {
+		full = append(full, rev[i].Own...)
+	}
+	_, modExp, _, _ := extractModuleMeta(full)
+	ix.modExp = modExp
+
+	ownIdx := map[string]int{}
+	for i, node := range rev {
+		for _, m := range node.Mappings {
+			ix.other = append(ix.other, foreignFile{
+				mod:   copyModule(m.Module),
+				path:  m.RelPath,
+				isDir: m.TrailingSlash,
+				where: "a mapping",
+			})
+		}
+		for _, bl := range node.Own {
+			switch {
+			case !bl.IsFile:
+			case i == 0:
+				k := mappingKey(bl.Ref.Module, string(bl.Path))
+				entry := ownFile{mod: copyModule(bl.Ref.Module), path: string(bl.Path), exported: bl.Exported}
+				if pos, ok := ownIdx[k]; ok {
+					ix.own[pos] = entry
+				} else {
+					ownIdx[k] = len(ix.own)
+					ix.own = append(ix.own, entry)
+				}
+			default:
+				ix.other = append(ix.other, foreignFile{
+					mod:   copyModule(bl.Ref.Module),
+					path:  string(bl.Path),
+					where: fmt.Sprintf("node '%s'", node.Name),
+				})
+			}
+		}
+	}
+	return ix, nil
+}
+
+@? method-litar.World.indexFiles @~ .@/function-litar.copyModule @~ .@/function-litar.extractModuleMeta @~ .@/function-litar.formatNodePath @~ .@/function-litar.mappingKey @~ .@/function-litar.nodePath @~ .@/method-litar.World.Mappings @~ .@/method-litar.World.ancestry @~ .@/type-litar.Block @~ .@/type-litar.Node @~ .@/type-litar.World @~ .@/type-litar.fileIndex @~ .@/type-litar.foreignFile @~ .@/type-litar.ownFile @
+
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
+func (ix fileIndex) under(mod ModulePath, hasMod bool, p string) []ownFile {
+	var files []ownFile
+	for _, f := range ix.own {
+		if hasMod && !modulesEqual(f.mod, mod) {
+			continue
+		}
+		if f.path == p || strings.HasPrefix(f.path, p+"/") {
+			files = append(files, f)
+		}
+	}
+	sort.Slice(files, func(i, j int) bool {
+		if files[i].path != files[j].path {
+			return files[i].path < files[j].path
+		}
+		return moduleKey(files[i].mod) < moduleKey(files[j].mod)
+	})
+	return files
+}
+
+@? method-litar.fileIndex.under @~ .@/function-litar.moduleKey @~ .@/function-litar.modulesEqual @~ .@/type-litar.ModulePath @~ .@/type-litar.fileIndex @~ .@/type-litar.ownFile @
+
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
+func (ix fileIndex) foreign(mod ModulePath, hasMod bool, p string) (string, bool) {
+	sorted := append([]foreignFile(nil), ix.other...)
+	sort.Slice(sorted, func(i, j int) bool {
+		if sorted[i].path != sorted[j].path {
+			return sorted[i].path < sorted[j].path
+		}
+		return moduleKey(sorted[i].mod) < moduleKey(sorted[j].mod)
+	})
+	for _, o := range sorted {
+		if hasMod && !modulesEqual(o.mod, mod) {
+			continue
+		}
+		inside := o.isDir && strings.HasPrefix(p, o.path+"/")
+		if o.path == p || strings.HasPrefix(o.path, p+"/") || inside {
+			return o.where, true
+		}
+	}
+	return "", false
+}
+
+@? method-litar.fileIndex.foreign @~ .@/function-litar.moduleKey @~ .@/function-litar.modulesEqual @~ .@/type-litar.ModulePath @~ .@/type-litar.fileIndex @~ .@/type-litar.foreignFile @
+
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
+func (ix fileIndex) isDir(mod ModulePath, hasMod bool, p string) bool {
+	for _, f := range ix.own {
+		if hasMod && !modulesEqual(f.mod, mod) {
+			continue
+		}
+		if strings.HasPrefix(f.path, p+"/") {
+			return true
+		}
+	}
+	for _, o := range ix.other {
+		if hasMod && !modulesEqual(o.mod, mod) {
+			continue
+		}
+		if strings.HasPrefix(o.path, p+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+@? method-litar.fileIndex.isDir @~ .@/function-litar.modulesEqual @~ .@/type-litar.ModulePath @~ .@/type-litar.fileIndex @
+
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
+func (ix fileIndex) ownHas(mod ModulePath, p string) bool {
+	for _, f := range ix.own {
+		if f.path == p && modulesEqual(f.mod, mod) {
+			return true
+		}
+	}
+	return false
+}
+
+@? method-litar.fileIndex.ownHas @~ .@/function-litar.modulesEqual @~ .@/type-litar.ModulePath @~ .@/type-litar.fileIndex @
+
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
+func (ix fileIndex) hasOtherModAt(mod ModulePath, p string, dir bool) bool {
+	match := func(q string) bool {
+		return q == p || (dir && strings.HasPrefix(q, p+"/"))
+	}
+	for _, f := range ix.own {
+		if !modulesEqual(f.mod, mod) && match(f.path) {
+			return true
+		}
+	}
+	for _, o := range ix.other {
+		if !modulesEqual(o.mod, mod) && match(o.path) {
+			return true
+		}
+	}
+	return false
+}
+
+@? method-litar.fileIndex.hasOtherModAt @~ .@/function-litar.modulesEqual @~ .@/type-litar.ModulePath @~ .@/type-litar.fileIndex @
+
+@<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
+func (ix fileIndex) source(arg string) (mod ModulePath, hasMod bool, p string, files []ownFile, dir bool, err error) {
+	mod, hasMod, p, _, err = parseFileOpArg(arg)
+	if err != nil {
+		return nil, false, "", nil, false, err
+	}
+	if where, ok := ix.foreign(mod, hasMod, p); ok {
+		return nil, false, "", nil, false, fmt.Errorf("'%s' comes from %s", p, where)
+	}
+	files = ix.under(mod, hasMod, p)
+	if !hasMod && len(files) > 1 {
+		seen := map[string]bool{}
+		for _, f := range files {
+			if seen[f.path] {
+				return nil, false, "", nil, false, fmt.Errorf("file '%s' exists in multiple modules; specify 'module@@/path'", f.path)
+			}
+			seen[f.path] = true
+		}
+	}
+	exact := false
+	for _, f := range files {
+		if f.path == p {
+			exact = true
+			break
+		}
+	}
+	if !hasMod && len(files) > 0 {
+		same := true
+		for _, f := range files[1:] {
+			if !modulesEqual(f.mod, files[0].mod) {
+				same = false
+				break
+			}
+		}
+		if same {
+			mod, hasMod = files[0].mod, true
+		}
+	}
+	return mod, hasMod, p, files, len(files) > 0 && !exact, nil
+}
+
+@? method-litar.fileIndex.source @~ .@/function-litar.modulesEqual @~ .@/function-litar.parseFileOpArg @~ .@/method-litar.fileIndex.foreign @~ .@/method-litar.fileIndex.under @~ .@/type-litar.ModulePath @~ .@/type-litar.fileIndex @~ .@/type-litar.ownFile @
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
 func (w *World) OperateFiles(nodeName, command string) (string, error) {
@@ -10914,7 +11181,7 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 			lines = append(lines, "unmapped "+unmapped)
 			continue
 		}
-		p, files, dir, err := ix.source(arg)
+		_, _, p, files, dir, err := ix.source(arg)
 		switch {
 		case err != nil:
 			return nil, err
@@ -10925,9 +11192,9 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 		case dir && !recursive:
 			return nil, fmt.Errorf("'%s' is a directory", p)
 		}
-		gone = append(gone, fileMove{from: p, dir: dir})
 		for _, f := range files {
-			lines = append(lines, "removed "+f)
+			gone = append(gone, fileMove{mod: f.mod, hasMod: true, from: f.path})
+			lines = append(lines, "removed "+f.path)
 		}
 	}
 	if len(gone) > 0 {
@@ -10935,8 +11202,7 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 			if !b.IsFile {
 				return true
 			}
-			_, ok := gone.apply(string(b.Path))
-			return !ok
+			return !gone.matchesBlock(b.Ref.Module, string(b.Path))
 		})
 	}
 	if err == nil && len(kept) != len(n.Mappings) {
@@ -10950,79 +11216,139 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 	return lines, err
 }
 
-@? method-litar.World.removeFiles @~ .@/function-litar.fileArgs @~ .@/function-litar.unmap @~ .@/method-litar.World.rewriteOwn @~ .@/method-litar.World.save @~ .@/method-litar.fileIndex.source @~ .@/method-litar.fileMoves.apply @~ .@/type-litar.Block @~ .@/type-litar.Node @~ .@/type-litar.World @~ .@/type-litar.fileIndex @~ .@/type-litar.fileMove @~ .@/type-litar.fileMoves @
+@? method-litar.World.removeFiles @~ .@/function-litar.fileArgs @~ .@/function-litar.unmap @~ .@/method-litar.World.rewriteOwn @~ .@/method-litar.World.save @~ .@/method-litar.fileIndex.source @~ .@/method-litar.fileMoves.matchesBlock @~ .@/type-litar.Block @~ .@/type-litar.Node @~ .@/type-litar.World @~ .@/type-litar.fileIndex @~ .@/type-litar.fileMove @~ .@/type-litar.fileMoves @
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
-func (ix fileIndex) moveTarget(args []string) (target string, into bool, err error) {
+func (ix fileIndex) moveTarget(args []string) (tMod ModulePath, tHasMod bool, target string, into bool, err error) {
 	if len(args) < 2 {
-		return "", false, fmt.Errorf("mv needs a source and a target")
+		return nil, false, "", false, fmt.Errorf("mv needs a source and a target")
 	}
 	last := args[len(args)-1]
-	if target, err = cleanPath(last); err != nil {
-		return "", false, err
+	var trailingSlash bool
+	if tMod, tHasMod, target, trailingSlash, err = parseFileOpArg(last); err != nil {
+		return nil, false, "", false, err
 	}
-	into = ix.isDir(target) || strings.HasSuffix(last, "/")
+	into = ix.isDir(tMod, tHasMod, target) || trailingSlash
 	if len(args) > 2 && !into {
-		return "", false, fmt.Errorf("target '%s' is not a directory", target)
+		return nil, false, "", false, fmt.Errorf("target '%s' is not a directory", target)
 	}
-	return target, into, nil
+	return tMod, tHasMod, target, into, nil
 }
 
-@? method-litar.fileIndex.moveTarget @~ .@/function-litar.cleanPath @~ .@/method-litar.fileIndex.isDir @~ .@/type-litar.fileIndex @
+@? method-litar.fileIndex.moveTarget @~ .@/function-litar.parseFileOpArg @~ .@/method-litar.fileIndex.isDir @~ .@/type-litar.ModulePath @~ .@/type-litar.fileIndex @
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
-func (ix fileIndex) planMoves(sources []string, target string, into bool) (fileMoves, error) {
+func (ix fileIndex) planMoves(sources []string, tMod ModulePath, tHasMod bool, target string, into bool) (fileMoves, error) {
 	var moves fileMoves
 	for _, arg := range sources {
-		p, files, dir, err := ix.source(arg)
+		sMod, sHasMod, p, files, dir, err := ix.source(arg)
 		if err != nil {
 			return nil, err
 		}
 		if len(files) == 0 {
 			return nil, fmt.Errorf("no such file '%s'", p)
 		}
-		m := fileMove{from: p, to: target, dir: dir}
-		if into {
-			m.to = path.Join(target, path.Base(p))
+		if tHasMod {
+			for _, f := range files {
+				if !modulesEqual(f.mod, tMod) {
+					return nil, fmt.Errorf("cannot move '%s' across modules", p)
+				}
+			}
 		}
-		if dir && strings.HasPrefix(m.to+"/", p+"/") {
+		to := target
+		if into {
+			to = path.Join(target, path.Base(p))
+		}
+		if dir && strings.HasPrefix(to+"/", p+"/") {
 			return nil, fmt.Errorf("cannot move '%s' into itself", p)
 		}
-		moves = append(moves, m)
+		if sHasMod {
+			exported := false
+			for _, f := range files {
+				if f.exported {
+					exported = true
+					break
+				}
+			}
+			moves = append(moves, fileMove{
+				mod:       sMod,
+				hasMod:    true,
+				from:      p,
+				to:        to,
+				dir:       dir,
+				exported:  exported,
+				ambiguous: ix.hasOtherModAt(sMod, p, dir),
+				modExp:    ix.modExp,
+			})
+			continue
+		}
+		seenMods := map[string]bool{}
+		for _, f := range files {
+			mk := moduleKey(f.mod)
+			if seenMods[mk] {
+				continue
+			}
+			seenMods[mk] = true
+			exported := false
+			for _, f2 := range files {
+				if modulesEqual(f2.mod, f.mod) && f2.exported {
+					exported = true
+					break
+				}
+			}
+			moves = append(moves, fileMove{
+				mod:       f.mod,
+				hasMod:    true,
+				from:      p,
+				to:        to,
+				dir:       dir,
+				exported:  exported,
+				ambiguous: ix.hasOtherModAt(f.mod, p, dir),
+				modExp:    ix.modExp,
+			})
+		}
 	}
 	return moves, nil
 }
 
-@? method-litar.fileIndex.planMoves @~ .@/method-litar.fileIndex.source @~ .@/type-litar.fileIndex @~ .@/type-litar.fileMove @~ .@/type-litar.fileMoves @
+@? method-litar.fileIndex.planMoves @~ .@/function-litar.moduleKey @~ .@/function-litar.modulesEqual @~ .@/method-litar.fileIndex.hasOtherModAt @~ .@/method-litar.fileIndex.source @~ .@/type-litar.ModulePath @~ .@/type-litar.fileIndex @~ .@/type-litar.fileMove @~ .@/type-litar.fileMoves @
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
 func (ix fileIndex) settle(moves fileMoves) ([]string, error) {
-	moving := map[string]string{}
+	type moveItem struct {
+		f  ownFile
+		to string
+	}
+	moving := map[string]moveItem{}
 	var order []string
 	for _, m := range moves {
-		for _, f := range ix.under(m.from) {
-			if _, ok := moving[f]; !ok {
-				moving[f], _ = m.apply(f)
-				order = append(order, f)
+		for _, f := range ix.under(m.mod, m.hasMod, m.from) {
+			k := mappingKey(f.mod, f.path)
+			if _, ok := moving[k]; !ok {
+				to, _ := m.apply(f.path)
+				moving[k] = moveItem{f: f, to: to}
+				order = append(order, k)
 			}
 		}
 	}
 	var lines []string
 	taken := map[string]bool{}
-	for _, f := range order {
-		to := moving[f]
-		_, leaves := moving[to]
-		_, foreign := ix.foreign(to)
-		if taken[to] || foreign || ix.own[to] && !leaves || ix.isDir(to) {
+	for _, k := range order {
+		it := moving[k]
+		to := it.to
+		toKey := mappingKey(it.f.mod, to)
+		_, leaves := moving[toKey]
+		_, foreign := ix.foreign(it.f.mod, true, to)
+		if taken[toKey] || foreign || ix.ownHas(it.f.mod, to) && !leaves || ix.isDir(it.f.mod, true, to) {
 			return nil, fmt.Errorf("file '%s' already exists", to)
 		}
-		taken[to] = true
-		lines = append(lines, f+" -> "+to)
+		taken[toKey] = true
+		lines = append(lines, it.f.path+" -> "+to)
 	}
 	return lines, nil
 }
 
-@? method-litar.fileIndex.settle @~ .@/method-litar.fileIndex.foreign @~ .@/method-litar.fileIndex.isDir @~ .@/method-litar.fileIndex.under @~ .@/type-litar.fileIndex @~ .@/type-litar.fileMoves @
+@? method-litar.fileIndex.settle @~ .@/function-litar.mappingKey @~ .@/method-litar.fileIndex.foreign @~ .@/method-litar.fileIndex.isDir @~ .@/method-litar.fileIndex.ownHas @~ .@/method-litar.fileIndex.under @~ .@/type-litar.fileIndex @~ .@/type-litar.fileMoves @~ .@/type-litar.ownFile @
 
 @<Project@/litar@/rewrite@:litar@:Language@/Go@/File@/methods@+
 func (w *World) moveFiles(n *Node, ix fileIndex, words []string) ([]string, error) {
@@ -11030,11 +11356,11 @@ func (w *World) moveFiles(n *Node, ix fileIndex, words []string) ([]string, erro
 	if err != nil {
 		return nil, err
 	}
-	target, into, err := ix.moveTarget(args)
+	tMod, tHasMod, target, into, err := ix.moveTarget(args)
 	if err != nil {
 		return nil, err
 	}
-	moves, err := ix.planMoves(args[:len(args)-1], target, into)
+	moves, err := ix.planMoves(args[:len(args)-1], tMod, tHasMod, target, into)
 	if err != nil {
 		return nil, err
 	}
@@ -13163,49 +13489,67 @@ func collectNodeFiles(blocks []Block, mappings []Mapping) nodeFileIndex {
 		byPath:    map[string]scopeFile{},
 		conflicts: map[string]error{},
 	}
-	rootScope := na.scopeFor(nil)
-	// First collect root-scope visible files and record any root-scope conflict.
-	rootArchive := map[string]bool{}
-	rootMapping := map[string]bool{}
 	_, modExp, _, _ := extractModuleMeta(blocks)
 	overridden := na.overridden
 	if overridden == nil {
 		overridden = make([]bool, len(blocks))
 	}
-	for i, b := range blocks {
-		if overridden[i] || !b.IsFile {
+	effMaps := effectiveMappings(mappings)
+	// Record path conflicts in every scope (not only the root scope).
+	scopeKeys := make([]string, 0, len(na.scopes))
+	for k := range na.scopes {
+		scopeKeys = append(scopeKeys, k)
+	}
+	slices.Sort(scopeKeys)
+	for _, sk := range scopeKeys {
+		s := na.scopes[sk]
+		if s.fileConflict == nil {
 			continue
 		}
-		if inScope(b.Ref.Module, b.Exported, nil, modExp) {
+		sArchive := map[string]bool{}
+		sMapping := map[string]bool{}
+		for i, b := range blocks {
+			if overridden[i] || !b.IsFile || !inScope(b.Ref.Module, b.Exported, s.mod, modExp) {
+				continue
+			}
 			p := string(b.Path)
-			if rootArchive[p] || rootMapping[p] {
-				ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+			if sArchive[p] || sMapping[p] {
+				if ix.conflicts[p] == nil {
+					ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+				}
 			}
-			rootArchive[p] = true
+			sArchive[p] = true
 		}
-	}
-	for _, m := range effectiveMappings(mappings) {
-		if inScope(m.Module, m.Exported, nil, modExp) {
+		for _, m := range effMaps {
+			if !inScope(m.Module, m.Exported, s.mod, modExp) {
+				continue
+			}
 			p := m.RelPath
-			if rootArchive[p] {
-				ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
-			} else if rootMapping[p] {
-				ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+			if sArchive[p] {
+				if ix.conflicts[p] == nil {
+					ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+				}
+			} else if sMapping[p] {
+				if ix.conflicts[p] == nil {
+					ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+				}
 			}
-			rootMapping[p] = true
+			sMapping[p] = true
 		}
 	}
+	rootScope := na.scopeFor(nil)
 	for _, sf := range rootScope.files {
 		ix.byPath[sf.path] = sf
 		ix.order = append(ix.order, sf.path)
 	}
-	// Also include un-exported modularized files/mappings whose path is not already present.
+	// Also include un-exported modularized files/mappings; flag disjoint-scope
+	// path ambiguity so file:// and delete_file never silently hit the wrong module.
 	for i, b := range blocks {
 		if overridden[i] || !b.IsFile {
 			continue
 		}
 		p := string(b.Path)
-		if _, exists := ix.byPath[p]; !exists {
+		if existing, exists := ix.byPath[p]; !exists {
 			ix.byPath[p] = scopeFile{
 				module:     b.Ref.Module,
 				path:       p,
@@ -13214,11 +13558,19 @@ func collectNodeFiles(blocks []Block, mappings []Mapping) nodeFileIndex {
 				blockIdx:   i,
 			}
 			ix.order = append(ix.order, p)
+		} else if !modulesEqual(existing.module, b.Ref.Module) {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' exists in multiple modules; access it as a modularized chunk", p)
+			}
+		} else if !existing.archive {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+			}
 		}
 	}
-	for _, m := range effectiveMappings(mappings) {
+	for _, m := range effMaps {
 		p := m.RelPath
-		if _, exists := ix.byPath[p]; !exists {
+		if existing, exists := ix.byPath[p]; !exists {
 			isDir := m.TrailingSlash
 			if !isDir && m.Origin != "" {
 				if st, err := os.Stat(m.Origin); err == nil && st.IsDir() {
@@ -13234,12 +13586,20 @@ func collectNodeFiles(blocks []Block, mappings []Mapping) nodeFileIndex {
 				readOnly: m.ReadOnly,
 			}
 			ix.order = append(ix.order, p)
+		} else if !modulesEqual(existing.module, m.Module) {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' exists in multiple modules; access it as a modularized chunk", p)
+			}
+		} else if existing.archive {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+			}
 		}
 	}
 	return ix
 }
 
-@? function-litar.collectNodeFiles @~ .@/function-litar.analyzeNode @~ .@/function-litar.effectiveMappings @~ .@/function-litar.extractModuleMeta @~ .@/function-litar.inScope @~ .@/method-litar.Block.Module @~ .@/method-litar.nodeAnalysis.scopeFor @~ .@/type-litar.Block @~ .@/type-litar.Mapping @~ .@/type-litar.nodeFileIndex @~ .@/type-litar.scopeFile @
+@? function-litar.collectNodeFiles @~ .@/function-litar.analyzeNode @~ .@/function-litar.effectiveMappings @~ .@/function-litar.extractModuleMeta @~ .@/function-litar.inScope @~ .@/function-litar.modulesEqual @~ .@/method-litar.Block.Module @~ .@/method-litar.nodeAnalysis.scopeFor @~ .@/type-litar.Block @~ .@/type-litar.Mapping @~ .@/type-litar.nodeFileIndex @~ .@/type-litar.scopeFile @
 
 @<Project@/litar@/mcp@:litar@:Language@/Go@/File@/functions@+
 func fileEntryByRef(blocks []Block, maps []Mapping, ref string) (scopeFile, error) {
@@ -14659,6 +15019,54 @@ func TestOverrideRefinementAndStep3TierRecompute(t *testing.T) {
 
 @~ .@/function-litar.NewEvaluator @~ .@/function-litar.analyzeNode @~ .@/function-litar.mustArch @~ .@/method-litar.Evaluator.Eval @~ .@/type-litar.ChunkRef @~ .@/type-litar.Label @~ .@/type-litar.Mapping @~ .@/type-litar.ModulePath @.
 
+@<Project@/litar@/scope test@:litar@:Language@/Go@/File@/functions@+
+func TestFileBlockDeclaresStep2bTiersAndShorthandOverride(t *testing.T) {
+	// 1. @@! inside a file block declares unspecialized slots and specialized presets.
+	srcSlot := "" +
+		"@@[M@@/a.c@@=\n@@!@@<.@@/slot@@>\n@@\n" +
+		"@@<other@@=@@<M@@/slot@@>@@\n"
+	if na := analyzeNode(mustArch(t, srcSlot), nil); na.err != nil {
+		t.Fatalf("unspecialized @@! in file block failed scope check: %v", na.err)
+	}
+	srcPreset := "" +
+		"@@<T@@/tmpl@@=default@@\n" +
+		"@@[M@@/a.c@@=\n@@!@@<.@@/preset@@:T@@/tmpl@@>\n@@\n" +
+		"@@<out@@=@@<M@@/preset@@:T@@/tmpl@@>@@\n"
+	gotPreset, err := NewEvaluator(mustArch(t, srcPreset), nil, nil).Eval(ChunkRef{Chunk: "out"}, nil)
+	if err != nil || gotPreset != "default" {
+		t.Fatalf("specialized @@! in file block: got %q, err %v", gotPreset, err)
+	}
+
+	// 2. Step 2b upward propagation must not leak a longer chain past a later @@= on P whose target resolves via step2b.
+	srcStep2b := "" +
+		"@@<P@@=@@<C@@>@@\n" +
+		"@@<c@@:b@@:P@@=override@@\n" +
+		"@@<C@@=default@@\n" +
+		"@@<b@@:C@@=b@@\n" +
+		"@@<c@@:b@@:C@@=cb@@\n" +
+		"@@<a@@:c@@:b@@:C@@=acb@@\n" +
+		"@@<M@@/out@@=@@<@@/a@@:P@@>@@\n"
+	if na := analyzeNode(mustArch(t, srcStep2b), nil); na.err == nil || !strings.Contains(na.err.Error(), "chunk 'a@@:P' is not defined") {
+		t.Fatalf("expected a@@:P undefined past @@<c@@:b@@:P@@=, got %v", na.err)
+	}
+
+	// 3. Shorthand block preceding its intermediate chain definition is still overridden by a later less-specialized @@=.
+	srcShorthand := "" +
+		"@@<chunk@@=base@@\n" +
+		"@@<s1@@:chunk@@=one@@\n" +
+		"@@<s3@@:s2@@:chunk@@+extra@@\n" +
+		"@@<s2@@:s1@@:chunk@@=two@@\n" +
+		"@@<s1@@:chunk@@=reset@@\n"
+	gotShort, err := NewEvaluator(mustArch(t, srcShorthand), nil, nil).Eval(
+		ChunkRef{Labels: []Label{{Name: "s1"}}, Chunk: "chunk"}, nil,
+	)
+	if err != nil || gotShort != "reset" {
+		t.Fatalf("shorthand override before chain def: got %q, err %v", gotShort, err)
+	}
+}
+
+@~ .@/function-litar.NewEvaluator @~ .@/function-litar.analyzeNode @~ .@/function-litar.mustArch @~ .@/method-litar.Evaluator.Eval @~ .@/type-litar.ChunkRef @~ .@/type-litar.Label @.
+
 Unit tests of chunk expansion, specialization propagation, and cycle detection.
 @[Project@/litar@/Tests@/litar/internal/litar/eval_test.go@=
 @<..@/eval test@:litar@:Language@/Go@/File@/file@>
@@ -15581,9 +15989,49 @@ func TestFileCache(t *testing.T) {
 			t.Fatalf("%s %v %q", name, err, got)
 		}
 	}
+
+	// Mapped host files must not be served stale from fileCache after editing on disk.
+	mappedPath := filepath.Join(t.TempDir(), "host.txt")
+	writeFile(t, mappedPath, "v1")
+	mapSrc := "" +
+		"@@[mapped_out.txt@@=\n@@<@@|show_mapped@@+host.txt@@>\n@@\n" +
+		"@@<show_mapped@@=\n#!/bin/sh\ncat host.txt\n@@\n"
+	mapBlocks := mustArch(t, mapSrc)
+	maps := []Mapping{{RelPath: "host.txt", Origin: mappedPath, Exported: true}}
+	got1, err := NewEvaluator(mapBlocks, maps, nil).Eval(mustRef(t, "mapped_out.txt"), nil)
+	if err != nil || got1 != "v1" {
+		t.Fatalf("mapped v1: %q %v", got1, err)
+	}
+	writeFile(t, mappedPath, "v2")
+	got2, err := NewEvaluator(mapBlocks, maps, nil).Eval(mustRef(t, "mapped_out.txt"), nil)
+	if err != nil || got2 != "v2" {
+		t.Fatalf("mapped v2 after host edit: %q %v", got2, err)
+	}
 }
 
-@~ .@/function-litar.NewEvaluator @~ .@/function-litar.fuseAvailable @~ .@/function-litar.mustArch @~ .@/function-litar.mustRef @~ .@/method-litar.Evaluator.Eval @.
+@~ .@/function-litar.NewEvaluator @~ .@/function-litar.fuseAvailable @~ .@/function-litar.mustArch @~ .@/function-litar.mustRef @~ .@/function-litar.writeFile @~ .@/method-litar.Evaluator.Eval @~ .@/type-litar.Mapping @.
+
+@<Project@/litar@/filter test@:litar@:Language@/Go@/File@/functions@+
+func TestFileCacheInvalidatesSpecializationChains(t *testing.T) {
+	base := "" +
+		"@@[spec_cache.txt@@=@@<s@@:tmpl@@>@@\n" +
+		"@@<tmpl@@=@@<slot@@>@@\n" +
+		"@@<slot@@=default@@\n" +
+		"@@<p1@@:slot@@=one@@\n" +
+		"@@<p2@@:slot@@=two@@\n"
+	b1 := mustArch(t, base+"@@<dummy@@=@@!@@<s@@:p1@@:tmpl@@>@@\n")
+	b2 := mustArch(t, base+"@@<dummy@@=@@!@@<s@@:p2@@:tmpl@@>@@\n")
+	got1, err := NewEvaluator(b1, nil, nil).Eval(mustRef(t, "spec_cache.txt"), nil)
+	if err != nil || got1 != "one" {
+		t.Fatalf("node1: %q %v", got1, err)
+	}
+	got2, err := NewEvaluator(b2, nil, nil).Eval(mustRef(t, "spec_cache.txt"), nil)
+	if err != nil || got2 != "two" {
+		t.Fatalf("node2: got %q, want %q (err %v)", got2, "two", err)
+	}
+}
+
+@~ .@/function-litar.NewEvaluator @~ .@/function-litar.mustArch @~ .@/function-litar.mustRef @~ .@/method-litar.Evaluator.Eval @.
 
 @<Project@/litar@/filter test@:litar@:Language@/Go@/File@/functions@+
 func TestMappedDirectory(t *testing.T) {
@@ -16331,6 +16779,12 @@ func TestComposerErrors(t *testing.T) {
             {"name":"root","archive":"./a.la","description":"","mappings":[],"base":[]},
             {"name":"child","archive":"./a.la","description":"","mappings":[],"base":["root"]}
         ]`, "share archive"},
+		{"dupmap", `[
+            {"name":"root","archive":"./a.la","description":"","mappings":[
+                {"path":"Mod@@/x.txt","origin":"./a.la"},
+                {"path":"Mod@@/x.txt","origin":"./a.la"}
+            ],"base":[]}
+        ]`, "mapping 'x.txt' already exists"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -17192,9 +17646,26 @@ func TestFileTreeAndChunkRef(t *testing.T) {
 	if _, ok := findTree(files, "priv", "a.txt"); !ok {
 		t.Fatalf("priv/a.txt missing in fileTree: %s", mustTree(t, files))
 	}
+
+	// Disjoint-scope un-exported files sharing a path must report ambiguity on fileEntryByRef.
+	ambArch, err := ParseArchive([]byte("@@[M1@@/dup.txt@@=one@@.\n@@[M2@@/dup.txt@@=two@@.\n"), "a.la")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ambTree, err := fileTree(ambArch.Blocks, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dupLeaf, ok := findTree(ambTree, "dup.txt")
+	if !ok {
+		t.Fatalf("dup.txt missing in fileTree: %s", mustTree(t, ambTree))
+	}
+	if _, err := fileEntryByRef(ambArch.Blocks, nil, dupLeaf.Ref); err == nil || !strings.Contains(err.Error(), "multiple modules") {
+		t.Fatalf("expected ambiguity error for disjoint-scope same-path files, got %v", err)
+	}
 }
 
-@~ .@/function-litar.ParseArchive @~ .@/function-litar.chunkByRef @~ .@/function-litar.chunkTree @~ .@/function-litar.fileTree @~ .@/function-litar.findTree @~ .@/function-litar.mustTree @~ .@/method-litar.Block.Module @.
+@~ .@/function-litar.ParseArchive @~ .@/function-litar.chunkByRef @~ .@/function-litar.chunkTree @~ .@/function-litar.fileEntryByRef @~ .@/function-litar.fileTree @~ .@/function-litar.findTree @~ .@/function-litar.mustTree @~ .@/method-litar.Block.Module @.
 
 @<Project@/litar@/meta test@:litar@:Language@/Go@/File@/functions@+
 func TestLibraryModuleDescriptions(t *testing.T) {
@@ -17652,6 +18123,47 @@ func TestOperateFilesRefused(t *testing.T) {
 }
 
 @~ .@/constant-litar.filesChild @~ .@/constant-litar.filesRoot @~ .@/function-litar.archiveText @~ .@/function-litar.rewriteWorld @~ .@/function-litar.wantError @~ .@/method-litar.World.OperateFiles @.
+
+@<Project@/litar@/rewrite test@:litar@:Language@/Go@/File@/functions@+
+func TestOperateFilesModularizedDisjointScopes(t *testing.T) {
+	src := "" +
+		"@@[M1@@/config.txt@@=one@@.\n" +
+		"@@[M2@@/config.txt@@=two@@.\n" +
+		"@@<cat@@=#!/bin/sh\ncat\n@@\n" +
+		"@@<M1@@/use@@=@@<@@|cat@@+config.txt@@>@@.\n" +
+		"@@<M2@@/use@@=@@<@@|cat@@+config.txt@@>@@.\n"
+	w, a, _ := rewriteWorld(t, src, "")
+	_, err := w.OperateFiles("root", "rm config.txt")
+	wantError(t, err, "multiple modules")
+	_, err = w.OperateFiles("root", "mv config.txt app.txt")
+	wantError(t, err, "multiple modules")
+
+	report, err := w.OperateFiles("root", "mv M1@@/config.txt M1@@/app.txt")
+	if err != nil || report != "config.txt -> app.txt\n" {
+		t.Fatalf("mv M1: %q %v", report, err)
+	}
+	text := archiveText(t, a)
+	for _, want := range []string{
+		"@@[M1@@/app.txt@@=one@@.",
+		"@@[M2@@/config.txt@@=two@@.",
+		"@@<M1@@/use@@=@@<@@|cat@@+app.txt@@>@@.",
+		"@@<M2@@/use@@=@@<@@|cat@@+config.txt@@>@@.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("missing %q in\n%s", want, text)
+		}
+	}
+	report, err = w.OperateFiles("root", "rm M2@@/config.txt")
+	if err != nil || report != "removed config.txt\n" {
+		t.Fatalf("rm M2: %q %v", report, err)
+	}
+	text = archiveText(t, a)
+	if strings.Contains(text, "@@[M2@@/config.txt") || !strings.Contains(text, "@@[M1@@/app.txt") {
+		t.Fatalf("after rm M2:\n%s", text)
+	}
+}
+
+@~ .@/function-litar.archiveText @~ .@/function-litar.rewriteWorld @~ .@/function-litar.wantError @~ .@/method-litar.World.OperateFiles @.
 
 @<Project@/litar@/rewrite test@:litar@:Language@/Go@/File@/functions@+
 func TestRenameDefinedItem(t *testing.T) {

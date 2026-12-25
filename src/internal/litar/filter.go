@@ -97,15 +97,19 @@ func (e *Evaluator) prepareView(evalMod ModulePath, ops []ViewOp) ([]viewFile, e
 }
 
 func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	return e.RunCommandInScope(nil, command, stdin, stdout, stderr)
+}
+
+func (e *Evaluator) RunCommandInScope(scopeMod ModulePath, command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	defer e.closeFuse()
 	if err := e.na.check(); err != nil {
 		return 1, err
 	}
-	files, err := e.prepareView(nil, []ViewOp{{Kind: ViewAdd, Name: "/"}})
+	files, err := e.prepareView(scopeMod, []ViewOp{{Kind: ViewAdd, Name: "/"}})
 	if err != nil {
 		return 1, err
 	}
-	slot := commandSlotKey(e.composer, e.node, files)
+	slot := commandSlotKey(e.composer, e.node, scopeMod, files)
 	mnt, err := e.mountView(slot, files)
 	if err != nil {
 		return 1, err
@@ -318,10 +322,11 @@ func viewSlotKey(composer, node, filterName string, evalMod ModulePath, view []V
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
-func commandSlotKey(composer, node string, files []viewFile) string {
+func commandSlotKey(composer, node string, scopeMod ModulePath, files []viewFile) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "litar command 2\n%d:%s\n%d:%s\n",
-		len(composer), composer, len(node), node)
+	modStr := formatModule(scopeMod)
+	fmt.Fprintf(h, "litar command 3\n%d:%s\n%d:%s\n%d:%s\n",
+		len(composer), composer, len(node), node, len(modStr), modStr)
 	writeMappedViewFiles(h, files)
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }

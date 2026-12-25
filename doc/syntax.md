@@ -114,13 +114,14 @@ A **qualified name** consists of:
 ## Relative module components (`.` and `..`)
 
 Inside a block body (chunk references, `@!` declarations, `` @` `` references), filter pipelines,
-and `@~` item references, `.` and `..` may appear at any module component:
+`@~` item references, and scope-aware command-line expressions (`-p`, `-l`, `-e`, `-d`, `-r`, `-m`
+with `-s`/`--scope`), `.` and `..` may appear at any module component:
 
 - When `.` or `..` is the first component (without a leading `@/`), resolution starts at the
-  enclosing block's module (`.` stays at the current module; `..` moves to its parent, failing if
-  it walks above the root module `/`).
+  enclosing block's module (or the active `-s`/`--scope` module on the command line): `.` stays at
+  the current module; `..` moves to its parent, failing if it walks above the root module `/`.
 - Mid-path `.` and `..` (such as `A@/B@/..@/C`) normalize against the path accumulated so far.
-- `.` and `..` are rejected in block headers and command-line expressions.
+- `.` and `..` are rejected in block headers and in `-s`/`--scope` itself.
 
 ## Block module ownership
 
@@ -393,11 +394,24 @@ In the two-layer FUSE filter filesystem:
 # Command-line name
 
 Command-line arguments take qualified names, expressions, or items directly, without surrounding
-`@<` and `@>` or a trailing end control:
+`@<` and `@>` or a trailing end control, evaluated or inspected strictly within the active scope
+`-s`/`--scope MODULE` (default `/`):
 
+- **Scope-aware module resolution:** `.@/` and `..@/` resolve relative to `-s`/`--scope`; a bare
+  chunk, file, mapping path, or item remains in the root module `/`; a bare leftmost specializing
+  label defaults to `-s`/`--scope` (use `@/` to place it in `/`).
+- **`-s` / `--scope` (`MODULE`):** Absolute module path (or `/` for root) defining the active
+  `Scope(MODULE)` for `-p`, `-l`, `-e`, `-d`, `-r`, `--list`, `-c`, and `-m` (disallowed with `-a`).
 - **`-p` / `--print` (`EXPRESSION`):** Qualified name with an optional `@|` filter pipeline and
-  `@+`/`@-` views, or a pipeline with an empty chunk name (`@|filter@+/`).
+  `@+`/`@-` views, or a pipeline with an empty chunk name (`@|filter@+/`). Top-level filters and
+  their views always run in `Scope(MODULE)`, and ad-hoc specialization is allowed only when the
+  leftmost label belongs to `MODULE` or an ancestor.
 - **`-l` / `--literal`, `-e` / `--effective`, `-d` / `--depend` (`CHUNK_REFERENCE`):**
-  Qualified name without a pipeline.
+  Qualified name without a pipeline, resolved strictly in `Scope(MODULE)` and returning only blocks
+  in `Scope(MODULE)`.
 - **`-r` / `--reference` (`ITEM`):** `[ModulePath@/]itemName` (without `@~`, `@?`, or closing `@`);
-  prints every block carrying (`@?` or `@~`) that item.
+  prints every non-overridden block in `Scope(MODULE)` carrying (`@?` or `@~`) that item when the
+  item is defined in `Scope(MODULE)`.
+- **`--list` (`modules|chunks|blocks|files|items`):** Lists descendant modules, visible chunks,
+  direct module blocks (`b.Module() == MODULE`), visible files (`@+/`), or visible items in
+  `Scope(MODULE)`.

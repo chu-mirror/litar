@@ -1027,9 +1027,14 @@ func ParseArchive(src []byte, file string) (*Archive, error) {
 	}
 }
 
-func parseExpr(s string, allowPipeline bool) (ChunkRef, []Filter, error) {
+func parseExprInScope(s string, allowPipeline bool, scopeMod ModulePath, allowRel bool) (ChunkRef, []Filter, error) {
 	p := &parser{src: []byte(s), expr: true}
-	ref, kind, n, err := p.parseQName(qOpt{allowEOF: true})
+	ref, kind, n, err := p.parseQName(qOpt{
+		allowEOF:       true,
+		dotOK:          allowRel,
+		inBodyOrFilter: allowRel,
+		blockMod:       scopeMod,
+	})
 	if err != nil {
 		return ChunkRef{}, nil, err
 	}
@@ -1039,7 +1044,7 @@ func parseExpr(s string, allowPipeline bool) (ChunkRef, []Filter, error) {
 			return ChunkRef{}, nil, p.unexpected(kind, n)
 		}
 		p.i += n
-		filters, kind, n, err = p.parseFilterList(true, false, nil)
+		filters, kind, n, err = p.parseFilterList(true, allowRel, scopeMod)
 		if err != nil {
 			return ChunkRef{}, nil, err
 		}
@@ -1059,12 +1064,31 @@ func parseExpr(s string, allowPipeline bool) (ChunkRef, []Filter, error) {
 	return ref, filters, nil
 }
 
+func parseExpr(s string, allowPipeline bool) (ChunkRef, []Filter, error) {
+	return parseExprInScope(s, allowPipeline, nil, false)
+}
+
 func ParsePrint(s string) (ChunkRef, []Filter, error) {
 	return parseExpr(s, true)
 }
 
+func ParsePrintInScope(s string, scopeMod ModulePath) (ChunkRef, []Filter, error) {
+	return parseExprInScope(s, true, scopeMod, true)
+}
+
 func ParseChunkRef(s string) (ChunkRef, error) {
 	ref, filters, err := parseExpr(s, false)
+	if err != nil {
+		return ChunkRef{}, err
+	}
+	if len(filters) != 0 || ref.Chunk == "" {
+		return ChunkRef{}, &ParseError{Msg: "empty name", Expr: true}
+	}
+	return ref, nil
+}
+
+func ParseChunkRefInScope(s string, scopeMod ModulePath) (ChunkRef, error) {
+	ref, filters, err := parseExprInScope(s, false, scopeMod, true)
 	if err != nil {
 		return ChunkRef{}, err
 	}
@@ -1110,6 +1134,31 @@ func ParseItem(s string) (Item, error) {
 	return Item{Module: rawMod, ExplicitMod: explicitMod, Name: name}, nil
 }
 
+func ParseItemInScope(s string, scopeMod ModulePath) (Item, error) {
+	if s == "" {
+		return Item{}, &ParseError{Msg: "empty name", Expr: true}
+	}
+	p := &parser{src: []byte(s), expr: true}
+	rawMod, leadingRoot, explicitMod, name, kind, n, err := p.parseModSeg(qOpt{allowEOF: true, dotOK: true})
+	if err != nil {
+		return Item{}, err
+	}
+	if n != 0 || p.i != len(p.src) {
+		return Item{}, p.unexpected(kind, n)
+	}
+	if name == "" {
+		return Item{}, p.fail("empty name")
+	}
+	var itemMod ModulePath
+	if explicitMod {
+		itemMod, err = resolveRelModule(scopeMod, rawMod, leadingRoot)
+		if err != nil {
+			return Item{}, p.fail(err.Error())
+		}
+	}
+	return Item{Module: itemMod, ExplicitMod: explicitMod, Name: name}, nil
+}
+
 func ParseMappingPath(spec string) (mod ModulePath, relPath string, trailingSlash bool, err error) {
 	if spec == "" {
 		return nil, "", false, fmt.Errorf("invalid file path ''")
@@ -1130,6 +1179,35 @@ func ParseMappingPath(spec string) (mod ModulePath, relPath string, trailingSlas
 		return nil, "", false, err
 	}
 	return rawMod, rel, hasSlash, nil
+}
+
+func ParseMappingPathInScope(spec string, scopeMod ModulePath) (mod ModulePath, relPath string, trailingSlash bool, err error) {
+	if spec == "" {
+		return nil, "", false, fmt.Errorf("invalid file path ''")
+	}
+	p := &parser{src: []byte(spec), expr: true}
+	rawMod, leadingRoot, explicitMod, name, kind, n, err := p.parseModSeg(qOpt{allowEOF: true, dotOK: true, fileName: true})
+	if err != nil {
+		return nil, "", false, err
+	}
+	if n != 0 || p.i != len(p.src) {
+		return nil, "", false, p.unexpected(kind, n)
+	}
+	var resolvedMod ModulePath
+	if explicitMod {
+		resolvedMod, err = resolveRelModule(scopeMod, rawMod, leadingRoot)
+		if err != nil {
+			return nil, "", false, p.fail(err.Error())
+		}
+	}
+	rel, hasSlash := strings.CutSuffix(string(name), "/")
+	if rel == ".meta" {
+		return nil, "", false, fmt.Errorf("files cannot use '.meta'")
+	}
+	if err := validFilePath(rel); err != nil {
+		return nil, "", false, err
+	}
+	return resolvedMod, rel, hasSlash, nil
 }
 
 func scanSpans(raw string) ([]nameSpan, error) {

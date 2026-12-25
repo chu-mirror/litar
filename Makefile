@@ -85,8 +85,8 @@ mod: $(EVALUATOR)
 	$(EVAL) -p 'Language@/Go@/Module@/module file report'
 
 test: litar
-	$(EVAL) -p 'Project@/litar@/Tests@/go test report'
-	$(EVAL) -p 'Project@/litar@/Tests@/acceptance report'
+	$(EVAL) -s 'Project@/litar@/Tests' -p 'Project@/litar@/Tests@/go test report'
+	$(EVAL) -s 'Project@/litar@/Tests' -p 'Project@/litar@/Tests@/acceptance report'
 
 web:
 	@test -x $(BIN)/litar-web || { echo "$(BIN)/litar-web is missing; run make first" >&2; exit 1; }

@@ -46,9 +46,9 @@ based on the node `Litar`:
   un-exported (`@.`) entries, they are outside `Scope(Project@/litar@/Build)` and excluded automatically.
 - `make mod` evaluates `Language@/Go@/Module@/module file report` to update `litar/mod/go.mod` and
   `litar/mod/go.sum` from `Language@/Go@/Module@/requirements`.
-- `make test` evaluates `Project@/litar@/Tests@/go test report` (running `go test ./...` in
-  `Scope(Project@/litar@/Tests)` where `*_test.go` and mapped `testdata/` are visible) followed by
-  `Project@/litar@/Tests@/acceptance report`.
+- `make test` evaluates `Project@/litar@/Tests@/go test report` in `-s 'Project@/litar@/Tests'`
+  (running `go test ./...` in `Scope(Project@/litar@/Tests)` where `*_test.go` and mapped
+  `testdata/` are visible) followed by `Project@/litar@/Tests@/acceptance report`.
 
 # Data and parsing
 
@@ -112,22 +112,28 @@ based on the node `Litar`:
 # Command line
 
 ```
-Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [-p EXPRESSION] [-c COMMAND] [-m PATH=ORIGIN]...
+Usage: litar [-a] [-f ARCHIVE] [-s MODULE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [--list KIND] [-p EXPRESSION] [-c COMMAND] [-m PATH=ORIGIN]...
 
 -h, --help: print the usage
 -a, --agent: open an MCP server to handle the requests from agents
 -f, --file ARCHIVE: specify the archive file, find the composition and the node corresponding
+-s, --scope MODULE: evaluate or inspect in the scope of MODULE (default /)
 -l, --literal CHUNK_REFERENCE: print the blocks applied to CHUNK_REFERENCE literally
 -e, --effective CHUNK_REFERENCE: print the effective blocks of CHUNK_REFERENCE
 -d, --depend CHUNK_REFERENCE: list all blocks that depend on CHUNK_REFERENCE
 -r, --reference ITEM: list all blocks that refer to ITEM
+--list KIND: list visible modules, chunks, blocks, files, or items in the scope
 -p, --print EXPRESSION: evaluate EXPRESSION, and print it
 -c, --command COMMAND: run shell COMMAND under a view of all files
 -m, --map PATH=ORIGIN: map host file or directory ORIGIN at PATH in the view
 ```
 
-`-c, --command` runs `/bin/sh -c COMMAND` in a root-scope view (`@+/`) plus any `-m PATH=ORIGIN`
-mappings (`PATH` supports optional `Module@/` prefix and trailing `/` for directories).
+`-s, --scope` sets the active `Scope(MODULE)` (default `/`, disallowed with `-a`) for `-p`, `-l`,
+`-e`, `-d`, `-r`, `--list`, `-c`, and `-m`. Relative `.@/` and `..@/` module paths resolve against
+`-s` while bare chunks/files/items remain in `/` and a bare leftmost specializing label defaults to
+`-s`. `-c, --command` runs `/bin/sh -c COMMAND` in a `Scope(MODULE)` view (`@+/`) plus any
+`-m PATH=ORIGIN` mappings (`PATH` supports optional `[Module@/]`, `.@/`, `..@/` prefix and trailing
+`/` for directories).
 
 # MCP
 
@@ -138,19 +144,29 @@ mappings (`PATH` supports optional `Module@/` prefix and trailing `/` for direct
 | URI | MIME type | Content |
 | --- | --- | --- |
 | `list://composition` | `application/json` | imported compositions |
-| `tree://node/{composition}` | `application/json` | node tree of the composition |
-| `tree://chunk/{composition}/{node}` | `application/json` | chunk tree by module (module descriptions from `.meta`; excludes `.meta` itself) |
+| `tree://node/{composition}` | `application/json` | node tree of the composition (`readOnly: true` on ground nodes) |
+| `tree://chunk/{composition}/{node}` | `application/json` | module and exported chunk/file tree (`kind`, `exported`, descriptions from `.meta`; omits unexported chunks and `.meta`) |
 | `tree://item/{composition}/{node}` | `application/json` | item tree by module (items carried by blocks under their module branches; module descriptions from `.meta`) |
 | `tree://file/{composition}/{node}` | `application/json` | file tree by directory (mapped directories appear as whole entries without walking host subdirectories) |
 | `tree://specialization/{composition}/{node}` | `application/json` | resolved specialization label paths from general to specific |
 | `blocks://node/{composition}/{node}` | `application/json` | the node's own blocks (`Own`) |
+| `blocks://module/{composition}/{node}/{module}` | `application/json` | direct non-overridden non-`.meta` blocks belonging to that module (`b.Module() == M`) |
+| `blocks://subtree/{composition}/{node}/{module}` | `application/json` | non-overridden non-`.meta` blocks belonging to that module and its submodules |
 | `blocks://apply/{composition}/{node}/{chunk}/{specialization}` | `application/json` | matching blocks (`-l`) |
 | `blocks://effective/{composition}/{node}/{chunk}/{specialization}` | `application/json` | effective blocks (`-e`) |
-| `blocks://depend/{composition}/{node}/{chunk}/{specialization}` | `application/json` | dependent blocks (`-d`) |
-| `blocks://refer/{composition}/{node}/{item}` | `application/json` | blocks carrying that item (`-r`) |
-| `blocks://define/{composition}/{node}/{item}` | `application/json` | blocks defining that item (`@?`) |
-| `blocks://specialization/{composition}/{node}/{labels}` | `application/json` | blocks whose resolved header chain equals that label path |
-| `file://{composition}/{node}/{path}` | `text/plain` or `application/octet-stream` | evaluated bytes of that file |
+| `blocks://depend/{composition}/{node}/{chunk}/{specialization}` | `application/json` | non-overridden dependent blocks (`-d`) |
+| `blocks://refer/{composition}/{node}/{item}` | `application/json` | non-overridden blocks carrying that item (`-r`) |
+| `blocks://define/{composition}/{node}/{item}` | `application/json` | non-overridden blocks defining that item (`@?`) |
+| `blocks://specialization/{composition}/{node}/{labels}` | `application/json` | non-overridden blocks whose resolved header chain equals that label path |
+| `scope://{composition}/{node}/{module}` | `application/json` | module `.meta` (`description`, `exported`), direct submodules, owned mappings, visible files (`@+/`), visible chunks, and visible items |
+| `specializations://{composition}/{node}/{chunk}` | `application/json` | chunk metadata (`kind`, `exported`, `module`) and resolved specialization chains (including unexported chunks) |
+| `file://{composition}/{node}/{path}` | `text/plain` or `application/octet-stream` | evaluated bytes of that file (accepts legacy file refs, modularized archive file chunk refs, and mapping refs) |
+
+Every `blocks://*` entry includes server-resolved metadata (`module`, `exported`, `readOnly`,
+`header`, `refs`, `items`) derived from `nodeAnalysis`. Internal ref lookups (`chunkByRef`,
+`rename`, `delete_chunk`, `blocks://*`, `specializations://`) use a full analyzed catalog so
+unexported chunks remain navigable, expandable, renameable, and deletable even though
+`tree://chunk` omits them server-side.
 
 ## Tools
 
@@ -165,12 +181,12 @@ mappings (`PATH` supports optional `Module@/` prefix and trailing `/` for direct
 | `delete_file` | `composition`, `node`, `file` | Remove the node's own file block(s) for that path and compact. |
 | `rename` | `composition`, `node`, `object`, `to` | Rename a chunk, module (including `.meta`, modularized labels, file modules, mappings, and items), or item across the node and local descendants. |
 | `operate_files` | `composition`, `node`, `command` | `rm [-r] [-f] PATH...` or `mv [-f] SOURCE... TARGET` across file blocks, mappings, and `@+`/`@-` view operands. |
-| `evaluate_expression` | `composition`, `node`, `expression` | Evaluate a `-p` expression at the node. |
+| `evaluate_expression` | `composition`, `node`, `expression`, `scope` (optional, default `"/"`) | Evaluate a `-p` expression strictly in `Scope(scope)` (supporting `.@/` and `..@/`). |
 | `apply_block` | `composition`, `node`, `text`, `overrides` (optional) | Append `text` (or replace `overrides` in place) and compact the archive. |
 | `delete_block` | `composition`, `node`, `block` | Remove one own block and compact. |
 | `move_block` | `composition`, `node`, `block`, `to` | Move one own block (with comment) to another local node and compact both. |
 | `describe` | `composition`, `node` (optional), `description` | Update the node's or composition's description in `composer.json`. |
-| `search_blocks` | `composition`, `node`, `text` | Search comments and texts across the node chain (max 100 matches). |
+| `search_blocks` | `composition`, `node`, `text`, `scope` (optional) | Search non-overridden block comments and texts across the node chain or restricted to `Scope(scope)` (max 100 matches). |
 
 ## Compaction
 

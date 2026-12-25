@@ -49,9 +49,13 @@ bad=0
 for path in "${paths[@]}"; do
     # A name stops at the next control, so @ in a path must be escaped.
     name=$(printf '%s' "$path" | perl -pe 's/\@(?![A-Za-z\x80-\xff])/\@\@/g')
-    [ -n "$mod" ] && name="${mod}@/${name}"
+    scope_args=()
+    if [ -n "$mod" ]; then
+        name="${mod}@/${name}"
+        scope_args=(-s "$mod")
+    fi
     got=$tmp/got
-    if ! "$litar" -f "$archive" -p "$name" >"$got" 2>"$tmp/err"; then
+    if ! "$litar" -f "$archive" "${scope_args[@]}" -p "$name" >"$got" 2>"$tmp/err"; then
         echo "FAIL     $path: $(head -n1 "$tmp/err")"
         bad=$((bad + 1))
         continue

@@ -12,19 +12,21 @@ import (
 	"syscall"
 )
 
-const missingAction = "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, -c, --command, or -a, --agent"
+const missingAction = "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, --list, -c, --command, or -a, --agent"
 
 var modeOrder = []string{
-	"print", "literal", "effective", "depend", "reference", "command", "agent",
+	"print", "literal", "effective", "depend", "reference", "list", "command", "agent",
 }
 
 type Options struct {
 	Agent     bool
 	File      string
+	Scope     string
 	Literal   string
 	Effective string
 	Depend    string
 	Reference string
+	List      string
 	Print     string
 	Command   string
 	Map       []string
@@ -54,6 +56,7 @@ func run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		"effective": opts.Effective,
 		"depend":    opts.Depend,
 		"reference": opts.Reference,
+		"list":      opts.List,
 		"command":   opts.Command,
 	}
 	for _, name := range modeOrder {
@@ -72,6 +75,9 @@ func run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	if mode == "" {
 		return fail("%s", missingAction)
 	}
+	if opts.Scope != "" && mode == "agent" {
+		return fail("cannot use -s, --scope with agent")
+	}
 	if len(opts.Map) > 0 && mode != "command" && mode != "print" {
 		return fail("cannot use -m, --map with %s", mode)
 	}
@@ -82,7 +88,16 @@ func run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 		return fail("missing -f, --file")
 	}
 
-	cliMaps, err := parseCLIMappings(opts.Map)
+	var scopeMod ModulePath
+	if opts.Scope != "" {
+		var err error
+		scopeMod, err = ParseModulePath(opts.Scope)
+		if err != nil {
+			return fail("%s", err.Error())
+		}
+	}
+
+	cliMaps, err := parseCLIMappings(opts.Map, scopeMod)
 	if err != nil {
 		return fail("%s", err.Error())
 	}
@@ -111,14 +126,14 @@ func run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	if mode == "command" {
-		code, err := runCommand(world, node, operand, cliMaps, stdin, stdout, stderr)
+		code, err := runCommand(world, node, scopeMod, operand, cliMaps, stdin, stdout, stderr)
 		if err != nil {
 			return fail("%s", err.Error())
 		}
 		return code
 	}
 
-	text, err := dispatch(world, node, mode, operand, cliMaps, stderr)
+	text, err := dispatch(world, node, scopeMod, mode, operand, cliMaps, stderr)
 	if err != nil {
 		return fail("%s", err.Error())
 	}
@@ -151,9 +166,9 @@ func newNodeEvaluator(world *World, node string, cliMaps []Mapping, stderr io.Wr
 	return ev, nil
 }
 
-func dispatch(world *World, node, mode, operand string, cliMaps []Mapping, stderr io.Writer) (string, error) {
+func dispatch(world *World, node string, scopeMod ModulePath, mode, operand string, cliMaps []Mapping, stderr io.Writer) (string, error) {
 	if mode == "print" {
-		ref, filters, err := ParsePrint(operand)
+		ref, filters, err := ParsePrintInScope(operand, scopeMod)
 		if err != nil {
 			return "", err
 		}
@@ -161,50 +176,58 @@ func dispatch(world *World, node, mode, operand string, cliMaps []Mapping, stder
 		if err != nil {
 			return "", err
 		}
-		return ev.Eval(ref, filters)
+		return ev.EvalInScope(scopeMod, ref, filters)
 	}
+	var (
+		n   *Node
+		err error
+	)
 	if node == "" {
-		var err error
-		node, err = world.rootName()
-		if err != nil {
-			return "", err
-		}
+		n, err = world.root()
+	} else {
+		n, err = world.lookup(node)
 	}
-	chain, err := world.Chain(node)
 	if err != nil {
 		return "", err
 	}
+	chain, maps, err := world.chainAndMappings(n)
+	if err != nil {
+		return "", err
+	}
+	na := analyzeNode(chain, maps)
 	switch mode {
 	case "literal":
-		ref, err := ParseChunkRef(operand)
+		ref, err := ParseChunkRefInScope(operand, scopeMod)
 		if err != nil {
 			return "", err
 		}
-		return Literal(chain, ref)
+		return LiteralInScope(na, scopeMod, ref)
 	case "effective":
-		ref, err := ParseChunkRef(operand)
+		ref, err := ParseChunkRefInScope(operand, scopeMod)
 		if err != nil {
 			return "", err
 		}
-		return Effective(chain, ref)
+		return EffectiveInScope(na, scopeMod, ref)
 	case "depend":
-		ref, err := ParseChunkRef(operand)
+		ref, err := ParseChunkRefInScope(operand, scopeMod)
 		if err != nil {
 			return "", err
 		}
-		return Depend(chain, ref), nil
+		return DependInScope(na, scopeMod, ref)
 	case "reference":
-		item, err := ParseItem(operand)
+		item, err := ParseItemInScope(operand, scopeMod)
 		if err != nil {
 			return "", err
 		}
-		return Refer(chain, item), nil
+		return ReferInScope(na, scopeMod, item)
+	case "list":
+		return ListInScope(na, scopeMod, operand)
 	default:
 		return "", fmt.Errorf("unknown option '%s'", mode)
 	}
 }
 
-func parseCLIMappings(specs []string) ([]Mapping, error) {
+func parseCLIMappings(specs []string, scopeMod ModulePath) ([]Mapping, error) {
 	if len(specs) == 0 {
 		return nil, nil
 	}
@@ -214,7 +237,7 @@ func parseCLIMappings(specs []string) ([]Mapping, error) {
 		if !ok || pathSpec == "" || origin == "" {
 			return nil, fmt.Errorf("invalid mapping '%s'", spec)
 		}
-		mod, relPath, trailingSlash, err := ParseMappingPath(pathSpec)
+		mod, relPath, trailingSlash, err := ParseMappingPathInScope(pathSpec, scopeMod)
 		if err != nil {
 			return nil, err
 		}
@@ -235,10 +258,10 @@ func parseCLIMappings(specs []string) ([]Mapping, error) {
 	return out, nil
 }
 
-func runCommand(world *World, node, command string, cliMaps []Mapping, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+func runCommand(world *World, node string, scopeMod ModulePath, command string, cliMaps []Mapping, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
 	ev, err := newNodeEvaluator(world, node, cliMaps, stderr)
 	if err != nil {
 		return 1, err
 	}
-	return ev.RunCommand(command, stdin, stdout, stderr)
+	return ev.RunCommandInScope(scopeMod, command, stdin, stdout, stderr)
 }

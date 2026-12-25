@@ -84,15 +84,20 @@ A filter that reads anything else, such as the network or the clock, must not re
 `litar-web` runs `litar -a` and serves a page over its MCP resources and tools,
 so the page can do what an agent can:
 
-- browse the nodes, and the chunks, files, items, and label paths of a node;
-- read a chunk under a label path: its effective and applied blocks, the blocks that use it, and its result.
-  A reference in a block is a link, and opens the blocks of its chunk in place;
-  a reference that no block defines is marked. A block lists the items it defines, underlined, and the items it uses;
-  an item lists the blocks defining it apart from the blocks referring to it;
-- edit: add, change, move, and delete blocks; rename and delete chunks, modules, items, and files;
-  describe modules, nodes, and the composition; create and delete nodes;
-- search the blocks of a node, evaluate an expression, and call any tool of the server
-  from a form built from its input schema (Tools).
+- browse the nodes, and the scope-aware module/chunk tree (hiding unexported chunks in the tree,
+  dimming entries outside the active scope, and clicking any module—including root `/`—to view all
+  of its direct blocks, optional submodules toggle, owned mappings, metadata, and visible scope);
+- read a chunk or archive file under a label path: its effective and applied blocks, the blocks
+  that use it, and its evaluated result or file content. A reference in a block is a server-resolved
+  link (working for unexported chunks too), and opens the blocks of its chunk in place; a reference
+  that no block defines is marked. A block lists the items it defines, underlined, and the items it
+  uses; an item lists the blocks defining it apart from the blocks referring to it;
+- edit: add, change, move, and delete blocks (read-only ground blocks are disabled); edit module
+  `.meta` descriptions and exported flags; map/unmap host files; rename and delete chunks, modules,
+  items, and files; describe nodes and the composition; create and delete nodes;
+- search the blocks of a node (globally or within a selected module scope), evaluate an expression
+  in any module scope (supporting `.@/` and `..@/`), and call any tool of the server from a form
+  built from its input schema (Tools).
 
 ```
 bin/litar-web -litar bin/litar -file examples/go/project-hello.la
@@ -115,7 +120,10 @@ when the window gets the focus again, or with Reload.
   so evaluating the chunk runs the case.
   `Project@/litar@/Tests@/acceptance report` lists every result and fails when a case failed.
   One case runs alone with
-  `LITAR_LIBRARY=. bin/litar -f litar/build.la -p 'Project@/litar@/Tests@/Cases@/print'`.
+  `LITAR_LIBRARY=. bin/litar -f litar/build.la -s 'Project@/litar@/Tests' -p '.@/Cases@/print'`.
+- CLI commands accept `-s, --scope MODULE` (default `/`) to evaluate (`-p`), inspect (`-l`, `-e`,
+  `-d`, `-r`), run commands (`-c`, `-m`), or list (`--list modules|chunks|blocks|files|items`)
+  strictly within `Scope(MODULE)`.
 
 # Grounds
 

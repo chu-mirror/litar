@@ -500,15 +500,17 @@ The usage is printed for -h and --help wherever they stand, unless they are the 
 @<Project@/litar@/Tests@/Cases@/help@=
 test_case help
 usage=$(cat <<'END'
-Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [-p EXPRESSION] [-c COMMAND] [-m PATH=ORIGIN]...
+Usage: litar [-a] [-f ARCHIVE] [-s MODULE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [--list KIND] [-p EXPRESSION] [-c COMMAND] [-m PATH=ORIGIN]...
 
 -h, --help: print the usage
 -a, --agent: open an MCP server to handle the requests from agents
 -f, --file ARCHIVE: specify the archive file, find the composition and the node corresponding
+-s, --scope MODULE: evaluate or inspect in the scope of MODULE (default /)
 -l, --literal CHUNK_REFERENCE: print the blocks applied to CHUNK_REFERENCE literally
 -e, --effective CHUNK_REFERENCE: print the effective blocks of CHUNK_REFERENCE
 -d, --depend CHUNK_REFERENCE: list all blocks that depend on CHUNK_REFERENCE
 -r, --reference ITEM: list all blocks that refer to ITEM
+--list KIND: list visible modules, chunks, blocks, files, or items in the scope
 -p, --print EXPRESSION: evaluate EXPRESSION, and print it
 -c, --command COMMAND: run shell COMMAND under a view of all files
 -m, --map PATH=ORIGIN: map host file or directory ORIGIN at PATH in the view
@@ -541,10 +543,13 @@ fails unknown "could not find archive 'nope.la'" -f nope.la -p msg
 Every misuse of the command line fails with its message on stderr and nothing on stdout.
 @<Project@/litar@/Tests@/Cases@/errors@=
 test_case errors litar/tests/cases/errors
-fails none "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, -c, --command, or -a, --agent"
+fails none "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, --list, -c, --command, or -a, --agent"
 fails combine "cannot combine print and literal" -p a -l a
 fails combine-rev "cannot combine print and literal" -l a -p b
 fails combine-cmd "cannot combine print and command" -p a -c true
+fails combine-list "cannot combine print and list" -p a --list modules
+fails scope-agent "cannot use -s, --scope with agent" -a -s Outer
+fails bad-list "unknown list kind 'nope'" -f archive.la --list nope
 fails nofile "missing -f, --file" -p msg
 fails nofile-cmd "missing -f, --file" -c true
 fails map-literal "cannot use -m, --map with literal" -f archive.la -l msg -m a=b
@@ -630,13 +635,17 @@ prints effective $'@@<s2@@:s1@@:c@@=Z@@\n' -f archive.la -e 's2@@:s1@@:c'
 prints literal $'@@<c@@+A@@\n@@<s1@@:c@@+B@@\n@@<s2@@:s1@@:c@@+C@@\n@@<s2@@:s1@@:c@@=Z@@\n' -f archive.la -l 's2@@:s1@@:c'
 @| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
 
-Module scopes enforce .meta export chains, @@. hiding, @@! optional declarations, @@` stop-propagation, and specialization inference.
+Module scopes enforce .meta export chains, @@. hiding, @@! optional declarations, @@` stop-propagation, specialization inference, -s/--scope, and --list.
 @<Project@/litar@/Tests@/Cases@/scope@=
 test_case scope litar/tests/cases/scope
 prints nested nested-ok -f archive.la -p 'use pub'
 prints infer '[val-base]' -f archive.la -p 'App@@/out'
 prints empty-slot '[-base]' -f archive.la -p 'App@@/empty'
-prints private-own hidden -f archive.la -p 'Outer@@/secret'
+fails private-from-root "chunk 'Outer@@/secret' is not defined" -f archive.la -p 'Outer@@/secret'
+prints private-own hidden -f archive.la -s Outer -p 'Outer@@/secret'
+prints private-dot hidden -f archive.la -s Outer -p '.@@/secret'
+prints list-mods $'Outer@@/Inner:\texported nested module\n' -f archive.la -s Outer --list modules
+prints list-blocks '@@<Outer@@/secret@@=hidden@@.' -f archive.la -s Outer --list blocks
 fails required-slot "chunk 'App@@/unset@@:Tpl@@/required' is not defined" -f archive.la -p 'App@@/missing req'
 @| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
 

@@ -21,19 +21,23 @@ Every object is addressed by its `ref`, ten hex digits hashed from its kind and 
 | URI | Returns |
 | --- | --- |
 | `list://composition` | imported compositions |
-| `tree://node/{c}` | node tree |
-| `tree://chunk/{c}/{n}` | chunks by module (module descriptions from `.meta`; excludes `.meta`) |
+| `tree://node/{c}` | node tree (`readOnly: true` on ground nodes) |
+| `tree://chunk/{c}/{n}` | module and exported chunk/file tree (`kind`, `exported`, module descriptions from `.meta`; omits unexported chunks and `.meta`) |
 | `tree://item/{c}/{n}` | items carried by blocks organized under their module branches |
 | `tree://file/{c}/{n}` | files and mapped directories by directory (mapped directories are whole entries) |
 | `tree://specialization/{c}/{n}` | resolved label paths used in the node; `a` → `b` is `b@:a` |
 | `blocks://node/{c}/{n}` | the node's own blocks |
+| `blocks://module/{c}/{n}/{module}` | direct non-overridden non-`.meta` blocks belonging to that module |
+| `blocks://subtree/{c}/{n}/{module}` | non-overridden non-`.meta` blocks belonging to that module and its submodules |
 | `blocks://apply/{c}/{n}/{chunk}/{spec}` | all blocks matching that reference (`-l`) |
 | `blocks://effective/{c}/{n}/{chunk}/{spec}` | effective blocks still contributing (`-e`) |
-| `blocks://depend/{c}/{n}/{chunk}/{spec}` | blocks that include or filter by it (`-d`) |
-| `blocks://refer/{c}/{n}/{item}` | blocks carrying (`@?` or `@~`) that item (`-r`) |
-| `blocks://define/{c}/{n}/{item}` | blocks defining that item (`@?`) |
-| `blocks://specialization/{c}/{n}/{spec}` | blocks whose resolved header chain equals that label path |
-| `file://{c}/{n}/{file}` | evaluated file bytes |
+| `blocks://depend/{c}/{n}/{chunk}/{spec}` | non-overridden blocks that include or filter by it (`-d`) |
+| `blocks://refer/{c}/{n}/{item}` | non-overridden blocks carrying (`@?` or `@~`) that item (`-r`) |
+| `blocks://define/{c}/{n}/{item}` | non-overridden blocks defining that item (`@?`) |
+| `blocks://specialization/{c}/{n}/{spec}` | non-overridden blocks whose resolved header chain equals that label path |
+| `scope://{c}/{n}/{module}` | module `.meta`, direct submodules, owned mappings, visible files (`@+/`), visible chunks, and visible items |
+| `specializations://{c}/{n}/{chunk}` | chunk metadata and resolved specialization chains (including unexported chunks) |
+| `file://{c}/{n}/{file}` | evaluated file bytes (accepts legacy file refs, modularized archive file chunk refs, and mapping refs) |
 
 Read narrowly. `blocks://node` of a large node is thousands of lines:
 prefer `blocks://effective`, `blocks://refer`, or `blocks://specialization`
@@ -52,12 +56,12 @@ prefer `blocks://effective`, `blocks://refer`, or `blocks://specialization`
 | `delete_file` | `composition`, `node`, `file` | delete own blocks of that file |
 | `rename` | `composition`, `node`, `object`, `to` | rename a chunk, module, or item (`object` is its ref, `to` the new path); headers, modularized labels, references, filters, `.meta`, file modules, mappings, and items follow |
 | `operate_files` | `composition`, `node`, `command` | `rm [-r] [-f] PATH...` or `mv [-f] SOURCE... TARGET` on the node's files; references and `@+`/`@-` view operands follow; `rm` of a mapped path removes the mapping |
-| `evaluate_expression` | `composition`, `node`, `expression` | evaluate a qualified name with an optional pipeline, e.g. `hello.c` |
+| `evaluate_expression` | `composition`, `node`, `expression`, `scope` (optional, default `"/"`) | evaluate a qualified name with an optional pipeline in `Scope(scope)` (supporting `.@/` and `..@/`) |
 | `apply_block` | `composition`, `node`, `text`, `overrides` | append the block text (comment first); with `overrides` (a block ref) the new text takes that block's place |
 | `delete_block` | `composition`, `node`, `block` | delete one block |
 | `move_block` | `composition`, `node`, `block`, `to` | move one block, with its comment, to another node of the composition |
 | `describe` | `composition`, `node`, `description` | replace the description of the node, or of the composition when `node` is left out |
-| `search_blocks` | `composition`, `node`, `text` | blocks of the node and its bases whose comment or text contains `text`, as a `blocks://` array (max 100 matches) |
+| `search_blocks` | `composition`, `node`, `text`, `scope` (optional) | non-overridden blocks of the node and its bases (or restricted to `Scope(scope)`) whose comment or text contains `text`, as a `blocks://` array (max 100 matches) |
 
 ## Editing & compaction
 

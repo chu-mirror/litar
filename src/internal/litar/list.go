@@ -1,7 +1,9 @@
 package litar
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 )
@@ -22,8 +24,36 @@ func Literal(blocks []Block, ref ChunkRef) (string, error) {
 	return FormatBlocks(got), nil
 }
 
+func LiteralInScope(na *nodeAnalysis, scopeMod ModulePath, ref ChunkRef) (string, error) {
+	if err := na.check(); err != nil {
+		return "", err
+	}
+	got, err := na.matchingBlocksInScope(scopeMod, ref)
+	if err != nil {
+		return "", err
+	}
+	if len(got) == 0 {
+		return "", fmt.Errorf("chunk '%s' is not defined", ref.String())
+	}
+	return FormatBlocks(got), nil
+}
+
 func Effective(blocks []Block, ref ChunkRef) (string, error) {
 	got, ok, err := analyzeNode(blocks, nil).effectiveBlocks(ref)
+	if err != nil {
+		return "", err
+	}
+	if !ok {
+		return "", fmt.Errorf("chunk '%s' is not defined", ref.String())
+	}
+	return FormatBlocks(got), nil
+}
+
+func EffectiveInScope(na *nodeAnalysis, scopeMod ModulePath, ref ChunkRef) (string, error) {
+	if err := na.check(); err != nil {
+		return "", err
+	}
+	got, ok, err := na.effectiveBlocksInScope(scopeMod, ref)
 	if err != nil {
 		return "", err
 	}
@@ -41,6 +71,13 @@ func Depend(blocks []Block, query ChunkRef) string {
 	return FormatBlocks(analyzeNode(blocks, nil).dependentBlocks(query))
 }
 
+func DependInScope(na *nodeAnalysis, scopeMod ModulePath, query ChunkRef) (string, error) {
+	if err := na.check(); err != nil {
+		return "", err
+	}
+	return FormatBlocks(na.dependentBlocksInScope(scopeMod, query)), nil
+}
+
 func Refer(blocks []Block, item Item) string {
 	var got []Block
 	for _, b := range blocks {
@@ -49,6 +86,116 @@ func Refer(blocks []Block, item Item) string {
 		}
 	}
 	return FormatBlocks(got)
+}
+
+func ReferInScope(na *nodeAnalysis, scopeMod ModulePath, item Item) (string, error) {
+	if err := na.check(); err != nil {
+		return "", err
+	}
+	return FormatBlocks(na.referBlocksInScope(scopeMod, item)), nil
+}
+
+func compareModulePaths(a, b ModulePath) int {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if c := cmp.Compare(a[i], b[i]); c != 0 {
+			return c
+		}
+	}
+	return cmp.Compare(len(a), len(b))
+}
+
+func compareItems(a, b Item) int {
+	if c := compareModulePaths(a.Module, b.Module); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.Name, b.Name)
+}
+
+func ListInScope(na *nodeAnalysis, scopeMod ModulePath, kind string) (string, error) {
+	if err := na.check(); err != nil {
+		return "", err
+	}
+	s := na.scopeFor(scopeMod)
+	switch kind {
+	case "modules":
+		seen := map[string]ModulePath{}
+		addPrefixes := func(mod ModulePath) {
+			for i := 1; i <= len(mod); i++ {
+				pre := copyModule(mod[:i])
+				seen[moduleKey(pre)] = pre
+			}
+		}
+		for i, b := range na.chain {
+			if na.isOverridden(i) {
+				continue
+			}
+			addPrefixes(b.Module())
+			addPrefixes(b.Ref.Module)
+		}
+		for _, m := range na.mappings {
+			addPrefixes(m.Module)
+		}
+		var mods []ModulePath
+		for _, m := range seen {
+			if len(m) > len(scopeMod) && modulesEqual(m[:len(scopeMod)], scopeMod) {
+				mods = append(mods, m)
+			}
+		}
+		slices.SortFunc(mods, compareModulePaths)
+		rows := make([]namedLine, len(mods))
+		for i, m := range mods {
+			rows[i] = namedLine{
+				name: formatModule(m),
+				desc: na.meta[moduleKey(m)].Description,
+			}
+		}
+		return formatNamed(rows), nil
+	case "chunks":
+		chunks := make([]BaseChunk, 0, len(s.baseChunks))
+		for _, bc := range s.baseChunks {
+			chunks = append(chunks, bc)
+		}
+		slices.SortFunc(chunks, compareBaseChunks)
+		rows := make([]namedLine, len(chunks))
+		for i, bc := range chunks {
+			rows[i] = namedLine{name: bc.String()}
+		}
+		return formatNamed(rows), nil
+	case "blocks":
+		idxs := na.moduleBlockIndices(scopeMod, false)
+		got := make([]Block, len(idxs))
+		for i, idx := range idxs {
+			got[i] = na.chain[idx]
+		}
+		return FormatBlocks(got), nil
+	case "files":
+		files := append([]scopeFile(nil), s.files...)
+		slices.SortFunc(files, func(a, b scopeFile) int {
+			return cmp.Compare(a.path, b.path)
+		})
+		rows := make([]namedLine, len(files))
+		for i, sf := range files {
+			name := sf.path
+			if sf.isDir() {
+				name += "/"
+			}
+			rows[i] = namedLine{name: name}
+		}
+		return formatNamed(rows), nil
+	case "items":
+		items := make([]Item, 0, len(s.definedItems))
+		for _, it := range s.definedItems {
+			items = append(items, it)
+		}
+		slices.SortFunc(items, compareItems)
+		rows := make([]namedLine, len(items))
+		for i, it := range items {
+			rows[i] = namedLine{name: formatItem(it)}
+		}
+		return formatNamed(rows), nil
+	default:
+		return "", fmt.Errorf("unknown list kind '%s' (expected modules, chunks, blocks, files, or items)", kind)
+	}
 }
 
 func carries(items []Item, it Item) bool {

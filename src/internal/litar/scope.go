@@ -1038,14 +1038,33 @@ func (na *nodeAnalysis) viewFiles(mod ModulePath, ops []ViewOp) ([]viewFile, err
 	return na.scopeFor(mod).applyView(ops)
 }
 
+func (na *nodeAnalysis) resolveInScope(scopeMod ModulePath, ref ChunkRef) (resolvedChunk, *scopeState, error) {
+	s := na.scopeFor(scopeMod)
+	if ref.Chunk == "" {
+		return resolvedChunk{}, s, nil
+	}
+	if len(ref.Labels) == 0 {
+		fb := ref.base()
+		if _, isFile := s.fileChunks[fb.key()]; isFile {
+			return resolvedChunk{base: fb}, s, nil
+		}
+	}
+	if chain, base, ok := s.resolveRef(ref); ok {
+		return resolvedChunk{chain: chain, base: base}, s, nil
+	}
+	if len(ref.Labels) > 0 && isModuleAncestorOrSelf(ref.Labels[0].Module, scopeMod) {
+		if chain, base, ok := s.resolveAdHoc(ref); ok {
+			return resolvedChunk{chain: chain, base: base}, s, nil
+		}
+	}
+	return resolvedChunk{}, s, fmt.Errorf("chunk '%s' is not defined", ref.String())
+}
+
 func (na *nodeAnalysis) resolveFilter(evalMod ModulePath, f Filter) (resolvedChunk, error) {
 	if na.isFileBase(f.Ref.base()) {
 		return resolvedChunk{}, fmt.Errorf("file '%s' cannot be used as a filter", f.Ref.base())
 	}
-	if fChain, fBase, ok := na.scopeFor(evalMod).resolveRef(f.Ref); ok {
-		return resolvedChunk{chain: fChain, base: fBase}, nil
-	}
-	rc, _, err := na.resolveTopLevel(f.Ref)
+	rc, _, err := na.resolveInScope(evalMod, f.Ref)
 	if err != nil {
 		return resolvedChunk{}, fmt.Errorf("chunk '%s' is not defined", f.Ref.String())
 	}
@@ -1078,25 +1097,7 @@ func (na *nodeAnalysis) hashMatchedBlocks(w io.Writer, indices []int, rc resolve
 }
 
 func (na *nodeAnalysis) resolveTopLevel(ref ChunkRef) (resolvedChunk, *scopeState, error) {
-	s := na.scopeFor(ref.module())
-	if ref.Chunk == "" {
-		return resolvedChunk{}, s, nil
-	}
-	if len(ref.Labels) == 0 {
-		fb := ref.base()
-		if _, isFile := s.fileChunks[fb.key()]; isFile {
-			return resolvedChunk{base: fb}, s, nil
-		}
-	}
-	if chain, base, ok := s.resolveRef(ref); ok {
-		return resolvedChunk{chain: chain, base: base}, s, nil
-	}
-	// Allow ad-hoc top-level specialization (e.g. -p 'ad_hoc@:template') when the label has no
-	// conflicting chain yet and its target resolves in Scope(targetMod).
-	if chain, base, ok := s.resolveAdHoc(ref); ok {
-		return resolvedChunk{chain: chain, base: base}, s, nil
-	}
-	return resolvedChunk{}, s, fmt.Errorf("chunk '%s' is not defined", ref.String())
+	return na.resolveInScope(ref.module(), ref)
 }
 
 func (na *nodeAnalysis) resolveQueryChain(ref ChunkRef) (resolvedChunk, error) {
@@ -1144,13 +1145,48 @@ func (na *nodeAnalysis) headerChain(idx int) []Label {
 	return b.Ref.Labels
 }
 
-func (na *nodeAnalysis) matchingBlocks(ref ChunkRef) ([]Block, error) {
+func (na *nodeAnalysis) matchingBlockIndices(ref ChunkRef) ([]int, error) {
 	rc, err := na.resolveQueryChain(ref)
+	if err != nil {
+		return nil, err
+	}
+	var out []int
+	for i, b := range na.chain {
+		if b.isMeta() || !baseChunksEqual(b.Ref.base(), rc.base) {
+			continue
+		}
+		if b.IsFile && len(rc.chain) > 0 {
+			continue
+		}
+		if isChainSuffix(na.headerChain(i), rc.chain) {
+			out = append(out, i)
+		}
+	}
+	return out, nil
+}
+
+func (na *nodeAnalysis) matchingBlocks(ref ChunkRef) ([]Block, error) {
+	idxs, err := na.matchingBlockIndices(ref)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Block, len(idxs))
+	for i, idx := range idxs {
+		out[i] = na.chain[idx]
+	}
+	return out, nil
+}
+
+func (na *nodeAnalysis) matchingBlocksInScope(scopeMod ModulePath, ref ChunkRef) ([]Block, error) {
+	rc, _, err := na.resolveInScope(scopeMod, ref)
 	if err != nil {
 		return nil, err
 	}
 	var out []Block
 	for i, b := range na.chain {
+		if b.isMeta() || !inScope(b.Module(), b.Exported, scopeMod, na.modExp) {
+			continue
+		}
 		if !baseChunksEqual(b.Ref.base(), rc.base) {
 			continue
 		}
@@ -1164,21 +1200,62 @@ func (na *nodeAnalysis) matchingBlocks(ref ChunkRef) ([]Block, error) {
 	return out, nil
 }
 
-func (na *nodeAnalysis) effectiveBlocks(ref ChunkRef) ([]Block, bool, error) {
-	matched, err := na.matchingBlocks(ref)
+func (na *nodeAnalysis) effectiveBlockIndices(ref ChunkRef) ([]int, bool, error) {
+	matched, err := na.matchingBlockIndices(ref)
 	if err != nil {
 		return nil, false, err
 	}
 	if len(matched) == 0 {
 		return nil, false, nil
 	}
+	var eff []int
+	for _, idx := range matched {
+		if na.chain[idx].Op == OpSet {
+			eff = []int{idx}
+		} else {
+			eff = append(eff, idx)
+		}
+	}
+	return eff, true, nil
+}
+
+func (na *nodeAnalysis) effectiveBlocks(ref ChunkRef) ([]Block, bool, error) {
+	idxs, ok, err := na.effectiveBlockIndices(ref)
+	if err != nil || !ok {
+		return nil, ok, err
+	}
+	out := make([]Block, len(idxs))
+	for i, idx := range idxs {
+		out[i] = na.chain[idx]
+	}
+	return out, true, nil
+}
+
+func (na *nodeAnalysis) effectiveBlocksInScope(scopeMod ModulePath, ref ChunkRef) ([]Block, bool, error) {
+	rc, s, err := na.resolveInScope(scopeMod, ref)
+	if err != nil {
+		return nil, false, err
+	}
 	var eff []Block
-	for _, b := range matched {
+	for _, idx := range s.blockIdxs {
+		b := na.chain[idx]
+		if !baseChunksEqual(b.Ref.base(), rc.base) {
+			continue
+		}
+		if b.IsFile && len(rc.chain) > 0 {
+			continue
+		}
+		if !isChainSuffix(na.headerChain(idx), rc.chain) {
+			continue
+		}
 		if b.Op == OpSet {
 			eff = []Block{b}
 		} else {
 			eff = append(eff, b)
 		}
+	}
+	if len(eff) == 0 {
+		return nil, false, nil
 	}
 	return eff, true, nil
 }
@@ -1210,28 +1287,121 @@ func (na *nodeAnalysis) blockDepends(idx int, qRC resolvedChunk) bool {
 	return depends
 }
 
-func (na *nodeAnalysis) dependentBlocks(query ChunkRef) []Block {
+func (na *nodeAnalysis) dependentBlockIndices(query ChunkRef) []int {
 	qRC, err := na.resolveQueryChain(query)
 	if err != nil {
 		qRC = resolvedChunk{chain: query.Labels, base: query.base()}
 	}
-	var got []Block
-	for i, b := range na.chain {
+	var got []int
+	for i := range na.chain {
+		if na.isOverridden(i) {
+			continue
+		}
 		if na.blockDepends(i, qRC) {
+			got = append(got, i)
+		}
+	}
+	return got
+}
+
+func (na *nodeAnalysis) dependentBlocks(query ChunkRef) []Block {
+	idxs := na.dependentBlockIndices(query)
+	got := make([]Block, len(idxs))
+	for i, idx := range idxs {
+		got[i] = na.chain[idx]
+	}
+	return got
+}
+
+func (na *nodeAnalysis) dependentBlocksInScope(scopeMod ModulePath, query ChunkRef) []Block {
+	qRC, s, err := na.resolveInScope(scopeMod, query)
+	if err != nil {
+		return nil
+	}
+	var got []Block
+	for _, idx := range s.blockIdxs {
+		if na.blockDepends(idx, qRC) {
+			got = append(got, na.chain[idx])
+		}
+	}
+	return got
+}
+
+func (na *nodeAnalysis) referBlocksInScope(scopeMod ModulePath, item Item) []Block {
+	s := na.scopeFor(scopeMod)
+	if _, ok := s.definedItems[item.key()]; !ok {
+		return nil
+	}
+	var got []Block
+	for _, idx := range s.blockIdxs {
+		b := na.chain[idx]
+		if carries(b.Items, item) {
 			got = append(got, b)
 		}
 	}
 	return got
 }
 
-func (na *nodeAnalysis) blocksByHeaderChain(labels []Label) []Block {
-	var got []Block
-	for i, b := range na.chain {
+func (na *nodeAnalysis) blocksByHeaderChainIndices(labels []Label) []int {
+	var got []int
+	for i := range na.chain {
+		if na.isOverridden(i) {
+			continue
+		}
 		if chainsEqual(na.headerChain(i), labels) {
-			got = append(got, b)
+			got = append(got, i)
 		}
 	}
 	return got
+}
+
+func (na *nodeAnalysis) blocksByHeaderChain(labels []Label) []Block {
+	idxs := na.blocksByHeaderChainIndices(labels)
+	got := make([]Block, len(idxs))
+	for i, idx := range idxs {
+		got[i] = na.chain[idx]
+	}
+	return got
+}
+
+func (na *nodeAnalysis) moduleBlockIndices(mod ModulePath, includeSub bool) []int {
+	var got []int
+	for i, b := range na.chain {
+		if na.isOverridden(i) || b.isMeta() {
+			continue
+		}
+		bm := b.Module()
+		if includeSub {
+			if isModuleAncestorOrSelf(mod, bm) {
+				got = append(got, i)
+			}
+		} else if modulesEqual(bm, mod) {
+			got = append(got, i)
+		}
+	}
+	return got
+}
+
+func (na *nodeAnalysis) chunkExportedMap() map[string]bool {
+	exp := map[string]bool{}
+	for i, b := range na.chain {
+		if na.isOverridden(i) || b.isMeta() || !b.Exported {
+			continue
+		}
+		if b.IsFile {
+			exp[b.Ref.base().key()] = true
+			continue
+		}
+		if len(b.Ref.Labels) == 0 {
+			exp[b.Ref.base().key()] = true
+		}
+		for _, pt := range b.Parts {
+			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 {
+				exp[pt.Ref.base().key()] = true
+			}
+		}
+	}
+	return exp
 }
 
 func (na *nodeAnalysis) specializationChains(only *ChunkRef) [][]Label {
@@ -1252,6 +1422,9 @@ func (na *nodeAnalysis) specializationChains(only *ChunkRef) [][]Label {
 		}
 	}
 	for i, b := range na.chain {
+		if na.isOverridden(i) || b.isMeta() {
+			continue
+		}
 		note(na.headerChain(i), b.Ref.base())
 		s := na.scopeFor(b.Module())
 		b.forEachUse(func(u ChunkRef, _, _, _ bool) {

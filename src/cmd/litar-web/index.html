@@ -27,7 +27,8 @@ a { color: var(--woad); text-decoration: none; }
 a[href]:hover { text-decoration: underline; text-underline-offset: 2px; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { border: 1px solid var(--rule); background: var(--leaf); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
-button:hover { border-color: var(--woad); }
+button:hover:not(:disabled) { border-color: var(--woad); }
+button:disabled { opacity: .45; cursor: not-allowed; }
 button.primary { background: var(--woad); border-color: var(--woad); color: var(--paper); }
 button.danger { color: var(--danger); }
 input, select, textarea { border: 1px solid var(--rule); background: var(--leaf); border-radius: 4px; padding: 4px 8px; min-width: 0; }
@@ -47,9 +48,9 @@ textarea { width: 100%; font: 13px/1.5 var(--mono); tab-size: 4; resize: vertica
 #pages a.on, #pages a:hover { background: var(--woad-wash); color: var(--woad); text-decoration: none; }
 #menu { display: none; }
 #side { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--chrome); border-right: 1px solid var(--rule); }
-#kinds { display: flex; gap: 2px; padding: 8px 8px 0; }
-#kinds button { flex: 1; border: 0; background: none; padding: 4px 0; color: var(--graphite); }
-#kinds button.on { background: var(--woad-wash); color: var(--woad); font-weight: 600; }
+#scope-bar { display: flex; gap: 6px; align-items: center; padding: 8px 10px 0; font-size: 12px; color: var(--graphite); }
+#scope-bar .scope-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); }
+#scope-bar button { padding: 1px 6px; font-size: 11px; }
 #filter { margin: 8px; }
 #tree { flex: 1; overflow: auto; padding: 0 8px 16px; }
 #grip { position: absolute; top: 0; right: -3px; width: 6px; height: 100%; cursor: col-resize; }
@@ -58,18 +59,33 @@ textarea { width: 100%; font: 13px/1.5 var(--mono); tab-size: 4; resize: vertica
 
 ul.tree { list-style: none; margin: 0; padding: 0; }
 ul.tree ul.tree { margin-left: 9px; padding-left: 8px; border-left: 1px solid var(--rule); }
-.tree summary, .tree .leaf { display: flex; gap: 4px; align-items: baseline; padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
-.tree summary { cursor: pointer; font-weight: 600; list-style: none; }
-.tree summary::-webkit-details-marker { display: none; }
-.tree summary::before { content: '▸'; color: var(--graphite); width: 1em; flex: none; }
-.tree details[open] > summary::before { content: '▾'; }
-.tree .name, .tree .leaf a { flex: 1; min-width: 0; }
-.tree .leaf a { color: var(--ink); }
-.tree .leaf:hover, .tree summary:hover { background: var(--woad-wash); }
-.tree .leaf.sel { background: var(--woad-wash); }
-.tree .leaf.sel a { color: var(--woad); font-weight: 600; }
+.tree .row { display: flex; gap: 4px; align-items: baseline; padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
+.tree .row.mod-row { font-weight: 600; }
+.tree .row.out-scope { opacity: .48; }
+.tree .chev { border: 0; background: none; padding: 0; width: 1.1em; flex: none; color: var(--graphite); text-align: center; cursor: pointer; }
+.tree .chev.empty { visibility: hidden; pointer-events: none; }
+.tree .row > a { flex: 1; min-width: 0; color: var(--ink); }
+.tree .row > a.file { font-family: var(--mono); font-size: 12.5px; }
+.tree .row:hover { background: var(--woad-wash); }
+.tree .row.sel { background: var(--woad-wash); opacity: 1; }
+.tree .row.sel > a { color: var(--woad); font-weight: 600; }
+.tree .tag { font-size: 10px; font-weight: 500; padding: 0 4px; border-radius: 3px; border: 1px solid var(--rule); color: var(--verdigris); flex: none; }
 .tree .pen { visibility: hidden; border: 0; background: none; padding: 0 2px; color: var(--graphite); }
-.tree .leaf:hover .pen, .tree summary:hover .pen, .tree .pen:focus-visible { visibility: visible; }
+.tree .row:hover .pen, .tree .pen:focus-visible { visibility: visible; }
+.badge { display: inline-block; font-size: 12px; font-weight: 500; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--rule); color: var(--graphite); vertical-align: middle; margin-left: 8px; }
+.badge.exp { border-color: var(--verdigris); color: var(--verdigris); }
+.badge.ro { border-color: var(--graphite); color: var(--graphite); }
+.list-grid { list-style: none; margin: 8px 0 16px; padding: 0; display: grid; gap: 6px; }
+.list-grid li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 6px 10px; background: var(--leaf); border: 1px solid var(--rule); border-radius: 6px; }
+.list-grid li .meta { color: var(--graphite); font-size: 13px; }
+.list-grid li .spacer { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.chip-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0 18px; }
+.chip-bar button.on { border-color: var(--woad); background: var(--woad-wash); color: var(--woad); font-weight: 600; }
+.chip-bar input[type="search"] { flex: 1 1 180px; max-width: 280px; }
+.chip-bar label.toggle { display: inline-flex; gap: 6px; align-items: center; margin: 0 0 0 auto; font-size: 13px; color: var(--graphite); cursor: pointer; }
+.chip-bar label.toggle input { width: auto; }
+label.check { display: flex; gap: 8px; align-items: center; }
+label.check input { width: auto; }
 
 h1 { font-size: 21px; line-height: 1.3; font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
 h1 .kind { color: var(--graphite); font-weight: 400; }
@@ -163,14 +179,14 @@ pre.numbered { counter-reset: n; padding-left: 0; }
   <select id="composition" title="Composition" aria-label="Composition"></select>
   <select id="node" title="Node" aria-label="Node"></select>
   <form id="search" role="search">
-    <input name="q" type="search" placeholder="Search the blocks of this node…" autocomplete="off" aria-label="Search blocks">
+    <input name="q" type="search" placeholder="Search blocks…" autocomplete="off" aria-label="Search blocks">
   </form>
   <nav id="pages"></nav>
   <button id="reload" type="button" title="Load the compositions again from disk">⟳ Reload</button>
 </header>
 <aside id="side">
-  <nav id="kinds"></nav>
-  <input id="filter" type="search" placeholder="Filter…" aria-label="Filter the tree">
+  <div id="scope-bar"></div>
+  <input id="filter" type="search" placeholder="Filter modules &amp; chunks…" aria-label="Filter the tree">
   <div id="tree"></div>
   <div id="grip" title="Drag to resize"></div>
 </aside>
@@ -204,7 +220,7 @@ function toast(text, bad) {
 }
 
 
-const state = {c: null, n: null, compositions: [], flat: [], sel: null, tools: null};
+const state = {c: null, n: null, compositions: [], flat: [], sel: null, scope: [], tools: null};
 const cache = new Map();
 async function answer(response) {
   const text = await response.text();
@@ -228,6 +244,10 @@ const uri = (scheme, ...parts) => scheme + '://' + parts.join('/');
 const tree = kind => json(uri('tree', kind, state.c, state.n));
 const blocks = (kind, ...refs) => json(uri('blocks', kind, state.c, state.n, ...refs));
 const here = (...parts) => '#/' + [state.c, state.n || '-', ...parts].map(encodeURIComponent).join('/');
+const currentNode = () => state.flat.find(n => n.ref === state.n) || {};
+const isNodeReadOnly = ref => Boolean((state.flat.find(n => n.ref === ref) || {}).readOnly);
+const formatScope = mod => mod && mod.length ? mod.join(ctl('/')) : '/';
+const parseScopeStr = s => (!s || s === '/') ? [] : s.split(ctl('/'));
 
 // act calls an editing tool on the current node, unless args name another; done receives its answer.
 async function act(name, args, done) {
@@ -244,16 +264,23 @@ async function act(name, args, done) {
 function ask(title, fields, ok = 'Save') {
   return new Promise(done => {
     const inputs = fields.map(f => {
-      const input = h(f.multiline ? 'textarea' : 'input', {name: f.name, rows: 4, spellcheck: false});
+      if (f.checkbox) {
+        const input = h('input', {type: 'checkbox', name: f.name});
+        input.checked = Boolean(f.value);
+        return input;
+      }
+      const input = h(f.multiline ? 'textarea' : 'input', {name: f.name, rows: 4, spellcheck: false, placeholder: f.placeholder || ''});
       input.value = f.value || '';
       return input;
     });
     const close = value => { veil.remove(); done(value); };
     const form = h('form', {class: 'dialog', onsubmit: e => {
       e.preventDefault();
-      close(Object.fromEntries(inputs.map(i => [i.name, i.value])));
+      close(Object.fromEntries(fields.map((f, k) => [f.name, f.checkbox ? inputs[k].checked : inputs[k].value])));
     }}, h('h2', {}, title),
-      fields.map((f, k) => h('label', {}, h('span', {}, f.label), inputs[k], f.hint ? h('small', {}, f.hint) : null)),
+      fields.map((f, k) => f.checkbox
+        ? h('label', {class: 'check'}, inputs[k], h('span', {}, f.label), f.hint ? h('small', {}, f.hint) : null)
+        : h('label', {}, h('span', {}, f.label), inputs[k], f.hint ? h('small', {}, f.hint) : null)),
       h('div', {class: 'buttons'}, h('button', {class: 'primary'}, ok), button('Cancel', () => close(null))));
     const veil = h('div', {class: 'veil', onkeydown: e => { if (e.key === 'Escape') close(null); }}, form);
     document.body.append(veil);
@@ -266,36 +293,50 @@ const sure = (question, ok = 'Delete') => ask(question, [], ok);
 const subs = t => t['sub-trees'] || [];
 const key = names => names.join('\0');
 function index(t) {
-  const ix = {at: new Map(), mod: new Map(), byRef: new Map()};
-  (function walk(t, path) {
-    for (const s of subs(t)) {
-      const p = [...path, s.name], branch = subs(s).length > 0;
+  const ix = {at: new Map(), mod: new Map(), byRef: new Map(), modExp: new Map(), modules: []};
+  if (t && t.ref) {
+    ix.mod.set('', t.ref);
+    ix.modExp.set('', Boolean(t.exported));
+    ix.byRef.set(t.ref, {path: [], branch: true, kind: t.kind || 'module', exported: Boolean(t.exported), description: t.description || ''});
+    ix.modules.push({path: [], name: '/', ref: t.ref, exported: Boolean(t.exported)});
+  }
+  (function walk(node, path) {
+    for (const s of subs(node)) {
+      const p = [...path, s.name];
+      const branch = s.kind ? s.kind === 'module' : subs(s).length > 0;
       (branch ? ix.mod : ix.at).set(key(p), s.ref);
-      ix.byRef.set(s.ref, {path: p, branch, description: s.description || ''});
-      walk(s, p);
+      ix.byRef.set(s.ref, {path: p, branch, kind: s.kind || (branch ? 'module' : 'chunk'), exported: Boolean(s.exported), description: s.description || ''});
+      if (branch) {
+        ix.modExp.set(key(p), Boolean(s.exported));
+        ix.modules.push({path: p, name: p.join(ctl('/')), ref: s.ref, exported: Boolean(s.exported)});
+        walk(s, p);
+      }
     }
   })(t, []);
+  ix.modules.sort((a, b) => a.path.length === 0 ? -1 : b.path.length === 0 ? 1 : a.name.localeCompare(b.name));
   return ix;
 }
-async function indexes() {
-  const [chunk, file, item, spec] = await Promise.all(['chunk', 'file', 'item', 'specialization'].map(tree));
-  return {chunk: index(chunk), file: index(file), item: index(item), spec: index(spec), specRoot: spec.ref};
+function inScopeMod(itemMod, targetMod, modExp) {
+  let lcp = 0;
+  while (lcp < targetMod.length && lcp < itemMod.length && targetMod[lcp] === itemMod[lcp]) lcp++;
+  if (itemMod.length <= targetMod.length && lcp === itemMod.length) return true;
+  for (let d = lcp + 2; d <= itemMod.length; d++) {
+    if (!modExp.get(key(itemMod.slice(0, d)))) return false;
+  }
+  return true;
+}
+async function specIndex() {
+  const spec = await tree('specialization');
+  return {spec: index(spec), specRoot: spec.ref};
 }
 
-const findChunk = (ix, path) => ix.chunk.at.get(key(path));
-function findFileChunk(ix, relPath) {
-  if (ix.chunk.at.has(key([relPath]))) return ix.chunk.at.get(key([relPath]));
-  for (const [ref, entry] of ix.chunk.byRef) {
-    if (!entry.branch && entry.path[entry.path.length - 1] === relPath) return ref;
-  }
-  return undefined;
-}
-function resolveLabels(ix, labels) {
-  if (labels.length === 0) return labels;
+function resolveLabels(specIx, labels) {
+  if (!specIx || labels.length === 0) return labels;
   const k = key([...labels].reverse());
-  if (ix.spec.at.has(k) || ix.spec.mod.has(k)) return labels;
+  if (specIx.spec.at.has(k) || specIx.spec.mod.has(k)) return labels;
   let match = null;
-  for (const [, entry] of ix.spec.byRef) {
+  for (const [, entry] of specIx.spec.byRef) {
+    if (entry.path.length === 0) continue;
     const rev = [...entry.path].reverse();
     if (rev.length > labels.length && labels.every((l, idx) => rev[idx] === l)) {
       if (match && key(match) !== key(rev)) return labels;
@@ -304,64 +345,123 @@ function resolveLabels(ix, labels) {
   }
   return match || labels;
 }
-function findSpec(ix, labels) {
-  const resolved = resolveLabels(ix, labels);
-  if (resolved.length === 0) return ix.specRoot;
+function findSpec(specIx, labels, fallback) {
+  if (!specIx) return fallback || '';
+  const resolved = resolveLabels(specIx, labels);
+  if (resolved.length === 0) return specIx.specRoot;
   const k = key([...resolved].reverse());
-  return ix.spec.at.get(k) || ix.spec.mod.get(k) || ix.specRoot;
+  return specIx.spec.at.get(k) || specIx.spec.mod.get(k) || fallback || specIx.specRoot;
 }
 function flatten(t, path, depth) {
   const p = [...path, t.name];
-  state.flat.push({ref: t.ref, name: t.name, description: t.description || '', path: p, depth});
+  state.flat.push({ref: t.ref, name: t.name, description: t.description || '', readOnly: Boolean(t.readOnly), path: p, depth});
   for (const s of subs(t)) flatten(s, p, depth + 1);
 }
 
 
-const kinds = {chunk: 'Chunks', file: 'Files', item: 'Items', specialization: 'Labels'};
-const links = {chunk: 'chunk', file: 'file', item: 'item', specialization: 'label'};
-const side = {kind: 'chunk', open: new Set()};
-function select(kind, ref, path) {
+const side = {open: new Set([''])};
+function selectInTree(ref, modPath) {
   state.sel = ref;
-  side.kind = kind;
-  for (let k = 1; k < path.length; k++) side.open.add(kind + '\0' + key(path.slice(0, k)));
+  state.scope = [...modPath];
+  side.open.add('');
+  for (let k = 1; k <= modPath.length; k++) side.open.add(key(modPath.slice(0, k)));
 }
 async function showSide() {
-  $('kinds').replaceChildren(...Object.keys(kinds).map(k =>
-    button(kinds[k], () => { side.kind = k; showSide(); }, k === side.kind ? 'on' : '')));
-  let list;
+  let chunkTreeData;
   try {
-    list = treeList(await tree(side.kind), [], $('filter').value.trim().toLowerCase(), false);
+    chunkTreeData = await tree('chunk');
   } catch (e) {
-    list = h('p', {class: 'error'}, e.message);
+    $('scope-bar').replaceChildren();
+    $('tree').replaceChildren(h('p', {class: 'error'}, e.message));
+    return;
   }
-  $('tree').replaceChildren(list || note('Nothing here.'));
+  const ix = index(chunkTreeData);
+  if (state.scope.length && !ix.mod.has(key(state.scope))) state.scope = [];
+  const scopeRef = ix.mod.get(key(state.scope)) || chunkTreeData.ref;
+  const scopeLabel = formatScope(state.scope);
+  $('scope-bar').replaceChildren(
+    h('span', {}, 'Scope:'),
+    h('a', {class: 'scope-val', href: here('module', scopeRef), title: 'Active scope ' + scopeLabel}, scopeLabel),
+    state.scope.length ? button('/', () => { location.hash = here('module', chunkTreeData.ref); }) : null,
+  );
+  const q = $('filter').value.trim().toLowerCase();
+  const rootEl = renderRootNode(chunkTreeData, ix, q);
+  $('tree').replaceChildren(rootEl || note('Nothing here.'));
   const sel = $('tree').querySelector('.sel');
   if (sel && sel.scrollIntoView) sel.scrollIntoView({block: 'nearest'});
 }
 
-function treeList(t, path, q, shown) {
-  const kind = side.kind, rows = [];
-  const order = (a, b) => (subs(b).length > 0) - (subs(a).length > 0) || a.name.localeCompare(b.name);
+function renderRootNode(t, ix, q) {
+  const kids = renderSubList(t, [], ix, q, !q);
+  const open = Boolean(q) || side.open.has('');
+  const hasKids = Boolean(kids);
+  const chev = h('button', {
+    type: 'button',
+    class: 'chev' + (hasKids ? '' : ' empty'),
+    'aria-label': open ? 'Collapse' : 'Expand',
+    onclick: () => {
+      if (open) side.open.delete(''); else side.open.add('');
+      showSide();
+    },
+  }, open ? '▾' : '▸');
+  const row = h('div', {
+    class: 'row mod-row' + (t.ref === state.sel ? ' sel' : ''),
+    title: t.description || 'Root module /',
+  }, chev, h('a', {href: here('module', t.ref)}, '/'));
+  return h('ul', {class: 'tree'}, h('li', {}, row, open && kids ? kids : null));
+}
+
+function renderSubList(t, path, ix, q, shown) {
+  const ro = Boolean(currentNode().readOnly);
+  const rows = [];
+  const isMod = s => s.kind === 'module';
+  const order = (a, b) => (isMod(b) - isMod(a)) || a.name.localeCompare(b.name);
   for (const s of [...subs(t)].sort(order)) {
     const p = [...path, s.name];
-    if (kind === 'chunk' && subs(s).length === 0 && s.name.includes('/') && state.hideFileChunks) continue;
+    const mod = isMod(s);
     const hit = shown || !q || (s.name + '\n' + (s.description || '')).toLowerCase().includes(q);
-    const kids = subs(s).length ? treeList(s, p, q, hit) : null;
+    const kids = mod ? renderSubList(s, p, ix, q, hit) : null;
     if (!hit && !kids) continue;
-    const pen = kind === 'specialization' ? null : h('button', {type: 'button', class: 'pen', title: 'Rename', 'aria-label': 'Rename', onclick: e => {
-      e.preventDefault();
-      renameEntry(kind, s.ref, p, kids !== null);
-    }}, '✎');
-    const leaf = () => h('div', {class: 'leaf' + (s.ref === state.sel ? ' sel' : ''), title: s.description || ''},
-      h('a', {href: here(links[kind], s.ref)}, s.name), pen);
-    if (!kids) rows.push(h('li', {}, leaf()));
-    else if (kind === 'specialization') rows.push(h('li', {}, leaf(), kids));
-    else {
-      const id = kind + '\0' + key(p);
-      const d = h('details', {open: Boolean(q) || side.open.has(id), ontoggle: () => {
-        if (!q) d.open ? side.open.add(id) : side.open.delete(id);
-      }}, h('summary', {title: s.description || ''}, h('span', {class: 'name'}, s.name), pen), kids);
-      rows.push(h('li', {}, d));
+    const itemMod = mod ? p : path;
+    const inSc = inScopeMod(itemMod, state.scope, ix.modExp);
+    const pen = ro ? null : h('button', {
+      type: 'button', class: 'pen', title: s.kind === 'file' ? 'Move' : 'Rename', 'aria-label': 'Rename',
+      onclick: e => {
+        e.preventDefault();
+        renameEntry(s.kind === 'file' ? 'file' : 'chunk', s.ref, p, mod);
+      },
+    }, '✎');
+    if (mod) {
+      const id = key(p);
+      const open = Boolean(q) || side.open.has(id);
+      const hasKids = Boolean(kids);
+      const chev = h('button', {
+        type: 'button',
+        class: 'chev' + (hasKids ? '' : ' empty'),
+        'aria-label': open ? 'Collapse' : 'Expand',
+        onclick: () => {
+          if (open) side.open.delete(id); else side.open.add(id);
+          showSide();
+        },
+      }, open ? '▾' : '▸');
+      const row = h('div', {
+        class: 'row mod-row' + (s.ref === state.sel ? ' sel' : '') + (inSc ? '' : ' out-scope'),
+        title: s.description || p.join(ctl('/')),
+      },
+        chev,
+        h('a', {href: here('module', s.ref)}, s.name),
+        s.exported ? h('span', {class: 'tag', title: 'Exported module (.meta exported: true)'}, 'exp') : null,
+        pen);
+      rows.push(h('li', {}, row, open && kids ? kids : null));
+    } else {
+      const row = h('div', {
+        class: 'row' + (s.ref === state.sel ? ' sel' : '') + (inSc ? '' : ' out-scope'),
+        title: s.description || p.join(ctl('/')),
+      },
+        h('span', {class: 'chev empty'}, '·'),
+        h('a', {class: s.kind === 'file' ? 'file' : '', href: here('chunk', s.ref)}, s.name),
+        pen);
+      rows.push(h('li', {}, row));
     }
   }
   return rows.length ? h('ul', {class: 'tree'}, rows) : null;
@@ -369,18 +469,64 @@ function treeList(t, path, q, shown) {
 
 const quote = s => /^[\w.\/-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\\''") + "'";
 async function renameEntry(kind, ref, path, branch) {
-  const file = kind === 'file', old = path.join(file ? '/' : ctl('/'));
-  const v = await ask(file ? 'Move ' + old : 'Rename ' + old, [{name: 'to', label: 'New path', value: old,
-    hint: file ? 'A path in the node.' : 'Names separated by ' + ctl('/') + '; references, filters, and descriptions follow.'}], file ? 'Move' : 'Rename');
-  if (!v || v.to.trim() === old) return;
+  const file = kind === 'file', old = file ? path[path.length - 1] : path.join(ctl('/'));
+  const oldSpec = file ? (path.length > 1 ? path.slice(0, -1).join(ctl('/')) + ctl('/') + old : old) : old;
+  const v = await ask(file ? 'Move ' + oldSpec : 'Rename ' + old, [{name: 'to', label: 'New path', value: oldSpec,
+    hint: file ? 'A [module' + ctl('/') + ']path in the node.' : 'Names separated by ' + ctl('/') + '; references, filters, and descriptions follow.'}], file ? 'Move' : 'Rename');
+  if (!v || v.to.trim() === oldSpec) return;
   const to = v.to.trim();
+  const [rawHash] = location.hash.replace(/^#\/?/, '').split('?');
+  const curParts = rawHash.split('/').filter(Boolean).map(decodeURIComponent);
+  const viewing = state.sel === ref || (curParts[2] === (branch ? 'module' : kind === 'item' ? 'item' : 'chunk') && curParts[3] === ref);
   const follow = async () => {
-    const names = to.split(file ? '/' : ctl('/')).map(s => s.trim());
-    const next = branch ? undefined : index(await tree(kind)).at.get(key(names));
-    if (next && state.sel === ref) location.hash = here(links[kind], next);
+    if (kind === 'item') {
+      const names = (to.startsWith(ctl('/')) ? to.slice(2) : to).split(ctl('/')).map(s => s.trim());
+      const ix = index(await tree('item'));
+      const next = branch ? ix.mod.get(key(names)) : ix.at.get(key(names));
+      if (next && viewing) location.hash = here('item', next);
+      else await route();
+      return;
+    }
+    const ix = index(await tree('chunk'));
+    if (file) {
+      let targetMod, targetRel;
+      if (to.includes(ctl('/'))) {
+        const parts = (to.startsWith(ctl('/')) ? to.slice(2) : to).split(ctl('/')).map(s => s.trim());
+        targetMod = parts.slice(0, -1);
+        targetRel = parts[parts.length - 1];
+      } else {
+        targetMod = path.slice(0, -1);
+        targetRel = to;
+      }
+      if (targetRel.endsWith('/')) targetRel = targetRel.replace(/\/+$/, '') + '/' + old.split('/').pop();
+      let next = ix.at.get(key([...targetMod, targetRel]));
+      const modRef = ix.mod.get(key(targetMod));
+      if (!next && modRef) {
+        const sc = await json(uri('scope', state.c, state.n, modRef)).catch(() => null);
+        const targetModStr = formatScope(targetMod);
+        const found = sc && (sc.visibleFiles || []).find(f => f.kind === 'archive' && f.path === targetRel && f.module === targetModStr);
+        if (found) next = found.ref;
+      }
+      if (viewing && next) location.hash = here('chunk', next);
+      else if (viewing && modRef) location.hash = here('module', modRef);
+      else await route();
+      return;
+    }
+    const names = (to.startsWith(ctl('/')) ? to.slice(2) : to).split(ctl('/')).map(s => s.trim());
+    let next = branch ? ix.mod.get(key(names)) : ix.at.get(key(names));
+    const modPath = branch ? names : names.slice(0, -1);
+    const modRef = ix.mod.get(key(modPath));
+    if (!next && !branch && modRef) {
+      const sc = await json(uri('scope', state.c, state.n, modRef)).catch(() => null);
+      const targetModStr = formatScope(modPath);
+      const found = sc && (sc.visibleChunks || []).find(c => c.name === names[names.length - 1] && c.module === targetModStr);
+      if (found) next = found.ref;
+    }
+    if (viewing && next) location.hash = here(branch ? 'module' : 'chunk', next);
+    else if (viewing && modRef) location.hash = here('module', modRef);
     else await route();
   };
-  if (file) await act('operate_files', {command: 'mv ' + quote(old) + ' ' + quote(to)}, follow);
+  if (file) await act('operate_files', {command: 'mv ' + quote(oldSpec) + ' ' + quote(to)}, follow);
   else await act('rename', {object: ref, to}, follow);
 }
 
@@ -518,16 +664,21 @@ function parseBlock(text) {
 function labelStrs(labels) {
   return (labels || []).map(l => typeof l === 'string' ? l : l.text);
 }
-function target(b, r, ctx, isFilter) {
-  let labels = resolveLabels(ctx.ix, labelStrs(r.labels));
-  if (!isFilter && !r.noPropagate && !b.file) {
-    const hdr = resolveLabels(ctx.ix, labelStrs(b.labels));
-    const outer = ctx.labels ? resolveLabels(ctx.ix, labelStrs(ctx.labels)) : hdr;
+function targetFor(j, b, r, srv, ctx, isFilter) {
+  const baseLabels = srv ? (srv.labels || []) : labelStrs(r.labels);
+  let labels = baseLabels;
+  let spec = srv ? srv.spec : (ctx.specIx ? ctx.specIx.specRoot : '');
+  if (!isFilter && !r.noPropagate && !b.file && ctx.labels) {
+    const hdr = (j.header && j.header.labels) ? j.header.labels : labelStrs(b.labels);
+    const outer = ctx.labels;
     const rem = outer.length >= hdr.length ? outer.slice(0, outer.length - hdr.length) : [];
-    labels = resolveLabels(ctx.ix, [...rem, ...labels]);
+    if (rem.length > 0) {
+      labels = [...rem, ...baseLabels];
+      spec = findSpec(ctx.specIx, labels, spec);
+    }
   }
-  const path = r.path;
-  return {labels, path, chunk: findChunk(ctx.ix, path), spec: findSpec(ctx.ix, labels)};
+  const full = srv && labels === baseLabels ? srv.full : qualify(labels, r.path);
+  return {labels, path: r.path, chunk: srv ? srv.chunk : '', spec, full};
 }
 const nameParts = (labels, names) => [
   labelStrs(labels).map(l => h('span', {class: 'lab'}, l)),
@@ -535,21 +686,24 @@ const nameParts = (labels, names) => [
   names[names.length - 1] || '',
 ];
 function chunkLink(r, t) {
-  const full = qualify(t.labels, t.path);
   const marker = r.declare ? '!' : r.noPropagate ? '`' : '';
   return t.chunk
-    ? h('a', {href: here('chunk', t.chunk, t.spec), title: full}, marker, nameParts(r.labels, r.path))
-    : h('a', {class: 'missing', title: 'No block defines ' + full}, marker, nameParts(r.labels, r.path));
+    ? h('a', {href: here('chunk', t.chunk, t.spec), title: t.full}, marker, nameParts(r.labels, r.path))
+    : h('a', {class: 'missing', title: 'No block defines ' + t.full}, marker, nameParts(r.labels, r.path));
 }
 const viewOps = {'+': 'adds a file or directory path to the view', '-': 'subtracts a file or directory path from the view'};
-const filterSpan = (b, f, ctx) => h('span', {class: 'filter'}, ' | ', chunkLink(f, target(b, f, ctx, true)),
+const filterSpan = (j, b, f, srv, ctx) => h('span', {class: 'filter'}, ' | ', chunkLink(f, targetFor(j, b, f, srv, ctx, true)),
   f.view.map(v => [' ', h('span', {class: 'view', title: viewOps[v.op]}, v.op + v.name)]));
 
-function refSpan(b, r, ctx, line) {
-  const t = target(b, r, ctx), span = h('span', {class: 'ref'});
-  if (r.path.length === 0) return h('span', {class: 'ref'}, r.filters.map(f => filterSpan(b, f, ctx)));
+function refSpan(j, b, r, cursor, ctx, line) {
+  const span = h('span', {class: 'ref'});
+  const nextRef = () => (j.refs && cursor.i < j.refs.length) ? j.refs[cursor.i++] : null;
+  if (r.path.length === 0) {
+    return h('span', {class: 'ref'}, r.filters.map(f => filterSpan(j, b, f, nextRef(), ctx)));
+  }
+  const t = targetFor(j, b, r, nextRef(), ctx, false);
   if (t.chunk) span.append(h('button', {type: 'button', class: 'fold', title: 'Show the blocks of this chunk here', onclick: e => expand(e.currentTarget, line(), t, ctx)}, '▸'));
-  span.append(chunkLink(r, t), ...r.filters.map(f => filterSpan(b, f, ctx)));
+  span.append(chunkLink(r, t), ...r.filters.map(f => filterSpan(j, b, f, nextRef(), ctx)));
   return span;
 }
 async function expand(fold, line, t, ctx) {
@@ -563,19 +717,19 @@ async function expand(fold, line, t, ctx) {
   fold.nest = h('div', {class: 'nested'}, note('Loading…'));
   line.after(fold.nest);
   try {
-    fold.nest.replaceChildren(blockList(await blocks('effective', t.chunk, t.spec), {...ctx, labels: t.labels, item: null}));
+    fold.nest.replaceChildren(blockList(await blocks('effective', t.chunk, t.spec), {...ctx, labels: t.labels, itemRef: null}));
   } catch (e) {
     fold.nest.replaceChildren(h('p', {class: 'error'}, e.message));
   }
 }
 
-function codeLines(b, ctx) {
+function codeLines(j, b, cursor, ctx) {
   let line = h('div', {class: 'line'});
   const code = h('div', {class: 'code'}, line), segs = [...b.body], last = segs.length - 1;
   if (typeof segs[0] === 'string') segs[0] = segs[0].replace(/^\r?\n/, '');
   if (typeof segs[last] === 'string') segs[last] = segs[last].replace(/\r?\n$/, '');
   for (const s of segs) {
-    if (typeof s !== 'string') { const mine = line; line.append(refSpan(b, s, ctx, () => mine)); continue; }
+    if (typeof s !== 'string') { const mine = line; line.append(refSpan(j, b, s, cursor, ctx, () => mine)); continue; }
     s.split('\n').forEach((part, k) => {
       if (k > 0) code.append(line = h('div', {class: 'line'}));
       line.append(part);
@@ -585,11 +739,10 @@ function codeLines(b, ctx) {
 }
 
 function itemSentences(items, ctx) {
-  const mine = it => key(it) === ctx.item;
+  const mine = it => Boolean(ctx.itemRef && it.ref === ctx.itemRef);
   const link = it => {
-    const ref = ctx.ix.item.at.get(key(it));
     const cls = [mine(it) ? 'on' : '', it.defines ? 'def' : ''].join(' ').trim();
-    return h('a', {class: cls, href: ref ? here('item', ref) : null, title: it.join(' / ')}, it[it.length - 1]);
+    return h('a', {class: cls, href: it.ref ? here('item', it.ref) : null, title: it.full}, it.name);
   };
   const sentence = (verb, list) => {
     if (list.length === 0) return null;
@@ -608,17 +761,13 @@ function itemSentences(items, ctx) {
   };
   return h('div', {class: 'items'}, sentence('Defines', items.filter(it => it.defines)), sentence('Uses', items.filter(it => !it.defines)));
 }
-function headName(b, ctx) {
+function headName(j, b) {
   let href = null;
-  if (b.file) {
-    const rel = b.path[b.path.length - 1] || '';
-    const f = ctx.ix.file.at.get(key(rel.split('/')));
-    href = f ? here('file', f, 'effective') : null;
-  } else {
-    const c = findChunk(ctx.ix, b.path);
-    href = c ? here('chunk', c, findSpec(ctx.ix, labelStrs(b.labels))) : null;
+  if (j.header && j.header.chunk) {
+    href = j.header.isFile ? here('chunk', j.header.chunk) : here('chunk', j.header.chunk, j.header.spec);
   }
-  return h('a', {class: 'title ' + (b.file ? 'file' : 'chunk'), href, title: qualify(b.labels, b.path)}, nameParts(b.labels, b.path));
+  const titleText = (j.header && j.header.full) || qualify(b.labels, b.path);
+  return h('a', {class: 'title ' + (b.file ? 'file' : 'chunk'), href, title: titleText}, nameParts(b.labels, b.path));
 }
 
 const prose = text => text.split(/\n[ \t]*\n/).map(p =>
@@ -627,19 +776,27 @@ function blockCard(j, ctx) {
   const card = h('article', {class: 'block'}), owner = j.node || state.n;
   let b;
   try { b = parseBlock(j.text); } catch (e) { b = null; }
-  const render = () => card.replaceChildren(...[
-    j.comment ? h('div', {class: 'comment'}, prose(j.comment)) : null,
-    h('header', {},
-      b ? headName(b, ctx) : null,
-      b && b.op ? h('span', {class: 'op', title: b.op === '=' ? 'Sets the chunk' : 'Extends the chunk'}, b.op === '=' ? '≡' : '+≡') : null,
-      b && b.exec ? h('span', {class: 'set', title: 'An executable file'}, 'executable') : null,
-      b && !b.exported ? h('span', {class: 'set', title: 'Un-exported block (@.)'}, 'private') : null,
-      j.node ? h('a', {class: 'owner', href: '#/' + state.c + '/' + j.node, title: 'The node this block belongs to'}, 'from ' + nodeName(j.node)) : null,
-      blockTools(card, j, b, owner, render)),
-    b && b.op ? codeLines(b, ctx) : h('div', {class: 'code'}, h('div', {class: 'line'}, j.text)),
-    b && b.filters.length ? h('div', {class: 'pipe'}, b.filters.map(f => filterSpan(b, f, ctx))) : null,
-    b && b.items.length ? itemSentences(b.items, ctx) : null,
-  ].filter(Boolean));
+  const render = () => {
+    const cursor = {i: 0};
+    const bodyEl = b && b.op ? codeLines(j, b, cursor, ctx) : h('div', {class: 'code'}, h('div', {class: 'line'}, j.text));
+    const pipeEl = b && b.filters.length
+      ? h('div', {class: 'pipe'}, b.filters.map(f => filterSpan(j, b, f, (j.refs && cursor.i < j.refs.length) ? j.refs[cursor.i++] : null, ctx)))
+      : null;
+    const isPrivate = j.exported === false || (b && !b.exported);
+    card.replaceChildren(...[
+      j.comment ? h('div', {class: 'comment'}, prose(j.comment)) : null,
+      h('header', {},
+        b ? headName(j, b) : null,
+        b && b.op ? h('span', {class: 'op', title: b.op === '=' ? 'Sets the chunk' : 'Extends the chunk'}, b.op === '=' ? '≡' : '+≡') : null,
+        b && b.exec ? h('span', {class: 'set', title: 'An executable file'}, 'executable') : null,
+        isPrivate ? h('span', {class: 'set', title: 'Un-exported block (@.)'}, 'private') : null,
+        j.node ? h('a', {class: 'owner', href: '#/' + state.c + '/' + j.node, title: 'The node this block belongs to'}, 'from ' + nodeName(j.node)) : null,
+        blockTools(card, j, b, owner, render)),
+      bodyEl,
+      pipeEl,
+      j.items && j.items.length ? itemSentences(j.items, ctx) : null,
+    ].filter(Boolean));
+  };
   render();
   return card;
 }
@@ -685,78 +842,313 @@ function newBlock(where, header) {
 }
 
 function blockTools(card, j, b, owner, render) {
-  const name = b ? qualify(b.labels, b.path) : 'this block';
+  const ro = Boolean(j.readOnly || isNodeReadOnly(owner));
+  if (ro) {
+    const dis = (label, cls) => h('button', {type: 'button', class: cls || '', disabled: true, title: 'Ground node is read-only'}, label);
+    return h('span', {class: 'tools'}, dis('Edit'), dis('Move'), dis('Delete', 'danger'));
+  }
+  const name = (j.header && j.header.full) || (b ? qualify(b.labels, b.path) : 'this block');
   const edit = () => {
     card.replaceChildren(editor((j.comment ? j.comment + '\n' : '') + j.text + '\n',
       text => act('apply_block', {node: owner, text, overrides: j.ref}), render));
     card.querySelector('textarea').focus();
   };
+  const targets = state.flat.filter(n => n.ref !== owner && !n.readOnly);
   const move = e => {
     const pick = h('select', {onchange: () => { if (pick.value) act('move_block', {node: owner, block: j.ref, to: pick.value}); }},
       h('option', {value: ''}, 'Move to…'),
-      state.flat.filter(n => n.ref !== owner).map(n => h('option', {value: n.ref}, n.path.join(' / '))));
+      targets.map(n => h('option', {value: n.ref}, n.path.join(' / '))));
     e.currentTarget.replaceWith(pick);
     pick.focus();
   };
   const remove = async () => {
     if (await sure('Delete this block of ' + name + '?')) act('delete_block', {node: owner, block: j.ref});
   };
-  return h('span', {class: 'tools'}, button('Edit', edit), button('Move', move), button('Delete', remove, 'danger'));
+  const moveBtn = targets.length
+    ? button('Move', move)
+    : h('button', {type: 'button', disabled: true, title: 'No other writable node'}, 'Move');
+  return h('span', {class: 'tools'}, button('Edit', edit), moveBtn, button('Delete', remove, 'danger'));
 }
 
 
 const faces = {Chunk: 'chunk', File: 'file'};
-const title = (kind, path, labels, description) => [
+const title = (kind, path, labels, description, badges) => [
   h('h1', {}, kind === 'Chunk' ? null : h('span', {class: 'kind'}, kind + ' '),
-    h('span', {class: faces[kind] || ''}, nameParts(labels || [], path))),
+    h('span', {class: faces[kind] || ''}, nameParts(labels || [], path)), badges || null),
   description ? h('p', {class: 'desc'}, description) : null,
 ];
 const tabBar = (tabs, on, link) => h('nav', {class: 'tabs'},
   Object.keys(tabs).map(t => h('a', {href: link(t), class: t === on ? 'on' : ''}, tabs[t])));
 const output = (text, bad) => h('pre', {class: 'out' + (bad ? ' error' : '')}, text === '' ? h('span', {class: 'note'}, '(empty)') : text);
 const numbered = text => h('pre', {class: 'out numbered'}, text.replace(/\n$/, '').split('\n').map(l => h('div', {class: 'line'}, l)));
-// A module description is the JSON of a .meta chunk: Module@/.meta.
-async function describeModule(modPath, current) {
-  const hdr = [...modPath, '.meta'].join(ctl('/'));
-  let exported = false;
-  try {
-    const found = JSON.parse(await tool('search_blocks', {composition: state.c, node: state.n, text: ctl('<') + hdr + ctl('=')}));
-    for (const j of found) {
-      const b = parseBlock(j.text);
-      if (!b.file && b.labels.length === 0 && key(b.path) === key([...modPath, '.meta'])) {
-        const parsed = JSON.parse(b.body.filter(s => typeof s === 'string').join(''));
-        exported = Boolean(parsed && parsed.exported);
-      }
-    }
-  } catch (e) {}
-  const v = await ask('Describe ' + (modPath.join(' / ') || '/'), [{name: 'd', label: 'Description', value: current, multiline: true}]);
+function actionBtn(text, onclick, cls, disabled, titleText) {
+  return h('button', {type: 'button', class: cls || '', onclick, disabled: Boolean(disabled), title: titleText || ''}, text);
+}
+async function editModuleMeta(modPath, currentDesc, currentExp) {
+  const label = modPath.length ? modPath.join(' / ') : '/';
+  const fields = [{name: 'description', label: 'Description', value: currentDesc, multiline: true}];
+  if (modPath.length > 0) {
+    fields.push({name: 'exported', label: 'Exported upward (.meta exported: true)', value: currentExp, checkbox: true});
+  }
+  const v = await ask('Edit metadata of ' + label, fields);
   if (!v) return;
-  const meta = exported ? {description: v.d.trim(), exported: true} : {description: v.d.trim()};
-  const body = JSON.stringify(meta).replaceAll(AT, AT + AT);
+  const meta = {description: v.description.trim()};
+  if (modPath.length > 0 && v.exported) meta.exported = true;
+  const hdr = [...modPath, '.meta'].join(ctl('/'));
+  const body = JSON.stringify(meta, null, 4).replaceAll(AT, AT + AT);
   await act('apply_block', {text: ctl('<') + hdr + ctl('=') + '\n' + body + '\n' + AT + '.\n'});
 }
+async function mapFileInModule(modPath) {
+  const prefix = modPath.length ? modPath.join(ctl('/')) + ctl('/') : '';
+  const v = await ask('Map file into ' + (modPath.length ? modPath.join(' / ') : '/'), [
+    {name: 'path', label: 'View path', placeholder: 'e.g. data/ or config.json', hint: 'Relative path in the view; end with / for a directory.'},
+    {name: 'origin', label: 'Host origin', placeholder: 'e.g. ./data', hint: 'Path relative to the composition directory.'},
+    {name: 'exported', label: 'Exported from this module', value: false, checkbox: true},
+  ], 'Map');
+  if (!v || !v.path.trim() || !v.origin.trim()) return;
+  const rawPath = v.path.trim();
+  const fullPath = rawPath.includes(ctl('/')) ? rawPath : prefix + rawPath;
+  await act('map_file', {path: fullPath, origin: v.origin.trim(), exported: Boolean(v.exported)});
+}
 
-async function chunkView(chunkRef, specRef, tab = 'effective') {
-  const ix = await indexes(), e = ix.chunk.byRef.get(chunkRef);
-  if (!e || e.branch) return show(note('This node has no such chunk; it may have been renamed or deleted.'));
-  select('chunk', chunkRef, e.path);
-  const spec = ix.spec.byRef.get(specRef), labels = spec ? [...spec.path].reverse() : [];
-  if (!spec) specRef = ix.specRoot;
-  const name = qualify(labels, e.path), body = h('div', {}, note('Loading…'));
-  show(title('Chunk', e.path, labels, e.description),
+async function moduleView(modRef, tab = 'blocks') {
+  let sc;
+  try {
+    sc = await json(uri('scope', state.c, state.n, modRef));
+  } catch (e) {
+    return show(note('This node has no such module; it may have been renamed or deleted.'));
+  }
+  const modPath = parseScopeStr(sc.module);
+  selectInTree(modRef, modPath);
+  if (!['blocks', 'scope'].includes(tab)) tab = 'blocks';
+  const ro = Boolean(currentNode().readOnly);
+  const roHint = ro ? 'Ground node is read-only' : '';
+  const badges = [];
+  if (modPath.length > 0) {
+    badges.push(h('span', {class: 'badge' + (sc.exported ? ' exp' : '')}, sc.exported ? 'exported' : 'internal'));
+  }
+  if (ro) badges.push(h('span', {class: 'badge ro'}, 'read-only'));
+  const headerPrefix = modPath.length ? ctl('<') + modPath.join(ctl('/')) + ctl('/') + 'chunk' + ctl('=') : ctl('<') + 'chunk' + ctl('=');
+  const body = h('div', {}, note('Loading…'));
+
+  const subSection = sc.submodules && sc.submodules.length
+    ? [h('h2', {}, 'Submodules'), h('ul', {class: 'list-grid'}, sc.submodules.map(sub =>
+        h('li', {},
+          h('a', {href: here('module', sub.ref)}, sub.name),
+          sub.exported ? h('span', {class: 'badge exp'}, 'exported') : null,
+          sub.description ? h('span', {class: 'meta'}, sub.description) : null)))]
+    : [];
+
+  const mapSection = (sc.mappings && sc.mappings.length) || !ro
+    ? [h('h2', {}, 'Mappings', ' ', !ro ? button('Map file', () => mapFileInModule(modPath)) : null),
+       sc.mappings && sc.mappings.length
+         ? h('ul', {class: 'list-grid'}, sc.mappings.map(m => {
+             const mOwner = m.node || state.n;
+             const mRO = Boolean(m.readOnly || isNodeReadOnly(mOwner));
+             return h('li', {},
+               h('span', {class: 'file'}, m.path + (m.dir ? '/' : '')),
+               h('span', {class: 'meta'}, '→ ' + m.origin),
+               m.exported ? h('span', {class: 'badge exp'}, 'exported') : null,
+               m.readOnly ? h('span', {class: 'badge ro'}, 'read-only') : null,
+               m.node ? h('a', {class: 'owner', href: '#/' + state.c + '/' + m.node, title: 'The node this mapping belongs to'}, 'from ' + nodeName(m.node)) : null,
+               h('span', {class: 'spacer'},
+                 !m.dir ? h('a', {href: here('file', m.ref, m.path)}, 'View') : null,
+                 !m.dir ? h('a', {href: resourceURL(uri('file', state.c, state.n, m.ref)), download: m.path.split('/').pop()}, 'Download') : null,
+                 !ro ? (mRO
+                   ? h('button', {type: 'button', class: 'danger', disabled: true, title: 'Ground node is read-only'}, 'Unmap')
+                   : button('Unmap', async () => {
+                       const where = m.node ? ' from ' + nodeName(m.node) : '';
+                       if (await sure('Remove mapping ' + m.pathSpec + where + '?', 'Unmap'))
+                         act('operate_files', {node: mOwner, command: 'rm ' + quote(m.pathSpec)});
+                     }, 'danger')) : null));
+           }))
+         : note('No host mappings in this module.')]
+    : [];
+
+  show(
+    title('Module', modPath.length ? modPath : ['/'], [], sc.description, badges),
     h('div', {class: 'actions'},
-      button('New block', () => newBlock(body, ctl('<') + name + ctl('+')), 'primary'),
-      button('Rename', () => renameEntry('chunk', chunkRef, e.path, false)),
-      button('Delete', async () => {
-        if (await sure('Delete the chunk ' + qualify([], e.path) + ' with every block applied to it in this node?'))
+      actionBtn('Edit metadata', () => editModuleMeta(modPath, sc.description, sc.exported), '', ro, roHint),
+      actionBtn('New block', () => newBlock(body, headerPrefix), 'primary', ro, roHint),
+      modPath.length ? actionBtn('Rename', () => renameEntry('chunk', modRef, modPath, true), '', ro, roHint) : null,
+      button('Evaluate in scope', () => { location.hash = here('eval') + '?scope=' + encodeURIComponent(sc.module); }),
+      button('Search in scope', () => { location.hash = here('search') + '?scope=' + encodeURIComponent(sc.module); })),
+    subSection,
+    mapSection,
+    tabBar({blocks: 'Blocks', scope: 'Scope'}, tab, t => here('module', modRef, t)),
+    body);
+
+  if (tab === 'scope') {
+    body.replaceChildren(renderScopeTab(sc));
+    return;
+  }
+
+  let filterMode = 'all', filterQuery = '', includeSub = false, currentBlocks = [];
+  const specIx = await specIndex().catch(() => null);
+  const listHost = h('div', {}, note('Loading…'));
+  const summary = h('p', {class: 'note'}, '');
+  const chipDefs = [['all', 'All'], ['exported', 'Exported'], ['private', 'Private ' + ctl('.')], ['own', 'This node']];
+  const chipBtns = new Map();
+  const renderFiltered = () => {
+    const q = filterQuery.trim().toLowerCase();
+    const shown = currentBlocks.filter(j => {
+      if (filterMode === 'exported' && !j.exported) return false;
+      if (filterMode === 'private' && j.exported) return false;
+      if (filterMode === 'own' && j.node) return false;
+      if (q) {
+        const hay = ((j.comment || '') + '\n' + (j.text || '') + '\n' + ((j.header && j.header.full) || '')).toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    for (const [k, btn] of chipBtns) btn.className = k === filterMode ? 'on' : '';
+    summary.textContent = shown.length + ' of ' + currentBlocks.length + (currentBlocks.length === 1 ? ' block' : ' blocks') + (includeSub ? ' (including submodules)' : ' (direct)');
+    listHost.replaceChildren(blockList(shown, {specIx, labels: null}));
+  };
+  const loadBlocks = async () => {
+    listHost.replaceChildren(note('Loading…'));
+    try {
+      currentBlocks = await blocks(includeSub ? 'subtree' : 'module', modRef);
+      renderFiltered();
+    } catch (e) {
+      listHost.replaceChildren(output(e.message, true));
+    }
+  };
+  const qInput = h('input', {type: 'search', placeholder: 'Filter blocks…', 'aria-label': 'Filter blocks', oninput: () => {
+    filterQuery = qInput.value;
+    renderFiltered();
+  }});
+  const subCheck = h('input', {type: 'checkbox', onchange: () => {
+    includeSub = subCheck.checked;
+    loadBlocks();
+  }});
+  const toolbar = h('div', {class: 'chip-bar'},
+    chipDefs.map(([k, label]) => {
+      const btn = button(label, () => { filterMode = k; renderFiltered(); }, k === filterMode ? 'on' : '');
+      chipBtns.set(k, btn);
+      return btn;
+    }),
+    qInput,
+    h('label', {class: 'toggle'}, subCheck, 'Include submodules'));
+  body.replaceChildren(toolbar, summary, listHost);
+  await loadBlocks();
+}
+
+function renderScopeTab(sc) {
+  const frag = h('div', {});
+  frag.append(h('h2', {}, 'Visible files (' + ctl('+') + '/)'));
+  if (sc.visibleFiles && sc.visibleFiles.length) {
+    frag.append(h('ul', {class: 'list-grid'}, sc.visibleFiles.map(f =>
+      h('li', {},
+        f.kind === 'archive'
+          ? h('a', {class: 'file', href: here('chunk', f.ref)}, f.path)
+          : (f.dir
+            ? h('span', {class: 'file'}, f.path + '/')
+            : h('a', {class: 'file', href: here('file', f.ref, f.path)}, f.path)),
+        h('span', {class: 'meta'}, f.module),
+        h('span', {class: 'badge'}, f.kind),
+        f.executable ? h('span', {class: 'badge'}, 'executable') : null,
+        f.readOnly ? h('span', {class: 'badge ro'}, 'read-only') : null,
+        !f.dir ? h('span', {class: 'spacer'}, h('a', {href: resourceURL(uri('file', state.c, state.n, f.ref)), download: f.path.split('/').pop()}, 'Download')) : null))));
+  } else {
+    frag.append(note('No files visible in this scope.'));
+  }
+
+  frag.append(h('h2', {}, 'Visible chunks (' + (sc.visibleChunks ? sc.visibleChunks.length : 0) + ')'));
+  if (sc.visibleChunks && sc.visibleChunks.length) {
+    frag.append(h('ul', {class: 'list-grid'}, sc.visibleChunks.map(c =>
+      h('li', {},
+        h('a', {class: 'chunk', href: here('chunk', c.ref)},
+          c.module !== '/' ? h('span', {class: 'mod'}, c.module.split(ctl('/')).join(' / ') + ' / ') : null, c.name),
+        !c.exported ? h('span', {class: 'badge'}, 'private') : null))));
+  } else {
+    frag.append(note('No chunks visible in this scope.'));
+  }
+
+  frag.append(h('h2', {}, 'Visible items (' + (sc.visibleItems ? sc.visibleItems.length : 0) + ')'));
+  if (sc.visibleItems && sc.visibleItems.length) {
+    frag.append(h('ul', {class: 'list-grid'}, sc.visibleItems.map(it =>
+      h('li', {}, h('a', {href: here('item', it.ref)}, it.full)))));
+  } else {
+    frag.append(note('No items visible in this scope.'));
+  }
+  return frag;
+}
+
+async function chunkView(chunkRef, specOrTab, tabArg) {
+  let info;
+  try {
+    info = await json(uri('specializations', state.c, state.n, chunkRef));
+  } catch (e) {
+    return show(note('This node has no such chunk; it may have been renamed or deleted.'));
+  }
+  const modPath = parseScopeStr(info.module);
+  const chunkPath = [...modPath, info.name];
+  const chunkIx = index(await tree('chunk'));
+  const inTree = chunkIx.byRef.has(chunkRef);
+  selectInTree(inTree ? chunkRef : (chunkIx.mod.get(key(modPath)) || chunkIx.mod.get('')), modPath);
+  const ro = Boolean(currentNode().readOnly);
+  const roHint = ro ? 'Ground node is read-only' : '';
+  const specIx = await specIndex().catch(() => null);
+  const rootSpecRef = (info.specializations && info.specializations[0] && info.specializations[0].ref) || (specIx ? specIx.specRoot : '');
+  const badges = [];
+  if (!info.exported) badges.push(h('span', {class: 'badge'}, 'private'));
+  if (ro) badges.push(h('span', {class: 'badge ro'}, 'read-only'));
+  const body = h('div', {}, note('Loading…'));
+
+  if (info.kind === 'file') {
+    let tab = tabArg || specOrTab || 'content';
+    if (!['content', 'effective', 'apply'].includes(tab)) tab = 'content';
+    show(
+      title('File', chunkPath, [], '', badges),
+      h('div', {class: 'actions'},
+        actionBtn('Move', () => renameEntry('file', chunkRef, chunkPath, false), '', ro, roHint),
+        actionBtn('Delete', async () => {
+          if (await sure('Delete the file ' + info.full + ' with its blocks in this node?'))
+            act('delete_file', {file: chunkRef}, () => { location.hash = here(); });
+        }, 'danger', ro, roHint)),
+      tabBar({content: 'Content', effective: 'Effective', apply: 'Applied'}, tab, t => here('chunk', chunkRef, t)),
+      body);
+    await fill(body, async () => {
+      if (tab !== 'content') return blockList(await blocks(tab, chunkRef, rootSpecRef), {specIx, labels: []});
+      const response = await fetch(resourceURL(uri('file', state.c, state.n, chunkRef)));
+      if (!response.ok) throw new Error((await response.text()).trim());
+      if (/^text\/|json/.test(response.headers.get('Content-Type') || '')) return numbered(await response.text());
+      const size = (await response.arrayBuffer()).byteLength;
+      return h('p', {}, 'A binary file of ' + size + ' bytes. ', h('a', {href: resourceURL(uri('file', state.c, state.n, chunkRef)), download: info.name.split('/').pop()}, 'Download'));
+    });
+    return;
+  }
+
+  let specRef = specOrTab || rootSpecRef;
+  let tab = tabArg || 'effective';
+  if (['effective', 'apply', 'depend', 'result'].includes(specRef) && !tabArg) {
+    tab = specRef;
+    specRef = rootSpecRef;
+  }
+  const specEntry = (info.specializations || []).find(s => s.ref === specRef)
+    || (specIx && specIx.spec.byRef.has(specRef)
+      ? {ref: specRef, labels: [...specIx.spec.byRef.get(specRef).path].reverse()}
+      : null);
+  const labels = specEntry ? (specEntry.labels || []) : [];
+  if (!specEntry) specRef = rootSpecRef;
+  const name = qualify(labels, chunkPath);
+  show(
+    title('Chunk', chunkPath, labels, '', badges),
+    h('div', {class: 'actions'},
+      actionBtn('New block', () => newBlock(body, ctl('<') + name + ctl('+')), 'primary', ro, roHint),
+      actionBtn('Rename', () => renameEntry('chunk', chunkRef, chunkPath, false), '', ro, roHint),
+      actionBtn('Delete', async () => {
+        if (await sure('Delete the chunk ' + info.full + ' with every block applied to it in this node?'))
           act('delete_chunk', {chunk: chunkRef}, () => { location.hash = here(); });
-      }, 'danger')),
-    specBar(ix, e.path, chunkRef, specRef, labels, tab),
+      }, 'danger', ro, roHint)),
+    specBar(info.specializations || [], chunkRef, specRef, labels, tab),
     tabBar({effective: 'Effective', apply: 'Applied', depend: 'Used by', result: 'Result'}, tab, t => here('chunk', chunkRef, specRef, t)),
     body);
+  const evalScope = labels.length ? formatScope(asLabel(labels[0]).mod) : info.module;
   await fill(body, async () => tab === 'result'
-    ? output(await tool('evaluate_expression', {composition: state.c, node: state.n, expression: name}))
-    : blockList(await blocks(tab, chunkRef, specRef), {ix, labels: tab === 'depend' ? null : labels}));
+    ? output(await tool('evaluate_expression', {composition: state.c, node: state.n, expression: name, scope: evalScope}))
+    : blockList(await blocks(tab, chunkRef, specRef), {specIx, labels: tab === 'depend' ? null : labels}));
 }
 // fill puts what make answers, an element or several, into body; a failure is shown there.
 async function fill(body, make) {
@@ -767,67 +1159,58 @@ async function fill(body, make) {
   }
 }
 
-function specBar(ix, path, chunkRef, specRef, labels, tab) {
-  if (ix.spec.byRef.size === 0) return null;
+function specBar(specs, chunkRef, specRef, labels, tab) {
+  if (!specs || specs.length <= 1) return null;
   const chip = (ref, ls) => h('a', {class: 'lab' + (ref === specRef ? ' on' : ''), href: here('chunk', chunkRef, ref, tab)},
     ls.length ? ls.join(': ') : 'no label');
-  const pick = h('select', {'aria-label': 'Label path', onchange: () => { if (pick.value) location.hash = here('chunk', chunkRef, pick.value, tab); }},
-    h('option', {value: ''}, 'Other label path…'),
-    [...ix.spec.byRef].map(([ref, s]) => h('option', {value: ref}, [...s.path].reverse().join(': '))));
-  const bar = h('div', {class: 'chips'}, h('span', {class: 'note'}, 'Read under'), chip(ix.specRoot, []),
-    specRef === ix.specRoot ? null : chip(specRef, labels), pick);
-  tool('search_blocks', {composition: state.c, node: state.n, text: ctl(':') + path.join(ctl('/')) + AT}).then(found => {
-    const seen = new Set([ix.specRoot, specRef]);
-    for (const j of JSON.parse(found)) {
-      const b = parseBlock(j.text), ls = labelStrs(b.labels), ref = findSpec(ix, ls);
-      if (b.file || key(b.path) !== key(path) || seen.has(ref)) continue;
-      seen.add(ref);
-      pick.before(chip(ref, ls));
-    }
-  }).catch(() => {});
-  return bar;
+  const shown = specs.slice(0, 10);
+  const rest = specs.slice(10);
+  const seen = new Set(shown.map(s => s.ref));
+  const extra = !seen.has(specRef) ? chip(specRef, labels) : null;
+  const pick = rest.length
+    ? h('select', {'aria-label': 'More label paths', onchange: () => { if (pick.value) location.hash = here('chunk', chunkRef, pick.value, tab); }},
+        h('option', {value: ''}, 'More label paths…'),
+        rest.map(s => h('option', {value: s.ref, selected: s.ref === specRef}, s.labels.join(': '))))
+    : null;
+  return h('div', {class: 'chips'}, h('span', {class: 'note'}, 'Read under'),
+    shown.map(s => chip(s.ref, s.labels)), extra, pick);
 }
 
-async function fileView(fileRef, tab = 'content') {
-  const ix = await indexes(), e = ix.file.byRef.get(fileRef);
-  if (!e || e.branch) return show(note('This node has no such file; it may have been moved or deleted.'));
-  select('file', fileRef, e.path);
-  const path = e.path.join('/'), chunk = findFileChunk(ix, path);
+async function fileView(fileRef, label) {
+  const display = label || fileRef;
+  const dlName = display.split('/').pop() || 'file';
   const body = h('div', {}, note('Loading…'));
-  if (!chunk || !['effective', 'apply', 'depend'].includes(tab)) tab = 'content';
-  show(title('File', [path], [], e.description),
+  show(title('File', [display]),
     h('div', {class: 'actions'},
-      button('Move', () => renameEntry('file', fileRef, e.path, false)),
-      button('Delete', async () => {
-        if (!await sure('Delete the file ' + path + (chunk ? ' with its blocks in this node?' : ' from the mappings of this node?'))) return;
-        const gone = () => { location.hash = here(); };
-        if (chunk) act('delete_file', {file: fileRef}, gone);
-        else act('operate_files', {command: 'rm ' + quote(path)}, gone);
-      }, 'danger')),
-    tabBar(chunk ? {content: 'Content', effective: 'Blocks', apply: 'Applied', depend: 'Used by'} : {content: 'Content'}, tab, t => here('file', fileRef, t)),
+      h('a', {href: resourceURL(uri('file', state.c, state.n, fileRef)), download: dlName}, 'Download')),
     body);
   await fill(body, async () => {
-    if (tab !== 'content') return blockList(await blocks(tab, chunk, ix.specRoot), {ix, labels: tab === 'depend' ? null : []});
     const response = await fetch(resourceURL(uri('file', state.c, state.n, fileRef)));
     if (!response.ok) throw new Error((await response.text()).trim());
     if (/^text\/|json/.test(response.headers.get('Content-Type') || '')) return numbered(await response.text());
     const size = (await response.arrayBuffer()).byteLength;
-    return h('p', {}, 'A binary file of ' + size + ' bytes. ', h('a', {href: resourceURL(uri('file', state.c, state.n, fileRef)), download: e.path[e.path.length - 1]}, 'Download'));
+    return h('p', {}, 'A binary file of ' + size + ' bytes. ', h('a', {href: resourceURL(uri('file', state.c, state.n, fileRef)), download: dlName}, 'Download'));
   });
 }
 
 async function itemView(itemRef) {
-  const ix = await indexes(), e = ix.item.byRef.get(itemRef);
+  const itemTreeData = await tree('item');
+  const itemIx = index(itemTreeData);
+  const e = itemIx.byRef.get(itemRef);
   if (!e) return show(note('This node has no such item; it may have been renamed.'));
-  select('item', itemRef, e.path);
+  const modPath = e.branch ? e.path : e.path.slice(0, -1);
+  const chunkIx = index(await tree('chunk'));
+  selectInTree(chunkIx.mod.get(key(modPath)) || chunkIx.mod.get(''), modPath);
+  const ro = Boolean(currentNode().readOnly);
+  const roHint = ro ? 'Ground node is read-only' : '';
   const head = [title(e.branch ? 'Module' : 'Item', e.path, [], e.description),
     h('div', {class: 'actions'},
-      e.branch ? button('Describe', () => describeModule(e.path, e.description)) : null,
-      button('Rename', () => renameEntry('item', itemRef, e.path, e.branch)))];
+      actionBtn('Rename', () => renameEntry('item', itemRef, e.path, e.branch), '', ro, roHint))];
   if (e.branch) return show(head, note('A module branch carries no item blocks itself; open an item under it.'));
   const defining = h('div', {}, note('Loading…')), referring = h('div', {}, note('Loading…'));
   show(head, h('h2', {}, 'Blocks defining this item'), defining, h('h2', {}, 'Blocks referring to this item'), referring);
-  const ctx = {ix, labels: null, item: key(e.path)}, id = j => (j.node || '') + '\0' + j.ref;
+  const specIx = await specIndex().catch(() => null);
+  const ctx = {specIx, labels: null, itemRef}, id = j => (j.node || '') + '\0' + j.ref;
   const both = Promise.all([blocks('define', itemRef), blocks('refer', itemRef)]);
   await Promise.all([
     fill(defining, async () => {
@@ -841,57 +1224,94 @@ async function itemView(itemRef) {
     })]);
 }
 async function labelView(specRef) {
-  const ix = await indexes(), e = ix.spec.byRef.get(specRef);
+  const specIx = await specIndex();
+  const e = specIx.spec.byRef.get(specRef);
   if (!e) return show(note('This node has no such label path.'));
-  select('specialization', specRef, e.path);
   const labels = [...e.path].reverse(), body = h('div', {}, note('Loading…'));
   show(title('Label path', [labels.join(ctl(':'))], [], e.description),
     h('h2', {}, 'Blocks written under exactly this label path'), body);
-  await fill(body, async () => blockList(await blocks('specialization', specRef), {ix, labels}));
+  await fill(body, async () => blockList(await blocks('specialization', specRef), {specIx, labels}));
 }
 
-async function searchView(text = '') {
+async function searchView(text = '', params) {
+  const chunkIx = index(await tree('chunk'));
+  if (state.scope.length && !chunkIx.mod.has(key(state.scope))) state.scope = [];
+  const scopeVal = params && params.has('scope') ? params.get('scope') : '';
+  if (scopeVal) {
+    const parsed = parseScopeStr(scopeVal);
+    if (chunkIx.mod.has(key(parsed))) state.scope = parsed;
+  }
   $('search').elements.q.value = text;
+  const scopePick = h('select', {'aria-label': 'Search scope'},
+    h('option', {value: '', selected: scopeVal === ''}, 'All modules'),
+    chunkIx.modules.map(m => h('option', {value: m.name, selected: m.name === scopeVal}, m.name)));
+  const qInput = h('input', {type: 'search', value: text, placeholder: 'Text in comments or blocks…', 'aria-label': 'Search text', spellcheck: false});
+  qInput.style.flex = '1 1 260px';
   const body = h('div', {}, note(text ? 'Searching…' : 'Type a string to find in the comments and texts of the blocks.'));
-  show(title('Search', [text || 'Blocks']), body);
-  if (!text) return;
-  const ix = await indexes();
-  await fill(body, async () => {
-    const found = JSON.parse(await tool('search_blocks', {composition: state.c, node: state.n, text}));
-    return [h('p', {class: 'desc'}, found.length + (found.length === 1 ? ' block contains it.' : ' blocks contain it.')), blockList(found, {ix, labels: null})];
-  });
-}
-async function evalView(expression = '') {
-  const input = h('input', {value: expression, placeholder: 'A chunk reference, a file path, or a pipeline', 'aria-label': 'Expression', spellcheck: false});
-  const body = h('div', {});
-  const run = () => fill(body, async () => output(await tool('evaluate_expression', {composition: state.c, node: state.n, expression: input.value.trim()})));
-  show(title('Evaluate', ['Expression']),
-    h('p', {class: 'desc'}, 'Evaluating runs the filters of the expression on this machine.'),
+  show(title('Search', [text || 'Blocks']),
     h('form', {class: 'actions', onsubmit: e => {
       e.preventDefault();
-      const next = here('eval', input.value.trim());
+      const q = qInput.value.trim();
+      const s = scopePick.value;
+      location.hash = (q ? here('search', q) : here('search')) + (s ? '?scope=' + encodeURIComponent(s) : '');
+    }}, scopePick, qInput, h('button', {class: 'primary'}, 'Search')),
+    body);
+  if (!text) return;
+  const specIx = await specIndex().catch(() => null);
+  await fill(body, async () => {
+    const args = {composition: state.c, node: state.n, text};
+    if (scopeVal) args.scope = scopeVal;
+    const found = JSON.parse(await tool('search_blocks', args));
+    const where = scopeVal ? ' in scope ' + scopeVal : '';
+    return [h('p', {class: 'desc'}, found.length + (found.length === 1 ? ' block contains it' : ' blocks contain it') + where + '.'), blockList(found, {specIx, labels: null})];
+  });
+}
+async function evalView(expression = '', params) {
+  const chunkIx = index(await tree('chunk'));
+  if (state.scope.length && !chunkIx.mod.has(key(state.scope))) state.scope = [];
+  let scopeVal = params && params.has('scope') ? params.get('scope') : formatScope(state.scope);
+  const parsed = parseScopeStr(scopeVal);
+  if (chunkIx.mod.has(key(parsed))) state.scope = parsed;
+  else scopeVal = '/';
+  const scopePick = h('select', {'aria-label': 'Evaluation scope'},
+    chunkIx.modules.map(m => h('option', {value: m.name, selected: m.name === scopeVal}, m.name)));
+  const input = h('input', {value: expression, placeholder: 'A chunk reference, .' + ctl('/') + 'local, a file path, or a pipeline', 'aria-label': 'Expression', spellcheck: false});
+  input.style.flex = '1 1 300px';
+  const body = h('div', {});
+  const run = () => fill(body, async () => output(await tool('evaluate_expression', {
+    composition: state.c, node: state.n, expression: input.value.trim(), scope: scopePick.value,
+  })));
+  show(title('Evaluate', ['Expression']),
+    h('p', {class: 'desc'}, 'Evaluating runs in the selected module scope (supporting .' + ctl('/') + ' and ..' + ctl('/') + ') and executes filters on this machine.'),
+    h('form', {class: 'actions', onsubmit: e => {
+      e.preventDefault();
+      const expr = input.value.trim();
+      const next = (expr ? here('eval', expr) : here('eval')) + '?scope=' + encodeURIComponent(scopePick.value);
       if (location.hash === next) run(); else location.hash = next;
-    }}, input, h('button', {class: 'primary'}, 'Evaluate')), body);
-  input.style.flex = '1 1 320px';
+    }}, scopePick, input, h('button', {class: 'primary'}, 'Evaluate')), body);
   if (expression) await run();
 }
 
 async function nodeView() {
-  const ix = await indexes(), me = state.flat.find(n => n.ref === state.n);
+  const me = currentNode(), ro = Boolean(me.readOnly), roHint = ro ? 'Ground node is read-only' : '';
   const comp = state.compositions.find(c => c.ref === state.c), body = h('div', {}, note('Loading…'));
-  show(title('Node', me.path, [], me.description),
+  const specIx = await specIndex().catch(() => null);
+  const chunkIx = index(await tree('chunk'));
+  const rootRef = chunkIx.mod.get('');
+  show(title('Node', me.path || [], [], me.description, ro ? h('span', {class: 'badge ro'}, 'ground (read-only)') : null),
     h('div', {class: 'actions'},
-      button('New block', () => newBlock(body, ''), 'primary'),
-      button('Describe', async () => {
+      actionBtn('New block', () => newBlock(body, ''), 'primary', ro, roHint),
+      actionBtn('Describe', async () => {
         const v = await ask('Describe ' + me.name, [{name: 'd', label: 'Description', value: me.description, multiline: true}]);
         if (v) act('describe', {description: v.d.trim()});
-      }),
+      }, '', ro, roHint),
       button('New node on this', newNode),
-      h('a', {href: here('tools', 'map_file')}, 'Map a file'),
-      button('Delete node', async () => {
+      rootRef ? h('a', {href: here('module', rootRef)}, 'Browse root module /') : null,
+      !ro ? h('a', {href: here('tools', 'map_file')}, 'Map a file') : null,
+      actionBtn('Delete node', async () => {
         if (await sure('Delete the node ' + me.name + ', every node based on it, and their archive files?'))
           act('delete_node', {}, () => { location.hash = '#/' + state.c; });
-      }, 'danger')),
+      }, 'danger', ro, roHint)),
     h('h2', {}, 'Composition'),
     h('p', {class: 'desc'}, comp.name, h('br'), comp.description || 'No description.'),
     h('div', {class: 'actions'},
@@ -902,7 +1322,7 @@ async function nodeView() {
       button('Import a composition', importComposition),
       h('a', {href: here('tools', 'create_composition')}, 'New composition')),
     h('h2', {}, 'Own blocks'), body);
-  await fill(body, async () => blockList(await blocks('node'), {ix, labels: null}));
+  await fill(body, async () => blockList(await blocks('node'), {specIx, labels: null}));
 }
 
 async function newNode() {
@@ -969,13 +1389,15 @@ async function toolsView(name, hint) {
 }
 
 
-const views = {chunk: chunkView, file: fileView, item: itemView, label: labelView, search: searchView, eval: evalView, tools: toolsView};
+const views = {module: moduleView, chunk: chunkView, file: fileView, item: itemView, label: labelView, search: searchView, eval: evalView, tools: toolsView};
 let lastHash = null, routing = Promise.resolve();
 function route() {
   return routing = routing.then(showLocation, showLocation);
 }
 async function showLocation() {
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const [rawPath, rawQuery = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const params = new URLSearchParams(rawQuery);
+  const parts = rawPath.split('/').filter(Boolean).map(decodeURIComponent);
   const keep = lastHash === location.hash ? $('main').scrollTop : 0;
   lastHash = location.hash;
   document.body.classList.remove('nav');
@@ -989,9 +1411,15 @@ async function showLocation() {
     const [view, ...args] = parts.slice(2);
     const asked = view === 'tools' && parts[0] === (state.c || '-') ? args[0] : undefined;
     showBar(view || '');
-    if (state.n) await (views[view] || nodeView)(...args);
-    else if (state.c) await toolsView(asked || 'create_node', 'This composition has no node yet. Create its root node: leave the base empty.');
-    else await toolsView(asked || 'import_composition', 'No composition is imported. Import one, or make one with create_composition.');
+    if (state.n) {
+      if (view === 'search') await searchView(args[0] || '', params);
+      else if (view === 'eval') await evalView(args[0] || '', params);
+      else await (views[view] || nodeView)(...args);
+    } else if (state.c) {
+      await toolsView(asked || 'create_node', 'This composition has no node yet. Create its root node: leave the base empty.');
+    } else {
+      await toolsView(asked || 'import_composition', 'No composition is imported. Import one, or make one with create_composition.');
+    }
     $('main').scrollTop = keep;
     if (state.n) await showSide(); else $('tree').replaceChildren();
   } catch (e) {
@@ -1003,17 +1431,22 @@ function showBar(view) {
   $('composition').replaceChildren(...state.compositions.map(c =>
     h('option', {value: c.ref, selected: c.ref === state.c, title: c.description}, c.name.split('/').slice(-2).join('/'))));
   $('node').replaceChildren(...state.flat.map(n =>
-    h('option', {value: n.ref, selected: n.ref === state.n, title: n.description}, '  '.repeat(n.depth) + n.name)));
+    h('option', {value: n.ref, selected: n.ref === state.n, title: n.description},
+      '  '.repeat(n.depth) + n.name + (n.readOnly ? ' (ground)' : ''))));
   $('pages').replaceChildren(...[['', 'Node'], ['eval', 'Evaluate'], ['tools', 'Tools']].map(([v, name]) =>
     h('a', {href: v ? here(v) : here(), class: view === v ? 'on' : ''}, name)));
 }
 $('composition').addEventListener('change', e => { location.hash = '#/' + e.target.value; });
 $('node').addEventListener('change', e => {
-  location.hash = '#/' + [state.c, e.target.value, ...location.hash.split('/').slice(3)].join('/');
+  const [rawPath, rawQuery = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const rest = rawPath.split('/').slice(2);
+  location.hash = '#/' + [state.c, e.target.value, ...rest].join('/') + (rawQuery ? '?' + rawQuery : '');
 });
 $('search').addEventListener('submit', e => {
   e.preventDefault();
-  location.hash = here('search', e.target.elements.q.value.trim());
+  const q = e.target.elements.q.value.trim();
+  const sc = state.scope.length ? '?scope=' + encodeURIComponent(formatScope(state.scope)) : '';
+  location.hash = (q ? here('search', q) : here('search')) + sc;
 });
 $('filter').addEventListener('input', () => showSide());
 $('menu').addEventListener('click', () => document.body.classList.toggle('nav'));

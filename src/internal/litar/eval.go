@@ -93,6 +93,10 @@ func (e *Evaluator) closeFuse() {
 }
 
 func (e *Evaluator) Eval(ref ChunkRef, filters []Filter) (string, error) {
+	return e.EvalInScope(ref.module(), ref, filters)
+}
+
+func (e *Evaluator) EvalInScope(scopeMod ModulePath, ref ChunkRef, filters []Filter) (string, error) {
 	e.mu.Lock()
 	defer func() {
 		fc := e.fuse
@@ -102,19 +106,16 @@ func (e *Evaluator) Eval(ref ChunkRef, filters []Filter) (string, error) {
 			fc.close()
 		}
 	}()
-	return e.evalLocked(ref, filters)
+	return e.evalLocked(scopeMod, ref, filters)
 }
 
-func (e *Evaluator) evalLocked(ref ChunkRef, filters []Filter) (string, error) {
+func (e *Evaluator) evalLocked(scopeMod ModulePath, ref ChunkRef, filters []Filter) (string, error) {
 	if err := e.na.check(); err != nil {
 		return "", err
 	}
-	var (
-		text    string
-		evalMod ModulePath
-	)
+	var text string
 	if ref.Chunk != "" {
-		rc, _, err := e.na.resolveTopLevel(ref)
+		rc, _, err := e.na.resolveInScope(scopeMod, ref)
 		if err != nil {
 			return "", err
 		}
@@ -122,14 +123,13 @@ func (e *Evaluator) evalLocked(ref ChunkRef, filters []Filter) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		evalMod = rc.module()
 	}
 	for _, f := range filters {
-		fRC, err := e.na.resolveFilter(evalMod, f)
+		fRC, err := e.na.resolveFilter(scopeMod, f)
 		if err != nil {
 			return "", err
 		}
-		text, err = e.runSingleFilterLocked(text, fRC, f.View, evalMod)
+		text, err = e.runSingleFilterLocked(text, fRC, f.View, scopeMod)
 		if err != nil {
 			return "", err
 		}

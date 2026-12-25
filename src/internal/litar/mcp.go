@@ -7,14 +7,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"github.com/google/jsonschema-go/jsonschema"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"os"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/google/jsonschema-go/jsonschema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 const searchLimit = 100
@@ -56,24 +57,18 @@ type importIn struct {
 }
 
 type createArchiveIn struct {
-	Path string `json:"path" jsonschema:"directory of the new composition"`
-	// A pointer so JSON null unmarshals. The property stays required:
-	// an absent ground is not null. nullableStringSchema publishes anyOf
-	// instead of the inferred type array.
+	Path        string  `json:"path" jsonschema:"directory of the new composition"`
 	Ground      *string `json:"ground" jsonschema:"name of the ground composition, a path relative to the new directory starting with . or .., or null"`
 	Description string  `json:"description,omitempty" jsonschema:"description of the composition"`
 }
 
 type createIn struct {
-	Composition string `json:"composition" jsonschema:"ref of the composition"`
-	Name        string `json:"name" jsonschema:"node name"`
-	Archive     string `json:"archive" jsonschema:"archive path; the file is created empty"`
-	Description string `json:"description" jsonschema:"node description"`
-	// Null creates the root.
-	Base     *string     `json:"base" jsonschema:"ref of the parent node, or null to create the root"`
-	Mappings []mappingIn `json:"mappings,omitempty" jsonschema:"files mapped into the node"`
-	// Absent leaves the node without a select field.
-	Select []string `json:"select,omitempty" jsonschema:"functional units the node selects (Index@/item, File@/path, or a chunk reference); a reader of the node sees only the blocks they select"`
+	Composition string      `json:"composition" jsonschema:"ref of the composition"`
+	Name        string      `json:"name" jsonschema:"node name"`
+	Archive     string      `json:"archive" jsonschema:"archive path; the file is created empty"`
+	Description string      `json:"description" jsonschema:"node description"`
+	Base        *string     `json:"base" jsonschema:"ref of the parent node, or null to create the root"`
+	Mappings    []mappingIn `json:"mappings,omitempty" jsonschema:"files or directories mapped into the node"`
 }
 
 type deleteNodeIn struct {
@@ -119,10 +114,7 @@ type treeJSON struct {
 	Description string     `json:"description"`
 	Ref         string     `json:"ref"`
 	SubTrees    []treeJSON `json:"sub-trees"`
-	// Leaf is true when this node is a chunk, file, or item.
-	// Module and directory branches are not leaves.
-	// Every node and every specialization is addressable, so those trees set it too.
-	Leaf bool `json:"-"`
+	Leaf        bool       `json:"-"`
 }
 
 type nest struct {
@@ -136,13 +128,6 @@ type nestEntry struct {
 	module bool
 }
 
-type metaInfo struct {
-	chunks map[string]string
-	specs  map[string]string
-	files  map[string]string
-	items  map[string]string
-}
-
 type treePlace struct {
 	names []string
 	leaf  bool
@@ -151,7 +136,7 @@ type treePlace struct {
 type renameIn struct {
 	Composition string `json:"composition" jsonschema:"ref of the composition"`
 	Node        string `json:"node" jsonschema:"ref of the node"`
-	Object      string `json:"object" jsonschema:"ref of a chunk or module of the chunk tree, or of an item or domain of the item tree"`
+	Object      string `json:"object" jsonschema:"ref of a chunk or module of the chunk tree, or of an item or module of the item tree"`
 	To          string `json:"to" jsonschema:"new path, such as Module@/chunk"`
 }
 
@@ -162,9 +147,9 @@ type filesIn struct {
 }
 
 type mappingIn struct {
-	Path    string   `json:"path" jsonschema:"path in the node; a directory ends with /"`
-	Origin  string   `json:"origin" jsonschema:"path of the source, relative to the composition directory"`
-	FileSet []string `json:"fileset,omitempty" jsonschema:"file sets the mapped files join"`
+	Path     string `json:"path" jsonschema:"[module@/]path in the node; a directory may end with /"`
+	Origin   string `json:"origin" jsonschema:"path of the source file or directory, relative to the composition directory"`
+	Exported bool   `json:"exported,omitempty" jsonschema:"whether the mapping is exported from its module"`
 }
 
 type mapIn struct {
@@ -203,6 +188,12 @@ type searchIn struct {
 	Composition string `json:"composition" jsonschema:"ref of the composition"`
 	Node        string `json:"node" jsonschema:"ref of the node"`
 	Text        string `json:"text" jsonschema:"string to find in the comments and texts of the blocks"`
+}
+
+type nodeFileIndex struct {
+	order     []string
+	byPath    map[string]scopeFile
+	conflicts map[string]error
 }
 
 func (a *agent) serve(ctx context.Context) error {
@@ -316,7 +307,7 @@ func (a *agent) deleteChunk(ctx context.Context, _ *mcp.CallToolRequest, in dele
 		a.mu.Unlock()
 		return toolErr(err)
 	}
-	if err := w.DeleteChunkAll(formatNodePath(nodePath(*n)), ref); err != nil {
+	if err := w.DeleteChunkAll(formatNodePath(nodePath(*n)), ref.base()); err != nil {
 		a.mu.Unlock()
 		return toolErr(err)
 	}
@@ -337,12 +328,12 @@ func (a *agent) deleteFile(ctx context.Context, _ *mcp.CallToolRequest, in delet
 		a.mu.Unlock()
 		return toolErr(err)
 	}
-	path, err := fileByRef(chain, maps, in.File)
+	sf, err := fileEntryByRef(chain, maps, in.File)
 	if err != nil {
 		a.mu.Unlock()
 		return toolErr(err)
 	}
-	if err := w.DeleteFile(formatNodePath(nodePath(*n)), path); err != nil {
+	if err := w.DeleteFile(formatNodePath(nodePath(*n)), sf.module, sf.path); err != nil {
 		a.mu.Unlock()
 		return toolErr(err)
 	}
@@ -542,7 +533,7 @@ func (a *agent) renderTree(uri, prefix string, build func([]Block, []Mapping) (t
 	if err != nil {
 		return "", "", nil, err
 	}
-	chain, maps, err := a.readChain(w, refs[1])
+	chain, maps, err := a.nodeChain(w, refs[1])
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -568,7 +559,7 @@ func (a *agent) renderBlocks(uri, mime string) (string, string, []byte, error) {
 	if err != nil {
 		return "", "", nil, err
 	}
-	chain, maps, err := a.readChain(w, refs[1])
+	chain, maps, err := a.nodeChain(w, refs[1])
 	if err != nil {
 		return "", "", nil, err
 	}
@@ -594,20 +585,16 @@ func (a *agent) renderFile(uri, mime string) (string, string, []byte, error) {
 	if err != nil {
 		return "", "", nil, err
 	}
-	path, err := fileByRef(chain, maps, refs[2])
+	sf, err := fileEntryByRef(chain, maps, refs[2])
 	if err != nil {
 		return "", "", nil, err
 	}
-	f := buildCatalog(chain, maps).file(path)
-	if f == nil {
-		return "", "", nil, errString("file '" + path + "' is not defined")
-	}
-	if f.archive && f.mapping {
-		return "", "", nil, errString("file '" + path + "' is defined as both an archive file and a mapping")
+	if sf.dir && !sf.archive {
+		return "", "", nil, errString("file '" + sf.path + "' is not defined")
 	}
 	var data []byte
-	if f.mapping && !f.archive {
-		data, err = readOrigin(f.origin)
+	if sf.mapping && !sf.archive {
+		data, err = readOrigin(sf.origin)
 		if err != nil {
 			return "", "", nil, err
 		}
@@ -617,8 +604,9 @@ func (a *agent) renderFile(uri, mime string) (string, string, []byte, error) {
 		if n, nerr := nodeByRef(w, refs[1]); nerr == nil {
 			node = formatNodePath(nodePath(*n))
 		}
+		target := ChunkRef{Module: sf.module, Chunk: Name(sf.path)}
 		a.mu.Unlock()
-		text, err := evalReporting(composer, node, chain, maps, ChunkRef{Chunk: Name(path)}, nil)
+		text, err := evalReporting(composer, node, chain, maps, target, nil)
 		a.mu.Lock()
 		if err != nil {
 			return "", "", nil, err
@@ -649,10 +637,6 @@ func (n *nest) addSub(name string) *nest {
 	return s
 }
 
-func (n *nest) tree(name, desc string) treeJSON {
-	return n.treeWith(name, desc, nil, nil, nil)
-}
-
 func (n *nest) treeWith(name, desc string, path []Name, nodeDesc func([]Name) string, leafDesc func([]Name, string) string) treeJSON {
 	t := treeJSON{Name: name, Description: desc, SubTrees: emptySub()}
 	for _, e := range n.order {
@@ -677,13 +661,6 @@ func (n *nest) treeWith(name, desc string, path []Name, nodeDesc func([]Name) st
 		}
 	}
 	return t
-}
-
-func (m metaInfo) chunkDescription(path []Name) string {
-	if len(path) > 0 && path[0] == "File" {
-		return m.files[pathKey(path[1:])]
-	}
-	return m.chunks[pathKey(path)]
 }
 
 func (a *agent) rename(ctx context.Context, _ *mcp.CallToolRequest, in renameIn) (*mcp.CallToolResult, any, error) {
@@ -730,9 +707,6 @@ func (a *agent) createNodeLocked(in createIn) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if _, err := parseUnits(in.Select); err != nil {
-		return "", err
-	}
 	var base []string
 	if in.Base != nil {
 		parent, err := nodeByRef(w, *in.Base)
@@ -746,13 +720,7 @@ func (a *agent) createNodeLocked(in createIn) (string, error) {
 	}
 	path := formatNodePath(append(base, in.Name))
 	for _, m := range in.Mappings {
-		if err := w.MapFile(path, m.Path, m.Origin, m.FileSet); err != nil {
-			_ = w.DeleteNode(path)
-			return "", err
-		}
-	}
-	if in.Select != nil {
-		if err := w.SetSelect(path, in.Select); err != nil {
+		if err := w.MapFile(path, m.Path, m.Origin, m.Exported); err != nil {
 			_ = w.DeleteNode(path)
 			return "", err
 		}
@@ -764,7 +732,7 @@ func (a *agent) mapFile(ctx context.Context, _ *mcp.CallToolRequest, in mapIn) (
 	a.mu.Lock()
 	w, n, err := a.worldNode(in.Composition, in.Node)
 	if err == nil {
-		err = w.MapFile(formatNodePath(nodePath(*n)), in.Path, in.Origin, in.FileSet)
+		err = w.MapFile(formatNodePath(nodePath(*n)), in.Path, in.Origin, in.Exported)
 	}
 	a.mu.Unlock()
 	if err != nil {
@@ -828,9 +796,12 @@ func (a *agent) renameLocked(in renameIn, to ModulePath) (string, error) {
 		return "", err
 	}
 	r := renaming{to: to}
-	for _, tree := range []treeJSON{chunkTreeWith(chain, metaInfo{}), itemTreeWith(chain, metaInfo{})} {
+	for _, tree := range []treeJSON{chunkTreeWith(chain, nil), itemTreeWith(chain, nil)} {
 		if place, ok := indexTree(tree, false)[in.Object]; ok && len(place.names) > 0 {
 			r.from, r.module = toNames(place.names), !place.leaf
+			if r.module {
+				r.items = false
+			}
 			return formatModule(ModulePath(r.from)), w.Rename(formatNodePath(nodePath(*n)), r)
 		}
 		r.items = true
@@ -869,7 +840,7 @@ func (a *agent) searchBlocks(ctx context.Context, _ *mcp.CallToolRequest, in sea
 	if err != nil {
 		return toolErr(err)
 	}
-	chain, _, err := a.readChain(w, in.Node)
+	chain, _, err := a.nodeChain(w, in.Node)
 	if err != nil {
 		return toolErr(err)
 	}
@@ -887,23 +858,6 @@ func (a *agent) searchBlocks(ctx context.Context, _ *mcp.CallToolRequest, in sea
 		return toolErr(err)
 	}
 	return toolText(string(raw))
-}
-
-func (a *agent) readChain(w *World, ref string) ([]Block, []Mapping, error) {
-	n, err := nodeByRef(w, ref)
-	if err != nil {
-		return nil, nil, err
-	}
-	np := formatNodePath(nodePath(*n))
-	chain, err := w.Visible(np)
-	if err != nil {
-		return nil, nil, err
-	}
-	maps, err := w.Mappings(np)
-	if err != nil {
-		return nil, nil, err
-	}
-	return chain, maps, nil
 }
 
 func newAgent() *agent {
@@ -953,7 +907,7 @@ func newAgent() *agent {
 	}, a.createComposition)
 	mcp.AddTool(a.server, &mcp.Tool{
 		Name:        "create_node",
-		Description: "Create a new node. The corresponding archive file is created empty and must not already exist. A null base creates the root. Mappings can be specified, and the functional units the node selects, which narrow what is read of the node but not what is evaluated.",
+		Description: "Create a new node. The corresponding archive file is created empty and must not already exist. A null base creates the root. Mappings can be specified.",
 		InputSchema: plainArrays(nullableStringSchema[createIn]("base")),
 	}, a.createNode)
 	mcp.AddTool(a.server, &mcp.Tool{
@@ -991,7 +945,7 @@ func newAgent() *agent {
 	}, a.moveBlock)
 	mcp.AddTool(a.server, &mcp.Tool{
 		Name:        "rename",
-		Description: "Rename a chunk, a module, an item, or a domain. Block headers, references, filters, items, and descriptions follow, in the node and the nodes based on it.",
+		Description: "Rename a chunk, a module, or an item. Block headers, references, filters, items, and module .meta blocks follow, in the node and the nodes based on it.",
 	}, a.rename)
 	mcp.AddTool(a.server, &mcp.Tool{
 		Name:        "operate_files",
@@ -1090,105 +1044,20 @@ func newNest() *nest {
 	return &nest{leaves: map[string]bool{}, subs: map[string]*nest{}}
 }
 
-func reservedNamespace(mod ModulePath) (Name, bool) {
-	if len(mod) == 0 {
-		return "", false
-	}
-	switch mod[0] {
-	case "Chunk", "Specialization", "File", "Index":
-		return mod[0], true
-	default:
-		return "", false
-	}
+func describeModules(blocks []Block) (map[string]moduleMeta, error) {
+	meta, _, _, err := extractModuleMeta(blocks)
+	return meta, err
 }
 
-func newMeta() metaInfo {
-	return metaInfo{
-		chunks: map[string]string{},
-		specs:  map[string]string{},
-		files:  map[string]string{},
-		items:  map[string]string{},
+func modDescOf(meta map[string]moduleMeta, path []Name) string {
+	if meta == nil {
+		return ""
 	}
+	return meta[moduleKey(ModulePath(path))].Description
 }
 
-func pathKey(path []Name) string {
-	return formatModule(path)
-}
-
-func joinPath(path []Name, name string) []Name {
-	return append(append([]Name{}, path...), Name(name))
-}
-
-func metaDescription(text string) (string, error) {
-	dec := json.NewDecoder(strings.NewReader(text))
-	var doc struct {
-		Description string `json:"description"`
-	}
-	if err := dec.Decode(&doc); err != nil {
-		return "", err
-	}
-	if dec.More() {
-		return "", fmt.Errorf("trailing data")
-	}
-	return doc.Description, nil
-}
-
-func describe(blocks []Block, maps []Mapping) (metaInfo, error) {
-	meta := newMeta()
-	ev := NewEvaluator(blocks, maps, nil)
-	seen := map[string]bool{}
-	for _, b := range blocks {
-		ns, ok := reservedNamespace(b.Ref.Module)
-		if !ok || b.Ref.Chunk == "" || len(b.Ref.Labels) != 0 {
-			continue
-		}
-		ref := ChunkRef{Module: copyModule(b.Ref.Module), Chunk: b.Ref.Chunk}
-		if seen[ref.key()] {
-			continue
-		}
-		seen[ref.key()] = true
-		var desc string
-		text, err := ev.Eval(ref, nil)
-		if err != nil {
-			return metaInfo{}, err
-		}
-		desc, err = metaDescription(text)
-		if err != nil {
-			return metaInfo{}, fmt.Errorf("meta chunk '%s': %w", ref.String(), err)
-		}
-		target := append(append([]Name{}, b.Ref.Module[1:]...), b.Ref.Chunk)
-		switch ns {
-		case "Chunk":
-			meta.chunks[pathKey(target)] = desc
-		case "Specialization":
-			meta.specs[specName(target)] = desc
-		case "File":
-			meta.files[pathKey(target)] = desc
-		case "Index":
-			meta.items[pathKey(target)] = desc
-		}
-	}
-	return meta, nil
-}
-
-func specName(reversed []Name) string {
-	parts := make([]string, len(reversed))
-	for i, n := range reversed {
-		parts[len(reversed)-1-i] = string(n)
-	}
-	return strings.Join(parts, "@:")
-}
-
-func labelsText(ls []Name) string {
-	parts := make([]string, len(ls))
-	for i, n := range ls {
-		parts[i] = string(n)
-	}
-	return strings.Join(parts, "@:")
-}
-
-func chunkTree(blocks []Block, maps []Mapping) (treeJSON, error) {
-	meta, err := describe(blocks, maps)
+func chunkTree(blocks []Block, _ []Mapping) (treeJSON, error) {
+	meta, err := describeModules(blocks)
 	if err != nil {
 		return treeJSON{}, err
 	}
@@ -1196,19 +1065,22 @@ func chunkTree(blocks []Block, maps []Mapping) (treeJSON, error) {
 }
 
 func fileTree(blocks []Block, mappings []Mapping) (treeJSON, error) {
-	meta, err := describe(blocks, mappings)
-	if err != nil {
+	if _, err := describeModules(blocks); err != nil {
 		return treeJSON{}, err
 	}
-	return fileTreeWith(blocks, mappings, meta), nil
+	return fileTreeWith(blocks, mappings), nil
 }
 
-func itemTree(blocks []Block, maps []Mapping) (treeJSON, error) {
-	meta, err := describe(blocks, maps)
+func itemTree(blocks []Block, _ []Mapping) (treeJSON, error) {
+	meta, err := describeModules(blocks)
 	if err != nil {
 		return treeJSON{}, err
 	}
 	return itemTreeWith(blocks, meta), nil
+}
+
+func labelTree(blocks []Block, _ []Mapping) (treeJSON, error) {
+	return specializationTree(blocks, nil)
 }
 
 func nodeTree(w *World) treeJSON {
@@ -1244,12 +1116,11 @@ func nodeTree(w *World) treeJSON {
 	return tree
 }
 
-func specializationTree(blocks []Block, maps []Mapping, only *ChunkRef) (treeJSON, error) {
-	meta, err := describe(blocks, maps)
-	if err != nil {
+func specializationTree(blocks []Block, only *ChunkRef) (treeJSON, error) {
+	if _, err := describeModules(blocks); err != nil {
 		return treeJSON{}, err
 	}
-	return specializationTreeWith(blocks, only, meta), nil
+	return specializationTreeWith(blocks, only), nil
 }
 
 func indexTree(t treeJSON, includeRoot bool) map[string]treePlace {
@@ -1274,9 +1145,6 @@ func chunkRefOf(p treePlace) ChunkRef {
 	if len(p.names) == 0 {
 		return ChunkRef{}
 	}
-	if len(p.names) > 1 && p.names[0] == "File" {
-		return ChunkRef{Chunk: Name(strings.Join(p.names[1:], "/"))}
-	}
 	mod := make(ModulePath, len(p.names)-1)
 	for i, name := range p.names[:len(p.names)-1] {
 		mod[i] = Name(name)
@@ -1288,32 +1156,31 @@ func selectBlocks(kind string, chain []Block, maps []Mapping, refs []string) ([]
 	var got []Block
 	switch kind {
 	case "refer":
-		item, err := itemByRef(chain, maps, refs[0])
+		item, err := itemByRef(chain, refs[0])
 		if err != nil {
 			return nil, err
 		}
 		for _, b := range chain {
-			for _, it := range b.Items {
-				if sameItem(it, item) {
-					got = append(got, b)
-					break
-				}
+			if carries(b.Items, item) {
+				got = append(got, b)
 			}
 		}
 		return got, nil
 	case "specialization":
-		labels, err := labelsByRef(chain, maps, refs[0])
+		labels, err := labelsByRef(chain, refs[0])
 		if err != nil {
 			return nil, err
 		}
-		for _, b := range chain {
-			if len(b.Ref.Labels) == len(labels) && isSuffix(b.Ref.Labels, labels) {
+		na := analyzeNode(chain, maps)
+		for i, b := range chain {
+			h := resolveBlockHeaderForList(na, i)
+			if chainsEqual(h, labels) {
 				got = append(got, b)
 			}
 		}
 		return got, nil
 	case "define":
-		item, err := itemByRef(chain, maps, refs[0])
+		item, err := itemByRef(chain, refs[0])
 		if err != nil {
 			return nil, err
 		}
@@ -1328,18 +1195,23 @@ func selectBlocks(kind string, chain []Block, maps []Mapping, refs []string) ([]
 	if err != nil {
 		return nil, err
 	}
-	if ref.Labels, err = labelsByRef(chain, maps, refs[1]); err != nil {
+	if ref.Labels, err = labelsByRef(chain, refs[1]); err != nil {
 		return nil, err
 	}
+	na := analyzeNode(chain, maps)
 	switch kind {
 	case "apply":
-		return matchingBlocks(chain, ref), nil
+		return matchingBlocksWith(na, ref)
 	case "effective":
-		got, _ = effectiveBlocks(chain, ref)
-		return got, nil
+		got, _, err := effectiveBlocksWith(na, ref)
+		return got, err
 	}
-	for _, b := range chain {
-		if blockDepends(b, ref) {
+	qRC, err := na.resolveQueryChain(ref)
+	if err != nil {
+		qRC = resolvedChunk{chain: ref.Labels, base: ref.base()}
+	}
+	for i, b := range chain {
+		if blockDependsWith(na, i, qRC) {
 			got = append(got, b)
 		}
 	}
@@ -1385,10 +1257,6 @@ func plainArrays(s *jsonschema.Schema) *jsonschema.Schema {
 		plainArrays(s.Items)
 	}
 	return s
-}
-
-func labelTree(blocks []Block, maps []Mapping) (treeJSON, error) {
-	return specializationTree(blocks, maps, nil)
 }
 
 func refOf(kind string, names ...string) string {
@@ -1442,8 +1310,8 @@ func nodeByRef(w *World, ref string) (*Node, error) {
 	return nil, fmt.Errorf("unknown node '%s'", ref)
 }
 
-func chunkByRef(blocks []Block, maps []Mapping, ref string) (ChunkRef, error) {
-	tree := chunkTreeWith(blocks, metaInfo{})
+func chunkByRef(blocks []Block, _ []Mapping, ref string) (ChunkRef, error) {
+	tree := chunkTreeWith(blocks, nil)
 	place, ok := indexTree(tree, false)[ref]
 	if !ok || !place.leaf {
 		return ChunkRef{}, fmt.Errorf("unknown chunk '%s'", ref)
@@ -1451,22 +1319,116 @@ func chunkByRef(blocks []Block, maps []Mapping, ref string) (ChunkRef, error) {
 	return chunkRefOf(place), nil
 }
 
-func fileByRef(blocks []Block, maps []Mapping, ref string) (string, error) {
-	tree := fileTreeWith(blocks, maps, metaInfo{})
-	place, ok := indexTree(tree, false)[ref]
-	if !ok || !place.leaf {
-		return "", fmt.Errorf("unknown file '%s'", ref)
+func collectNodeFiles(blocks []Block, mappings []Mapping) nodeFileIndex {
+	na := analyzeNode(blocks, mappings)
+	ix := nodeFileIndex{
+		byPath:    map[string]scopeFile{},
+		conflicts: map[string]error{},
 	}
-	return strings.Join(place.names, "/"), nil
+	rootScope := na.scopeFor(nil)
+	// First collect root-scope visible files and record any root-scope conflict.
+	rootArchive := map[string]bool{}
+	rootMapping := map[string]bool{}
+	_, modExp, _, _ := extractModuleMeta(blocks)
+	overridden := na.overridden
+	if overridden == nil {
+		overridden = make([]bool, len(blocks))
+	}
+	for i, b := range blocks {
+		if overridden[i] || !b.IsFile {
+			continue
+		}
+		if inScope(b.Ref.Module, b.Exported, nil, modExp) {
+			p := string(b.Path)
+			if rootArchive[p] || rootMapping[p] {
+				ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+			}
+			rootArchive[p] = true
+		}
+	}
+	for _, m := range effectiveMappings(mappings) {
+		if inScope(m.Module, m.Exported, nil, modExp) {
+			p := m.RelPath
+			if rootArchive[p] {
+				ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+			} else if rootMapping[p] {
+				ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+			}
+			rootMapping[p] = true
+		}
+	}
+	for _, sf := range rootScope.files {
+		ix.byPath[sf.path] = sf
+		ix.order = append(ix.order, sf.path)
+	}
+	// Also include un-exported modularized files/mappings whose path is not already present.
+	for i, b := range blocks {
+		if overridden[i] || !b.IsFile {
+			continue
+		}
+		p := string(b.Path)
+		if _, exists := ix.byPath[p]; !exists {
+			ix.byPath[p] = scopeFile{
+				module:     b.Ref.Module,
+				path:       p,
+				executable: b.Executable,
+				archive:    true,
+				blockIdx:   i,
+			}
+			ix.order = append(ix.order, p)
+		}
+	}
+	for _, m := range effectiveMappings(mappings) {
+		p := m.RelPath
+		if _, exists := ix.byPath[p]; !exists {
+			isDir := m.TrailingSlash
+			if !isDir && m.Origin != "" {
+				if st, err := os.Stat(m.Origin); err == nil && st.IsDir() {
+					isDir = true
+				}
+			}
+			ix.byPath[p] = scopeFile{
+				module:   m.Module,
+				path:     p,
+				mapping:  true,
+				dir:      isDir,
+				origin:   m.Origin,
+				readOnly: m.ReadOnly,
+			}
+			ix.order = append(ix.order, p)
+		}
+	}
+	return ix
 }
 
-func itemByRef(blocks []Block, maps []Mapping, ref string) ([]Name, error) {
-	tree := itemTreeWith(blocks, metaInfo{})
+func fileEntryByRef(blocks []Block, maps []Mapping, ref string) (scopeFile, error) {
+	tree := fileTreeWith(blocks, maps)
 	place, ok := indexTree(tree, false)[ref]
 	if !ok || !place.leaf {
-		return nil, fmt.Errorf("unknown item '%s'", ref)
+		return scopeFile{}, fmt.Errorf("unknown file '%s'", ref)
 	}
-	return toNames(place.names), nil
+	path := strings.Join(place.names, "/")
+	ix := collectNodeFiles(blocks, maps)
+	if err := ix.conflicts[path]; err != nil {
+		return scopeFile{}, err
+	}
+	sf, ok := ix.byPath[path]
+	if !ok {
+		return scopeFile{}, fmt.Errorf("file '%s' is not defined", path)
+	}
+	return sf, nil
+}
+
+func itemByRef(blocks []Block, ref string) (Item, error) {
+	tree := itemTreeWith(blocks, nil)
+	place, ok := indexTree(tree, false)[ref]
+	if !ok || !place.leaf || len(place.names) == 0 {
+		return Item{}, fmt.Errorf("unknown item '%s'", ref)
+	}
+	return Item{
+		Module: ModulePath(toNames(place.names[:len(place.names)-1])),
+		Name:   Name(place.names[len(place.names)-1]),
+	}, nil
 }
 
 func toNames(names []string) []Name {
@@ -1477,35 +1439,31 @@ func toNames(names []string) []Name {
 	return out
 }
 
-func labelsByRef(blocks []Block, maps []Mapping, ref string) ([]Name, error) {
-	tree := specializationTreeWith(blocks, nil, metaInfo{})
+func parseLabelString(s string) Label {
+	it, err := ParseItem(s)
+	if err != nil {
+		return Label{Name: Name(s)}
+	}
+	return Label{Module: it.Module, ExplicitMod: it.ExplicitMod, Name: it.Name}
+}
+
+func labelsByRef(blocks []Block, ref string) ([]Label, error) {
+	tree := specializationTreeWith(blocks, nil)
 	place, ok := indexTree(tree, false)[ref]
 	if !ok {
 		return nil, fmt.Errorf("unknown specialization '%s'", ref)
 	}
-	labels := make([]Name, len(place.names))
+	labels := make([]Label, len(place.names))
 	for i, name := range place.names {
-		labels[len(place.names)-1-i] = Name(name)
+		labels[len(place.names)-1-i] = parseLabelString(name)
 	}
 	return labels, nil
 }
 
-func chunkTreeWith(blocks []Block, meta metaInfo) treeJSON {
+func chunkTreeWith(blocks []Block, meta map[string]moduleMeta) treeJSON {
 	root := newNest()
-	files := map[Name]bool{}
-	for _, b := range blocks {
-		if b.IsFile {
-			files[b.Path] = true
-		}
-	}
 	addChunk := func(mod ModulePath, chunk Name) {
-		if chunk == "" {
-			return
-		}
-		if _, reserved := reservedNamespace(mod); reserved {
-			return
-		}
-		if len(mod) == 0 && files[chunk] {
+		if chunk == "" || chunk == ".meta" {
 			return
 		}
 		cur := root
@@ -1515,25 +1473,20 @@ func chunkTreeWith(blocks []Block, meta metaInfo) treeJSON {
 		cur.addLeaf(string(chunk))
 	}
 	for _, b := range blocks {
-		if _, reserved := reservedNamespace(b.Ref.Module); reserved {
+		if !b.IsFile && b.Ref.Chunk == ".meta" {
+			cur := root
+			for _, part := range b.Ref.Module {
+				cur = cur.addSub(string(part))
+			}
 			continue
 		}
-		if len(b.Ref.Module) == 0 && files[b.Ref.Chunk] {
-			cur := root.addSub("File")
-			parts := strings.Split(string(b.Ref.Chunk), "/")
-			for _, part := range parts[:len(parts)-1] {
-				cur = cur.addSub(part)
-			}
-			cur.addLeaf(parts[len(parts)-1])
-		} else {
-			addChunk(b.Ref.Module, b.Ref.Chunk)
-		}
+		addChunk(b.Ref.Module, b.Ref.Chunk)
 		for _, part := range b.Parts {
 			if part.Ref == nil {
 				continue
 			}
 			if part.Ref.Chunk != "" {
-				addChunk(resolveModule(b.Ref.Module, part.Ref.Module), part.Ref.Chunk)
+				addChunk(part.Ref.Module, part.Ref.Chunk)
 			}
 			for _, f := range part.Ref.Filters {
 				addChunk(f.Ref.Module, f.Ref.Chunk)
@@ -1543,62 +1496,56 @@ func chunkTreeWith(blocks []Block, meta metaInfo) treeJSON {
 			addChunk(f.Ref.Module, f.Ref.Chunk)
 		}
 	}
-	tree := root.treeWith("/", meta.chunkDescription(nil), nil,
-		meta.chunkDescription,
-		func(path []Name, name string) string { return meta.chunkDescription(joinPath(path, name)) },
+	tree := root.treeWith("/", modDescOf(meta, nil), nil,
+		func(path []Name) string { return modDescOf(meta, path) },
+		nil,
 	)
 	assignRefs(&tree, "module", "chunk", false)
 	return tree
 }
 
-func fileTreeWith(blocks []Block, mappings []Mapping, meta metaInfo) treeJSON {
-	cat := buildCatalog(blocks, mappings)
+func fileTreeWith(blocks []Block, mappings []Mapping) treeJSON {
+	ix := collectNodeFiles(blocks, mappings)
 	root := newNest()
-	for _, path := range cat.order {
+	for _, path := range ix.order {
 		parts := strings.Split(path, "/")
 		cur := root
 		for _, part := range parts[:len(parts)-1] {
 			cur = cur.addSub(part)
 		}
 		last := parts[len(parts)-1]
-		f := cat.files[path]
-		if !f.dir || f.archive {
+		sf := ix.byPath[path]
+		if !sf.dir || sf.archive {
 			cur.addLeaf(last)
 			continue
 		}
 		cur.addSub(last)
 	}
-	tree := root.treeWith("/", meta.files[pathKey(nil)], nil,
-		func(path []Name) string { return meta.files[pathKey(path)] },
-		func(path []Name, name string) string { return meta.files[pathKey(joinPath(path, name))] },
-	)
+	tree := root.treeWith("/", "", nil, nil, nil)
 	assignRefs(&tree, "directory", "file", false)
 	return tree
 }
 
-func itemTreeWith(blocks []Block, meta metaInfo) treeJSON {
+func itemTreeWith(blocks []Block, meta map[string]moduleMeta) treeJSON {
 	root := newNest()
 	for _, b := range blocks {
 		for _, it := range b.Items {
 			cur := root
-			for i, name := range it {
-				if i == len(it)-1 {
-					cur.addLeaf(string(name))
-					break
-				}
-				cur = cur.addSub(string(name))
+			for _, modName := range it.Module {
+				cur = cur.addSub(string(modName))
 			}
+			cur.addLeaf(string(it.Name))
 		}
 	}
-	tree := root.treeWith("/", meta.items[pathKey(nil)], nil,
-		func(path []Name) string { return meta.items[pathKey(path)] },
-		func(path []Name, name string) string { return meta.items[pathKey(joinPath(path, name))] },
+	tree := root.treeWith("/", modDescOf(meta, nil), nil,
+		func(path []Name) string { return modDescOf(meta, path) },
+		nil,
 	)
 	assignRefs(&tree, "domain", "item", false)
 	return tree
 }
 
-func specializationTreeWith(blocks []Block, only *ChunkRef, meta metaInfo) treeJSON {
+func specializationTreeWith(blocks []Block, only *ChunkRef) treeJSON {
 	type specNode struct {
 		name  string
 		path  []string
@@ -1606,10 +1553,10 @@ func specializationTreeWith(blocks []Block, only *ChunkRef, meta metaInfo) treeJ
 		index map[string]*specNode
 	}
 	root := &specNode{name: "/", index: map[string]*specNode{}}
-	ensure := func(labels []Name) {
+	ensure := func(labels []Label) {
 		cur := root
 		for i := len(labels) - 1; i >= 0; i-- {
-			name := string(labels[i])
+			name := labels[i].String()
 			child := cur.index[name]
 			if child == nil {
 				path := append(append([]string{}, cur.path...), name)
@@ -1620,42 +1567,68 @@ func specializationTreeWith(blocks []Block, only *ChunkRef, meta metaInfo) treeJ
 			cur = child
 		}
 	}
-	note := func(ref ChunkRef) {
-		if only == nil || ref.Chunk == only.Chunk && modulesEqual(ref.Module, only.Module) {
-			ensure(ref.Labels)
+
+	na := analyzeNode(blocks, nil)
+	scopeKeys := make([]string, 0, len(na.scopes))
+	for k := range na.scopes {
+		scopeKeys = append(scopeKeys, k)
+	}
+	slices.Sort(scopeKeys)
+	for _, sk := range scopeKeys {
+		s := na.scopes[sk]
+		for _, ent := range s.sortedEntries() {
+			if only == nil || baseChunksEqual(ent.base, only.base()) {
+				ensure(ent.chain)
+			}
 		}
 	}
-	for _, b := range blocks {
-		note(b.Ref)
+
+	note := func(chain []Label, base BaseChunk) {
+		if only == nil || baseChunksEqual(base, only.base()) {
+			ensure(chain)
+		}
+	}
+	for i, b := range blocks {
+		h := resolveBlockHeaderForList(na, i)
+		note(h, b.Ref.base())
+		s := na.scopeFor(b.Module())
 		for _, part := range b.Parts {
 			if part.Ref == nil {
 				continue
 			}
-			resolved := resolveBody(part.Ref.ChunkRef, b.Ref.Labels, b.Ref.Module)
-			note(resolved)
+			if part.Ref.Chunk != "" {
+				innerChain := part.Ref.Labels
+				if ch, _, ok := s.resolveRef(part.Ref.ChunkRef); ok {
+					innerChain = ch
+				}
+				if !b.IsFile && !part.Ref.NoPropagate && len(h) > 0 && len(innerChain) == 0 {
+					// Header labels themselves do not propagate to inner refs, only further outer labels do.
+				}
+				note(innerChain, part.Ref.base())
+			}
 			for _, f := range part.Ref.Filters {
-				note(resolveFilter(f.Ref, resolved.Labels))
+				fChain := f.Ref.Labels
+				if ch, _, ok := s.resolveRef(f.Ref); ok {
+					fChain = ch
+				}
+				note(fChain, f.Ref.base())
 			}
 		}
 		for _, f := range b.Filters {
-			note(resolveFilter(f.Ref, b.Ref.Labels))
+			fChain := f.Ref.Labels
+			if ch, _, ok := s.resolveRef(f.Ref); ok {
+				fChain = ch
+			}
+			note(fChain, f.Ref.base())
 		}
 	}
+
 	var build func(*specNode) treeJSON
 	build = func(n *specNode) treeJSON {
-		key := ""
-		if len(n.path) > 0 {
-			rev := make([]string, len(n.path))
-			for i, part := range n.path {
-				rev[len(n.path)-1-i] = part
-			}
-			key = strings.Join(rev, "@:")
-		}
 		t := treeJSON{
-			Name:        n.name,
-			Description: meta.specs[key],
-			SubTrees:    emptySub(),
-			Leaf:        true,
+			Name:     n.name,
+			SubTrees: emptySub(),
+			Leaf:     true,
 		}
 		for _, c := range n.kids {
 			t.SubTrees = append(t.SubTrees, build(c))

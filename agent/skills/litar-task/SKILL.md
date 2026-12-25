@@ -37,10 +37,8 @@ the current composition.
   changed in that node;
 - put a comment before every defining block (`@?`) explaining the item, and before any
   other block that carries a decision;
-- mark the items each block defines (`@?`) or uses (`@~`), reusing the domains in `tree://item`;
-- add or update `Chunk@/`, `Index@/`, `File@/`, and `Specialization@/` descriptions when
-  introducing or changing chunks, items, files, or specializations, and keep existing
-  comments in sync with code changes;
+- mark the items each block defines (`@? <kind>-<name>`) or uses (`@~ .@/<kind>-<name>` or `@~ Mod@/<kind>-<name>`), ensuring every `@~` item has a visible `@?` defining block in scope;
+- add or update `<Module>@/.meta` descriptions (and `"exported": true` when nested submodules must export blocks upward), and keep existing prose comments in sync with code changes;
 - evaluate the outputs and build or test them.
 
 **4. Digest.** See below.
@@ -69,11 +67,10 @@ Read `blocks://node` of the task node. A block has two places to settle:
 Ask the user when the target is unclear.
 
 A block may move only if it still works in the target:
-- every chunk it references must be defined in the target's chain. A missing reference
-  silently expands to empty, so check each `@<…@>` and filter name;
+- every chunk, filter, and `@~` item it references must be visible and defined in its module's scope in the target's chain;
 - moving changes order: the base's blocks precede the task node's. A moved `@+` must not rely
-  on a task-node `@=` before it, and a task-node `@=` will override a moved block of the
-  same reference;
+  on a task-node `@=` before it, and a later `@=` on a base chunk or suffix specialization will
+  override earlier more-specialized blocks;
 - blocks of one chunk that depend on each other's order move together.
 
 ### c. Move

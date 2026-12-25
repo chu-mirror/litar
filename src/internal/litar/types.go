@@ -2,14 +2,13 @@ package litar
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 )
 
 const (
-	AddSet ViewOpKind = iota
-	SubSet
-	AddFile
-	DelFile
+	ViewAdd ViewOpKind = iota
+	ViewSub
 )
 
 const (
@@ -21,10 +20,22 @@ type Name string
 
 type ModulePath []Name
 
-type ChunkRef struct {
-	Labels []Name
+type BaseChunk struct {
 	Module ModulePath
-	Chunk  Name // empty only on an invocation with a pipeline
+	Chunk  Name
+}
+
+type Label struct {
+	Module      ModulePath
+	ExplicitMod bool
+	Name        Name
+}
+
+type ChunkRef struct {
+	Labels      []Label
+	Module      ModulePath
+	ExplicitMod bool
+	Chunk       Name // empty only on an invocation with a pipeline
 }
 
 type ViewOpKind int
@@ -39,7 +50,11 @@ type Filter struct {
 	View []ViewOp
 }
 
-type Item []Name
+type Item struct {
+	Module      ModulePath
+	ExplicitMod bool
+	Name        Name
+}
 
 type Op byte
 
@@ -50,14 +65,17 @@ type Part struct {
 
 type Ref struct {
 	ChunkRef
-	Filters []Filter
+	Filters     []Filter
+	NoPropagate bool // set when preceded by @`
+	Declare     bool // set when preceded by @!
 }
 
 type Block struct {
-	Ref     ChunkRef
-	Op      Op
-	Parts   []Part
-	Filters []Filter
+	Ref      ChunkRef
+	Op       Op
+	Exported bool // true when closed with @ + whitespace/EOF, false when closed with @.
+	Parts    []Part
+	Filters  []Filter
 	// Items are all items the block carries; Defines are those
 	// written after @?, which the block defines. The others it refers to.
 	Items   []Item
@@ -75,16 +93,18 @@ type Block struct {
 	IsFile     bool
 	Path       Name
 	Executable bool
-	Sets       []Name
 }
 
 type Mapping struct {
-	Path       string
-	FileSet    []string
-	Origin     string // resolved against the composer file
-	OriginSpec string // as written
+	PathSpec      string // as written in composer.json or -m
+	Module        ModulePath
+	RelPath       string // clean relative file path without trailing /
+	TrailingSlash bool
+	Exported      bool
+	Origin        string // resolved against the composer file
+	OriginSpec    string // as written
 	// ReadOnly is set on the mappings of the nodes of a ground:
-	// filters read a mapped directory of the ground but never write it.
+	// filters read a mapped file or directory of the ground but never write it.
 	ReadOnly bool
 }
 
@@ -96,10 +116,7 @@ type Node struct {
 	Mappings    []Mapping
 	// Base is the path from the root down to the direct parent.
 	// It is empty for the root.
-	Base []string
-	// Select lists the functional units the node selects, as written;
-	// it is nil when the node has no select field.
-	Select   []string
+	Base     []string
 	Own      []Block
 	Trailing string
 }
@@ -119,19 +136,70 @@ type Archive struct {
 	Source   string
 }
 
+func (b Block) Module() ModulePath {
+	if len(b.Ref.Labels) > 0 {
+		return b.Ref.Labels[0].Module
+	}
+	return b.Ref.Module
+}
+
+func (l Label) String() string {
+	if len(l.Module) == 0 {
+		return string(l.Name)
+	}
+	return formatModule(l.Module) + "@/" + string(l.Name)
+}
+
+func (l Label) key() string {
+	var b strings.Builder
+	b.Grow(32)
+	writeNames(&b, l.Module)
+	b.WriteByte(0)
+	writeLenStr(&b, string(l.Name))
+	return b.String()
+}
+
+func (c BaseChunk) String() string {
+	if len(c.Module) == 0 {
+		return string(c.Chunk)
+	}
+	return formatModule(c.Module) + "@/" + string(c.Chunk)
+}
+
+func (c BaseChunk) key() string {
+	var b strings.Builder
+	b.Grow(48)
+	writeNames(&b, c.Module)
+	b.WriteByte(0)
+	writeLenStr(&b, string(c.Chunk))
+	return b.String()
+}
+
+func (r ChunkRef) base() BaseChunk {
+	return BaseChunk{Module: r.Module, Chunk: r.Chunk}
+}
+
 func (r ChunkRef) String() string {
 	var b strings.Builder
-	for _, label := range r.Labels {
-		b.WriteString(string(label))
+	for i, label := range r.Labels {
+		if i == 0 {
+			if len(label.Module) > 0 {
+				b.WriteString(formatModule(label.Module))
+				b.WriteString("@/")
+			}
+		} else if !modulesEqual(label.Module, r.Labels[i-1].Module) {
+			if len(label.Module) == 0 {
+				b.WriteString("@/")
+			} else {
+				b.WriteString(formatModule(label.Module))
+				b.WriteString("@/")
+			}
+		}
+		b.WriteString(string(label.Name))
 		b.WriteString("@:")
 	}
-	for i, part := range r.Module {
-		if i > 0 {
-			b.WriteString("@/")
-		}
-		b.WriteString(string(part))
-	}
 	if len(r.Module) > 0 {
+		b.WriteString(formatModule(r.Module))
 		b.WriteString("@/")
 	}
 	b.WriteString(string(r.Chunk))
@@ -139,20 +207,96 @@ func (r ChunkRef) String() string {
 }
 
 func (r ChunkRef) key() string {
+	return canonicalChunkKey(r.Labels, r.base())
+}
+
+func (it Item) key() string {
 	var b strings.Builder
-	writeNames(&b, r.Labels)
+	b.Grow(32)
+	writeNames(&b, it.Module)
 	b.WriteByte(0)
-	writeNames(&b, r.Module)
-	b.WriteByte(0)
-	fmt.Fprintf(&b, "%d:", len(r.Chunk))
-	b.WriteString(string(r.Chunk))
+	writeLenStr(&b, string(it.Name))
 	return b.String()
+}
+
+func labelsEqual(a, b Label) bool {
+	return a.Name == b.Name && modulesEqual(a.Module, b.Module)
+}
+
+func chainsEqual(a, b []Label) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !labelsEqual(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isChainSuffix(suffix, chain []Label) bool {
+	if len(suffix) > len(chain) {
+		return false
+	}
+	off := len(chain) - len(suffix)
+	for i := range suffix {
+		if !labelsEqual(suffix[i], chain[off+i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func copyChain(ls []Label) []Label {
+	if len(ls) == 0 {
+		return nil
+	}
+	out := make([]Label, len(ls))
+	for i, l := range ls {
+		out[i] = Label{
+			Module:      copyModule(l.Module),
+			ExplicitMod: l.ExplicitMod,
+			Name:        l.Name,
+		}
+	}
+	return out
+}
+
+func baseChunksEqual(a, b BaseChunk) bool {
+	return a.Chunk == b.Chunk && modulesEqual(a.Module, b.Module)
+}
+
+func formatCanonicalChunk(chain []Label, base BaseChunk) string {
+	return ChunkRef{Labels: chain, Module: base.Module, Chunk: base.Chunk}.String()
+}
+
+func canonicalChunkKey(chain []Label, base BaseChunk) string {
+	var b strings.Builder
+	b.Grow(64)
+	for _, l := range chain {
+		writeNames(&b, l.Module)
+		b.WriteByte(':')
+		writeLenStr(&b, string(l.Name))
+		b.WriteByte(',')
+	}
+	b.WriteByte(0)
+	writeNames(&b, base.Module)
+	b.WriteByte(0)
+	writeLenStr(&b, string(base.Chunk))
+	return b.String()
+}
+
+func writeLenStr(b *strings.Builder, s string) {
+	var num [20]byte
+	b.Write(strconv.AppendInt(num[:0], int64(len(s)), 10))
+	b.WriteByte(':')
+	b.WriteString(s)
 }
 
 func writeNames(b *strings.Builder, ns []Name) {
 	for _, n := range ns {
-		fmt.Fprintf(b, "%d:", len(n))
-		b.WriteString(string(n))
+		writeLenStr(b, string(n))
 		b.WriteByte(',')
 	}
 }
@@ -163,6 +307,18 @@ func modulesEqual(a, b ModulePath) bool {
 	}
 	for i := range a {
 		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func isModuleAncestorOrSelf(anc, desc ModulePath) bool {
+	if len(anc) > len(desc) {
+		return false
+	}
+	for i := range anc {
+		if anc[i] != desc[i] {
 			return false
 		}
 	}
@@ -182,30 +338,24 @@ func hasRel(m ModulePath) bool {
 	return false
 }
 
-func resolveModule(base, path ModulePath) ModulePath {
+func resolveRelModule(base ModulePath, raw ModulePath, leadingRoot bool) (ModulePath, error) {
 	var cur ModulePath
-	if len(path) > 0 && isRelName(path[0]) {
-		cur = append(ModulePath(nil), base...)
+	if !leadingRoot && len(raw) > 0 && isRelName(raw[0]) {
+		cur = copyModule(base)
 	}
-	for _, c := range path {
+	for _, c := range raw {
 		switch c {
 		case ".":
 		case "..":
-			if len(cur) > 0 {
-				cur = cur[:len(cur)-1]
+			if len(cur) == 0 {
+				return nil, fmt.Errorf("'..' goes above the root module")
 			}
+			cur = cur[:len(cur)-1]
 		default:
 			cur = append(cur, c)
 		}
 	}
-	return cur
-}
-
-func copyLabels(ls []Name) []Name {
-	if len(ls) == 0 {
-		return nil
-	}
-	return append([]Name(nil), ls...)
+	return cur, nil
 }
 
 func copyModule(m ModulePath) ModulePath {
@@ -213,26 +363,6 @@ func copyModule(m ModulePath) ModulePath {
 		return nil
 	}
 	return append(ModulePath(nil), m...)
-}
-
-func matchRef(block, ref ChunkRef) bool {
-	if block.Chunk != ref.Chunk || !modulesEqual(block.Module, ref.Module) {
-		return false
-	}
-	return isSuffix(block.Labels, ref.Labels)
-}
-
-func isSuffix(block, ref []Name) bool {
-	if len(block) > len(ref) {
-		return false
-	}
-	off := len(ref) - len(block)
-	for i := range block {
-		if block[i] != ref[off+i] {
-			return false
-		}
-	}
-	return true
 }
 
 func formatModule(m ModulePath) string {
@@ -247,23 +377,14 @@ func formatModule(m ModulePath) string {
 }
 
 func formatItem(it Item) string {
-	parts := make([]string, len(it))
-	for i, n := range it {
-		parts[i] = string(n)
+	if len(it.Module) == 0 {
+		return string(it.Name)
 	}
-	return strings.Join(parts, "@/")
+	return formatModule(it.Module) + "@/" + string(it.Name)
 }
 
 func sameItem(a, b Item) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
+	return a.Name == b.Name && modulesEqual(a.Module, b.Module)
 }
 
 func namePrefix(path []Name, prefix []Name) bool {
@@ -334,4 +455,12 @@ func copyPath(p []string) []string {
 		return []string{}
 	}
 	return append([]string{}, p...)
+}
+
+func mappingKey(mod ModulePath, relPath string) string {
+	var b strings.Builder
+	writeNames(&b, mod)
+	b.WriteByte(0)
+	b.WriteString(relPath)
+	return b.String()
 }

@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -22,7 +21,6 @@ type composerNode struct {
 	Description string            `json:"description"`
 	Mappings    []composerMapping `json:"mappings"`
 	Base        basePath          `json:"base"`
-	Select      *[]string         `json:"select,omitempty"`
 }
 
 type basePath struct {
@@ -31,9 +29,9 @@ type basePath struct {
 }
 
 type composerMapping struct {
-	Path    string   `json:"path"`
-	FileSet []string `json:"fileset"`
-	Origin  string   `json:"origin"`
+	Path     string `json:"path"`
+	Origin   string `json:"origin"`
+	Exported bool   `json:"exported,omitempty"`
 }
 
 type groundFrame struct {
@@ -176,7 +174,7 @@ func (w *World) Mappings(name string) ([]Mapping, error) {
 	for i := len(rev) - 1; i >= 0; i-- {
 		maps = append(maps, rev[i].Mappings...)
 	}
-	return maps, nil
+	return effectiveMappings(maps), nil
 }
 
 func (w *World) save() error {
@@ -185,19 +183,14 @@ func (w *World) save() error {
 	for i, n := range local {
 		maps := make([]composerMapping, len(n.Mappings))
 		for j, m := range n.Mappings {
-			sets := m.FileSet
-			if sets == nil {
-				sets = []string{}
+			maps[j] = composerMapping{
+				Path:     m.PathSpec,
+				Origin:   m.OriginSpec,
+				Exported: m.Exported,
 			}
-			maps[j] = composerMapping{Path: m.Path, FileSet: sets, Origin: m.OriginSpec}
 		}
 		if maps == nil {
 			maps = []composerMapping{}
-		}
-		var sel *[]string
-		if n.Select != nil {
-			entries := append([]string{}, n.Select...)
-			sel = &entries
 		}
 		raw[i] = composerNode{
 			Name:        n.Name,
@@ -205,7 +198,6 @@ func (w *World) save() error {
 			Description: n.Description,
 			Mappings:    maps,
 			Base:        basePath{names: copyPath(n.Base), set: true},
-			Select:      sel,
 		}
 	}
 	data, err := composerFileBytes(w.Description, w.Ground, raw)
@@ -336,8 +328,8 @@ func (w *World) ApplyBlock(nodeName, text string) error {
 		return fmt.Errorf("could not read '%s'", n.Archive)
 	}
 	next := append([]byte{}, orig...)
-	// An archive may end with the "@" of its last block; text joined to it
-	// would turn that end control into ordinary text.
+	// An archive may end with the "@" or "@." of its last block; text joined
+	// to a bare "@" would turn that end control into ordinary text.
 	if len(next) > 0 && !endsWithSpace(string(next)) {
 		next = append(next, '\n')
 	}
@@ -356,8 +348,19 @@ func (w *World) ApplyBlock(nodeName, text string) error {
 	return nil
 }
 
+func (w *World) baseBlocks(n *Node) ([]Block, error) {
+	if len(n.Base) == 0 {
+		return nil, nil
+	}
+	return w.Chain(formatNodePath(n.Base))
+}
+
 func (w *World) storeCompact(n *Node) error {
-	data, arch, err := compactOwn(n)
+	base, err := w.baseBlocks(n)
+	if err != nil {
+		return err
+	}
+	data, arch, err := compactOwn(base, n)
 	if err != nil {
 		return err
 	}
@@ -391,31 +394,31 @@ func (w *World) DeleteChunk(nodeName string, ref ChunkRef) error {
 		return err
 	}
 	return w.rewriteOwn(n, func(b Block, _ int) bool {
-		return !matchRef(b.Ref, ref)
+		return b.Ref.key() != ref.key()
 	})
 }
 
-func (w *World) DeleteChunkAll(nodeName string, ref ChunkRef) error {
+func (w *World) DeleteChunkAll(nodeName string, base BaseChunk) error {
 	n, err := w.requireLocal(nodeName)
 	if err != nil {
 		return err
 	}
 	return w.rewriteOwn(n, func(b Block, _ int) bool {
-		return b.Ref.Chunk != ref.Chunk || !modulesEqual(b.Ref.Module, ref.Module)
+		return !baseChunksEqual(b.Ref.base(), base)
 	})
 }
 
-func (w *World) DeleteFile(nodeName, path string) error {
+func (w *World) DeleteFile(nodeName string, mod ModulePath, path string) error {
 	n, err := w.requireLocal(nodeName)
 	if err != nil {
 		return err
 	}
-	ref := ChunkRef{Chunk: Name(path)}
+	target := BaseChunk{Module: mod, Chunk: Name(path)}
 	return w.rewriteOwn(n, func(b Block, _ int) bool {
-		if b.IsFile && string(b.Path) == path {
+		if b.IsFile && baseChunksEqual(b.Ref.base(), target) {
 			return false
 		}
-		return !matchRef(b.Ref, ref)
+		return true
 	})
 }
 
@@ -428,7 +431,11 @@ func (w *World) DumpArchives() error {
 	var all []pending
 	for i := w.localAt; i < len(w.Nodes); i++ {
 		n := &w.Nodes[i]
-		data, arch, err := compactOwn(n)
+		base, err := w.baseBlocks(n)
+		if err != nil {
+			return err
+		}
+		data, arch, err := compactOwn(base, n)
 		if err != nil {
 			return err
 		}
@@ -455,59 +462,6 @@ func (w *World) Describe(nodeName, description string) error {
 	}
 	n.Description = description
 	return w.save()
-}
-
-func (w *World) Visible(name string) ([]Block, error) {
-	rev, err := w.ancestry(name)
-	if err != nil {
-		return nil, err
-	}
-	chain, err := w.Chain(name)
-	if err != nil {
-		return nil, err
-	}
-	sel := slices.IndexFunc(rev, func(n *Node) bool { return n.Select != nil })
-	if sel < 0 {
-		return chain, nil
-	}
-	units, err := parseUnits(rev[sel].Select)
-	if err != nil {
-		return nil, err
-	}
-	in := selection(chain, units)
-	// The ancestors of the selecting node come first in the chain.
-	start := 0
-	for _, n := range rev[sel+1:] {
-		start += len(n.Own)
-	}
-	var out []Block
-	for i, b := range chain {
-		_, meta := reservedNamespace(b.Ref.Module)
-		if in[i] || meta || i >= start {
-			out = append(out, b)
-		}
-	}
-	return out, nil
-}
-
-func (w *World) SetSelect(ref string, entries []string) error {
-	n, err := w.requireLocal(ref)
-	if err != nil {
-		return err
-	}
-	if _, err := parseUnits(entries); err != nil {
-		return err
-	}
-	old := n.Select
-	n.Select = nil
-	if entries != nil {
-		n.Select = append([]string{}, entries...)
-	}
-	if err := w.save(); err != nil {
-		n.Select = old
-		return fmt.Errorf("could not write '%s'", w.Composer)
-	}
-	return nil
 }
 
 func LoadComposer(path string) (*World, error) {
@@ -591,7 +545,6 @@ func loadAt(path, ident string, allowEmpty bool, stack []groundFrame) (*World, e
 	if err := prepareNodes(file.Nodes); err != nil {
 		return nil, err
 	}
-	// Names and bases are checked before archives are read.
 	if err := validateGraph(graphNodes(groundNodes, file.Nodes)); err != nil {
 		return nil, err
 	}
@@ -703,20 +656,39 @@ func validateGraph(nodes []Node) error {
 	return nil
 }
 
+func parseMapping(m composerMapping, dir string) (Mapping, error) {
+	mod, relPath, trailingSlash, err := ParseMappingPath(m.Path)
+	if err != nil {
+		return Mapping{}, err
+	}
+	if m.Origin == "" {
+		return Mapping{}, fmt.Errorf("missing origin")
+	}
+	origin := m.Origin
+	if !filepath.IsAbs(origin) {
+		origin = filepath.Join(dir, origin)
+	}
+	return Mapping{
+		PathSpec:      m.Path,
+		Module:        mod,
+		RelPath:       relPath,
+		TrailingSlash: trailingSlash,
+		Exported:      m.Exported,
+		Origin:        origin,
+		OriginSpec:    m.Origin,
+	}, nil
+}
+
 func nodesFrom(composerPath string, raw []composerNode) ([]Node, error) {
 	dir := filepath.Dir(composerPath)
 	nodes := make([]Node, len(raw))
 	for i, n := range raw {
 		base := copyPath(n.Base.names)
-		var (
-			ident string
-			arch  *Archive
-		)
 		resolved, err := resolveArchive(n.Archive, dir)
 		if err != nil {
 			return nil, err
 		}
-		ident, err = identityPath(resolved)
+		ident, err := identityPath(resolved)
 		if err != nil {
 			return nil, fmt.Errorf("could not read '%s'", resolved)
 		}
@@ -724,30 +696,17 @@ func nodesFrom(composerPath string, raw []composerNode) ([]Node, error) {
 		if err != nil {
 			return nil, fmt.Errorf("could not read '%s'", resolved)
 		}
-		arch, err = ParseArchive(data, resolved)
+		arch, err := ParseArchive(data, resolved)
 		if err != nil {
 			return nil, err
 		}
 		maps := make([]Mapping, len(n.Mappings))
 		for j, m := range n.Mappings {
-			origin := m.Origin
-			if origin != "" && !filepath.IsAbs(origin) {
-				origin = filepath.Join(dir, origin)
+			parsed, err := parseMapping(m, dir)
+			if err != nil {
+				return nil, err
 			}
-			sets := m.FileSet
-			if sets == nil {
-				sets = []string{}
-			}
-			maps[j] = Mapping{
-				Path:       m.Path,
-				FileSet:    sets,
-				Origin:     origin,
-				OriginSpec: m.Origin,
-			}
-		}
-		sel, err := selectOf(n)
-		if err != nil {
-			return nil, err
+			maps[j] = parsed
 		}
 		nodes[i] = Node{
 			Name:        n.Name,
@@ -756,7 +715,6 @@ func nodesFrom(composerPath string, raw []composerNode) ([]Node, error) {
 			Description: n.Description,
 			Mappings:    maps,
 			Base:        base,
-			Select:      sel,
 			Own:         arch.Blocks,
 			Trailing:    arch.Trailing,
 		}
@@ -988,31 +946,40 @@ func writeFileKeepMode(path string, data []byte) error {
 	return os.WriteFile(path, data, mode)
 }
 
-func compactOwn(n *Node) ([]byte, *Archive, error) {
+func compactOwn(baseBlocks []Block, n *Node) ([]byte, *Archive, error) {
+	full := make([]Block, 0, len(baseBlocks)+len(n.Own))
+	full = append(full, baseBlocks...)
+	full = append(full, n.Own...)
+	na := analyzeNode(full, nil)
+	baseLen := len(baseBlocks)
 	var kept []Block
-	own := orderOwn(n.Own)
-	cache := map[string]map[int]bool{}
-	for bi, bl := range own {
-		k := bl.Ref.key()
-		set, ok := cache[k]
-		if !ok {
-			set = effectiveIndexSet(own, bl.Ref)
-			cache[k] = set
+	for i, bl := range n.Own {
+		if na.overridden != nil && na.overridden[baseLen+i] {
+			continue
 		}
-		if set[bi] {
-			kept = append(kept, bl)
-		}
+		kept = append(kept, bl)
 	}
 	kept = orderOwn(kept)
 	var b strings.Builder
 	for i, bl := range kept {
 		b.WriteString(bl.Comment)
 		b.WriteString(bl.Raw)
-		// A block that closed at the end of the archive has no
-		// whitespace after its "@"; the next text would join it.
 		last := i == len(kept)-1 && n.Trailing == ""
-		if !last && !endsWithSpace(bl.Raw) {
-			b.WriteByte('\n')
+		if !last {
+			if endsWithBareAt(bl.Raw) {
+				b.WriteByte('\n')
+			} else if strings.HasSuffix(bl.Raw, "@.") {
+				nextText := n.Trailing
+				if i+1 < len(kept) {
+					nextText = kept[i+1].Comment
+					if nextText == "" {
+						nextText = kept[i+1].Raw
+					}
+				}
+				if !startsWithLineBreak(nextText) {
+					b.WriteByte('\n')
+				}
+			}
 		}
 	}
 	b.WriteString(n.Trailing)
@@ -1038,8 +1005,12 @@ func endsWithSpace(s string) bool {
 	return false
 }
 
-func chunkKey(ref ChunkRef) string {
-	return ChunkRef{Module: ref.Module, Chunk: ref.Chunk}.key()
+func endsWithBareAt(raw string) bool {
+	return !endsWithSpace(raw) && !strings.HasSuffix(raw, "@.")
+}
+
+func startsWithLineBreak(s string) bool {
+	return strings.HasPrefix(s, "\n") || strings.HasPrefix(s, "\r\n") || strings.HasPrefix(s, "\r")
 }
 
 func orderOwn(blocks []Block) []Block {
@@ -1047,16 +1018,14 @@ func orderOwn(blocks []Block) []Block {
 	keys := make([]string, n)
 	byChunk := map[string][]int{}
 	for i, b := range blocks {
-		keys[i] = chunkKey(b.Ref)
+		keys[i] = b.Ref.base().key()
 		byChunk[keys[i]] = append(byChunk[keys[i]], i)
 	}
-	// chainPrev[i] is the earlier block of the same chunk, or -1.
 	chainPrev := make([]int, n)
 	for _, idx := range byChunk {
-		order := specializationOrder(blocks, idx)
-		chainPrev[order[0]] = -1
-		for j := 1; j < len(order); j++ {
-			chainPrev[order[j]] = order[j-1]
+		chainPrev[idx[0]] = -1
+		for j := 1; j < len(idx); j++ {
+			chainPrev[idx[j]] = idx[j-1]
 		}
 	}
 	includers := make([]map[int]bool, n)
@@ -1065,8 +1034,7 @@ func orderOwn(blocks []Block) []Block {
 			if part.Ref == nil || part.Ref.Chunk == "" {
 				continue
 			}
-			inner := resolveBody(part.Ref.ChunkRef, nil, b.Ref.Module)
-			k := chunkKey(inner)
+			k := part.Ref.base().key()
 			if k == keys[a] {
 				continue
 			}
@@ -1110,64 +1078,4 @@ func orderOwn(blocks []Block) []Block {
 		out = append(out, blocks[next])
 	}
 	return out
-}
-
-func effectiveIndexSet(blocks []Block, query ChunkRef) map[int]bool {
-	var idx []int
-	for i, b := range blocks {
-		if !matchRef(b.Ref, query) {
-			continue
-		}
-		if b.Op == OpSet {
-			idx = []int{i}
-		} else {
-			idx = append(idx, i)
-		}
-	}
-	set := make(map[int]bool, len(idx))
-	for _, i := range idx {
-		set[i] = true
-	}
-	return set
-}
-
-func specializationOrder(blocks []Block, idx []int) []int {
-	k := len(idx)
-	before := make([]int, k)
-	after := make([][]int, k)
-	for p := 0; p < k; p++ {
-		for q := 0; q < k; q++ {
-			lp, lq := blocks[idx[p]].Ref.Labels, blocks[idx[q]].Ref.Labels
-			if len(lp) < len(lq) && isSuffix(lp, lq) {
-				after[p] = append(after[p], q)
-				before[q]++
-			}
-		}
-	}
-	order := make([]int, 0, k)
-	placed := make([]bool, k)
-	for len(order) < k {
-		for q := 0; q < k; q++ {
-			if !placed[q] && before[q] == 0 {
-				placed[q] = true
-				order = append(order, idx[q])
-				for _, r := range after[q] {
-					before[r]--
-				}
-				break
-			}
-		}
-	}
-	return order
-}
-
-func selectOf(n composerNode) ([]string, error) {
-	if n.Select == nil {
-		return nil, nil
-	}
-	sel := append([]string{}, *n.Select...)
-	if _, err := parseUnits(sel); err != nil {
-		return nil, err
-	}
-	return sel, nil
 }

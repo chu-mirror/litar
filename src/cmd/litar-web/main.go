@@ -1,3 +1,4 @@
+// Command litar-web serves a browser interface for litar compositions.
 package main
 
 import (
@@ -7,14 +8,14 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"net"
-	"net/url"
 )
 
 var command struct {
@@ -205,7 +206,6 @@ func guard(next http.Handler) http.Handler {
 	})
 }
 
-// localHost tells whether the host of a request is localhost or an IP address.
 func localHost(hostport string) bool {
 	host := hostport
 	if h, _, err := net.SplitHostPort(hostport); err == nil {

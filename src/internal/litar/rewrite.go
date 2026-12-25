@@ -9,12 +9,13 @@ import (
 )
 
 const (
-	spanHeader   spanRole = iota // the qualified name of a block header
-	spanRef                      // a reference in content
-	spanFilter                   // a filter of a pipeline
-	spanPath                     // the path of a file header
-	spanViewFile                 // a file operand of a view
-	spanItem                     // an item
+	spanHeader     spanRole = iota // the qualified name of a @< block header
+	spanRef                        // a reference in content
+	spanFilter                     // a filter of a pipeline
+	spanFileHeader                 // the [module@/]path of a @[ or @( file header
+	spanViewPath                   // a path operand of @+ or @- in a filter view
+	spanItemDef                    // an item name after @?
+	spanItemRef                    // a [module@/]item reference after @~
 )
 
 type spanRole int
@@ -22,20 +23,22 @@ type spanRole int
 type nameSpan struct {
 	start, end int
 	role       spanRole
-	ref        ChunkRef // the qualified name of a header, reference, or filter
-	name       Name     // the file path
+	ref        ChunkRef
+	name       Name
 	item       Item
+	rawText    string
 }
 
 type spanScanner struct {
-	p     parser
-	spans []nameSpan
+	p        parser
+	blockMod ModulePath
+	spans    []nameSpan
 }
 
 type renaming struct {
 	module bool
 	items  bool
-	// The module path or domain; a chunk or an item has its own name last.
+	// The module path; a chunk or an item has its own name last.
 	from, to []Name
 }
 
@@ -47,9 +50,7 @@ type fileMove struct {
 type fileMoves []fileMove
 
 type fileIndex struct {
-	own map[string]bool // files of the node's own blocks
-	// Files of the base nodes and mapped paths, with their source.
-	// A mapped directory keeps its trailing slash.
+	own   map[string]bool // files of the node's own blocks
 	other map[string]string
 }
 
@@ -66,21 +67,34 @@ func (s *spanScanner) header() error {
 		if err != nil {
 			return err
 		}
-		s.spans = append(s.spans, nameSpan{start: start, end: p.i, role: spanHeader, ref: ref})
+		if len(ref.Labels) > 0 {
+			s.blockMod = ref.Labels[0].Module
+		} else {
+			s.blockMod = ref.Module
+		}
+		s.spans = append(s.spans, nameSpan{
+			start:   start,
+			end:     p.i,
+			role:    spanHeader,
+			ref:     ref,
+			rawText: string(p.src[start:p.i]),
+		})
 		p.i += n
 		return nil
 	}
-	name, kind, n, err := p.readName(false)
+	rawMod, _, explicitMod, filePath, _, n, err := p.parseModSeg(qOpt{fileName: true})
 	if err != nil {
 		return err
 	}
-	s.spans = append(s.spans, nameSpan{start: start, end: p.i, role: spanPath, name: name})
-	for kind == '`' && n == 2 {
-		p.i += n
-		if _, kind, n, err = p.readName(false); err != nil {
-			return err
-		}
-	}
+	s.blockMod = rawMod
+	s.spans = append(s.spans, nameSpan{
+		start:   start,
+		end:     p.i,
+		role:    spanFileHeader,
+		ref:     ChunkRef{Module: rawMod, ExplicitMod: explicitMod, Chunk: filePath},
+		name:    filePath,
+		rawText: string(p.src[start:p.i]),
+	})
 	p.i += n
 	return nil
 }
@@ -89,13 +103,30 @@ func (s *spanScanner) body() error {
 	p := &s.p
 	for p.i < len(p.src) {
 		kind, n, ok := p.atControl()
-		switch {
-		case !ok:
+		if !ok {
 			p.i++
-		case n == 2 && kind == '@':
+			continue
+		}
+		if n == 2 && kind == '@' {
 			p.i += 2
+			continue
+		}
+		if _, end := isEndControl(kind, n); end {
+			return nil
+		}
+		switch {
 		case n == 2 && kind == '<':
 			p.i += n
+			if err := s.reference(); err != nil {
+				return err
+			}
+		case n == 2 && (kind == '`' || kind == '!'):
+			p.i += n
+			kNext, nNext, okNext := p.atControl()
+			if !okNext || nNext != 2 || kNext != '<' {
+				return nil
+			}
+			p.i += nNext
 			if err := s.reference(); err != nil {
 				return err
 			}
@@ -106,7 +137,7 @@ func (s *spanScanner) body() error {
 			}
 		case n == 2 && (kind == '~' || kind == '?'):
 			p.i += n
-			return s.items()
+			return s.items(kind)
 		default:
 			return nil
 		}
@@ -117,13 +148,22 @@ func (s *spanScanner) body() error {
 func (s *spanScanner) reference() error {
 	p := &s.p
 	start := p.i
-	ref, kind, n, err := p.parseQName(qOpt{dotOK: true})
+	ref, kind, n, err := p.parseQName(qOpt{
+		dotOK:          true,
+		inBodyOrFilter: true,
+		blockMod:       s.blockMod,
+	})
 	if err != nil {
 		return err
 	}
-	// An invocation of a pipeline alone has no chunk.
 	if ref.Chunk != "" {
-		s.spans = append(s.spans, nameSpan{start: start, end: p.i, role: spanRef, ref: ref})
+		s.spans = append(s.spans, nameSpan{
+			start:   start,
+			end:     p.i,
+			role:    spanRef,
+			ref:     ref,
+			rawText: string(p.src[start:p.i]),
+		})
 	}
 	if kind == '|' && n == 2 {
 		p.i += n
@@ -139,27 +179,93 @@ func (s *spanScanner) filters() error {
 	p := &s.p
 	for {
 		start := p.i
-		ref, kind, n, err := p.parseQName(qOpt{})
+		ref, kind, n, err := p.parseQName(qOpt{
+			dotOK:          true,
+			inBodyOrFilter: true,
+			blockMod:       s.blockMod,
+		})
 		if err != nil {
 			return err
 		}
-		s.spans = append(s.spans, nameSpan{start: start, end: p.i, role: spanFilter, ref: ref})
+		s.spans = append(s.spans, nameSpan{
+			start:   start,
+			end:     p.i,
+			role:    spanFilter,
+			ref:     ref,
+			rawText: string(p.src[start:p.i]),
+		})
 		for isViewOp(kind, n) {
-			op := viewKind(kind)
 			p.i += n
 			start = p.i
 			var name Name
 			if name, kind, n, err = p.readName(false); err != nil {
 				return err
 			}
-			if op == AddFile || op == DelFile {
-				s.spans = append(s.spans, nameSpan{start: start, end: p.i, role: spanViewFile, name: name})
+			if name != "/" {
+				s.spans = append(s.spans, nameSpan{
+					start:   start,
+					end:     p.i,
+					role:    spanViewPath,
+					name:    name,
+					rawText: string(p.src[start:p.i]),
+				})
 			}
 		}
 		if kind != '|' || n != 2 {
 			return nil
 		}
 		p.i += n
+	}
+}
+
+func (s *spanScanner) items(mark byte) error {
+	p := &s.p
+	for {
+		start := p.i
+		var (
+			kind byte
+			n    int
+			err  error
+		)
+		if mark == '?' {
+			var name Name
+			name, kind, n, err = p.readName(false)
+			if err != nil {
+				return err
+			}
+			s.spans = append(s.spans, nameSpan{
+				start:   start,
+				end:     p.i,
+				role:    spanItemDef,
+				item:    Item{Module: copyModule(s.blockMod), Name: name},
+				rawText: string(p.src[start:p.i]),
+			})
+		} else {
+			rawMod, leadingRoot, explicitMod, name, k2, n2, err2 := p.parseModSeg(qOpt{dotOK: true})
+			if err2 != nil {
+				return err2
+			}
+			kind, n = k2, n2
+			var itemMod ModulePath
+			if explicitMod {
+				itemMod, err = resolveRelModule(s.blockMod, rawMod, leadingRoot)
+				if err != nil {
+					return err
+				}
+			}
+			s.spans = append(s.spans, nameSpan{
+				start:   start,
+				end:     p.i,
+				role:    spanItemRef,
+				item:    Item{Module: itemMod, ExplicitMod: explicitMod, Name: name},
+				rawText: string(p.src[start:p.i]),
+			})
+		}
+		if (kind != '~' && kind != '?') || n != 2 {
+			return nil
+		}
+		p.i += n
+		mark = kind
 	}
 }
 
@@ -181,6 +287,7 @@ func (w *World) rewriteNodes(nodes []*Node, edit func(Block, nameSpan) (string, 
 		arch *Archive
 	}
 	var all []pending
+	ownByPath := map[string][]Block{}
 	for _, n := range nodes {
 		var b strings.Builder
 		for _, bl := range n.Own {
@@ -196,12 +303,26 @@ func (w *World) rewriteNodes(nodes []*Node, edit func(Block, nameSpan) (string, 
 		if err != nil {
 			return err
 		}
+		var base []Block
+		if len(n.Base) > 0 {
+			if rev, aerr := w.ancestry(formatNodePath(n.Base)); aerr == nil {
+				for idx := len(rev) - 1; idx >= 0; idx-- {
+					p := formatNodePath(nodePath(*rev[idx]))
+					if updated, ok := ownByPath[p]; ok {
+						base = append(base, updated...)
+					} else {
+						base = append(base, rev[idx].Own...)
+					}
+				}
+			}
+		}
 		renamed := *n
 		renamed.Own, renamed.Trailing = arch.Blocks, arch.Trailing
-		data, arch, err := compactOwn(&renamed)
+		data, arch, err := compactOwn(base, &renamed)
 		if err != nil {
 			return err
 		}
+		ownByPath[formatNodePath(nodePath(*n))] = arch.Blocks
 		all = append(all, pending{n: n, data: data, arch: arch})
 	}
 	for _, p := range all {
@@ -214,57 +335,121 @@ func (w *World) rewriteNodes(nodes []*Node, edit func(Block, nameSpan) (string, 
 	return nil
 }
 
-func (r renaming) apply(ref ChunkRef) (ChunkRef, bool) {
+func (r renaming) applyModule(mod ModulePath) (ModulePath, bool) {
+	if r.items || !r.module || len(mod) < len(r.from) || !namePrefix(mod, r.from) {
+		return mod, false
+	}
+	out := make(ModulePath, 0, len(r.to)+len(mod)-len(r.from))
+	out = append(out, r.to...)
+	out = append(out, mod[len(r.from):]...)
+	return out, true
+}
+
+func (r renaming) applyRef(ref ChunkRef) (ChunkRef, bool) {
+	if r.items {
+		return ref, false
+	}
+	changed := false
+	out := ChunkRef{
+		Labels:      copyChain(ref.Labels),
+		Module:      copyModule(ref.Module),
+		ExplicitMod: ref.ExplicitMod,
+		Chunk:       ref.Chunk,
+	}
+	if r.module {
+		for i := range out.Labels {
+			if m, ok := r.applyModule(out.Labels[i].Module); ok {
+				out.Labels[i].Module = m
+				changed = true
+			}
+		}
+		if m, ok := r.applyModule(out.Module); ok {
+			out.Module = m
+			changed = true
+		}
+		return out, changed
+	}
 	full := refPath(ref)
-	skip := 0
-	if len(ref.Module) > 0 && ref.Module[0] == r.namespace() {
-		skip = 1
+	if len(full) == len(r.from) && namePrefix(full, r.from) {
+		out.Module = copyModule(ModulePath(r.to[:len(r.to)-1]))
+		out.Chunk = r.to[len(r.to)-1]
+		return out, true
 	}
-	if r.items && skip == 0 {
-		return ref, false
+	return ref, false
+}
+
+func (r renaming) newBlockMod(bl Block) ModulePath {
+	m := bl.Module()
+	if next, ok := r.applyModule(m); ok {
+		return next
 	}
-	rest := full[skip:]
-	// A module moves the chunks below it; its own path names only its description.
-	exact := len(rest) == len(r.from) && (!r.module || skip == 1)
-	below := r.module && len(rest) > len(r.from)
-	if !(exact || below) || !namePrefix(rest, r.from) {
-		return ref, false
+	if !r.items && !r.module && len(bl.Ref.Labels) == 0 {
+		if to, ok := r.applyRef(bl.Ref); ok {
+			return to.Module
+		}
 	}
-	moved := append([]Name{}, full[:skip]...)
-	moved = append(moved, r.to...)
-	moved = append(moved, rest[len(r.from):]...)
-	ref.Module = ModulePath(moved[:len(moved)-1])
-	ref.Chunk = moved[len(moved)-1]
-	return ref, true
+	return m
 }
 
 func (r renaming) edit(bl Block, sp nameSpan) (string, bool) {
+	newMod := r.newBlockMod(bl)
+	oldMod := bl.Module()
+	blockModChanged := !modulesEqual(newMod, oldMod)
+
 	switch sp.role {
-	case spanHeader, spanFilter:
-		if to, ok := r.apply(sp.ref); ok {
-			return encodeRef(to), true
+	case spanHeader:
+		if to, ok := r.applyRef(sp.ref); ok {
+			return encodeRefInContext(to, false, nil), true
 		}
-	case spanRef:
-		return r.editRef(bl, sp.ref)
-	case spanItem:
-		to, ok := r.applyItem(sp.item)
-		return encodeItem(to), ok
+	case spanFileHeader:
+		if !r.items && r.module {
+			if m, ok := r.applyModule(sp.ref.Module); ok {
+				return encodeFileHeader(m, sp.name), true
+			}
+		}
+	case spanRef, spanFilter:
+		to, moved := r.applyRef(sp.ref)
+		if !moved && !blockModChanged {
+			return "", false
+		}
+		// Keep a relative reference written with ./ or ../ untouched if it still resolves to the exact same target and labels.
+		if relMod, wasRel := rawUsesRelativeChunkMod(sp.rawText); wasRel && rawLabelsIndependentOfBlockMod(sp.rawText) {
+			if resolved, err := resolveRelModule(newMod, relMod, false); err == nil {
+				labelsUnchanged := len(to.Labels) == len(sp.ref.Labels)
+				for i := range to.Labels {
+					if !labelsEqual(to.Labels[i], sp.ref.Labels[i]) {
+						labelsUnchanged = false
+						break
+					}
+				}
+				if labelsUnchanged && to.Chunk == sp.ref.Chunk && modulesEqual(resolved, to.Module) {
+					return "", false
+				}
+			}
+		}
+		// If neither target moved nor any relative/omitted label module depends on blockMod, leave untouched.
+		if !moved && !strings.Contains(sp.rawText, ".") && rawLabelsIndependentOfBlockMod(sp.rawText) {
+			return "", false
+		}
+		return encodeRefInContext(to, true, newMod), true
+	case spanItemDef:
+		if r.items && !r.module {
+			full := append(append([]Name{}, sp.item.Module...), sp.item.Name)
+			if len(full) == len(r.from) && namePrefix(full, r.from) {
+				return encodeName(r.to[len(r.to)-1]), true
+			}
+		}
+	case spanItemRef:
+		to, moved := r.applyItem(sp.item)
+		if !moved && !blockModChanged {
+			return "", false
+		}
+		if !moved && !strings.Contains(sp.rawText, ".") {
+			return "", false
+		}
+		return encodeItem(to), true
 	}
 	return "", false
-}
-
-func (r renaming) editRef(bl Block, ref ChunkRef) (string, bool) {
-	abs := ref
-	abs.Module = resolveModule(bl.Ref.Module, ref.Module)
-	to, moved := r.apply(abs)
-	if !hasRel(ref.Module) {
-		return encodeRef(to), moved
-	}
-	head, _ := r.apply(bl.Ref)
-	if to.Chunk == ref.Chunk && modulesEqual(resolveModule(head.Module, ref.Module), to.Module) {
-		return "", false
-	}
-	return encodeRef(to), true
 }
 
 func (r renaming) what() string {
@@ -280,10 +465,14 @@ func (r renaming) what() string {
 }
 
 func (r renaming) moves(bl Block) bool {
-	if len(bl.Ref.Module) > 0 && bl.Ref.Module[0] == "Chunk" {
+	if !bl.IsFile && bl.Ref.Chunk == ".meta" {
+		if r.module && !r.items {
+			_, ok := r.applyModule(bl.Ref.Module)
+			return ok
+		}
 		return false
 	}
-	_, ok := r.apply(bl.Ref)
+	_, ok := r.applyRef(bl.Ref)
 	return ok
 }
 
@@ -291,15 +480,38 @@ func (r renaming) validate() error {
 	if len(r.from) == 0 || len(r.to) == 0 {
 		return fmt.Errorf("empty name")
 	}
-	if r.items {
-		return nil
-	}
-	for _, p := range [][]Name{r.from, r.to} {
-		if _, ok := reservedNamespace(ModulePath(p)); ok {
-			return fmt.Errorf("'%s' is reserved", formatModule(ModulePath(p)))
+	if !r.items && !r.module {
+		if r.from[len(r.from)-1] == ".meta" {
+			return fmt.Errorf("'%s' is reserved", formatModule(ModulePath(r.from)))
+		}
+		if r.to[len(r.to)-1] == ".meta" {
+			return fmt.Errorf("'%s' is reserved", formatModule(ModulePath(r.to)))
 		}
 	}
 	return nil
+}
+
+func (r renaming) applyItem(it Item) (Item, bool) {
+	if !r.items {
+		if r.module {
+			if m, ok := r.applyModule(it.Module); ok {
+				return Item{Module: m, ExplicitMod: len(m) > 0, Name: it.Name}, true
+			}
+		}
+		return it, false
+	}
+	full := append(append([]Name{}, it.Module...), it.Name)
+	exact := len(full) == len(r.from) && !r.module
+	below := r.module && len(full) > len(r.from)
+	if !(exact || below) || !namePrefix(full, r.from) {
+		return it, false
+	}
+	next := append(append([]Name{}, r.to...), full[len(r.from):]...)
+	return Item{
+		Module:      copyModule(ModulePath(next[:len(next)-1])),
+		ExplicitMod: len(next) > 1,
+		Name:        next[len(next)-1],
+	}, true
 }
 
 func (w *World) baseChunks(n *Node, r renaming, taken map[string]bool) error {
@@ -312,10 +524,12 @@ func (w *World) baseChunks(n *Node, r renaming, taken map[string]bool) error {
 			if r.moves(bl) {
 				return fmt.Errorf("%s '%s' is defined in node '%s'", r.what(), formatModule(ModulePath(r.from)), base.Name)
 			}
-			if _, ok := r.apply(bl.Ref); ok || len(r.refs(bl)) > 0 {
+			if _, ok := r.applyRef(bl.Ref); ok || len(r.refs(bl)) > 0 || r.carried(bl) {
 				return fmt.Errorf("%s '%s' is referenced in node '%s'", r.what(), formatModule(ModulePath(r.from)), base.Name)
 			}
-			taken[chunkKey(bl.Ref)] = true
+			if bl.IsFile || bl.Ref.Chunk != ".meta" {
+				taken[bl.Ref.base().key()] = true
+			}
 		}
 	}
 	return nil
@@ -335,20 +549,49 @@ func (w *World) checkRename(n *Node, r renaming) error {
 	}
 	var moved []ChunkRef
 	found := false
+	noteRef := func(sub *Node, orig ChunkRef) {
+		if to, ok := r.applyRef(orig); ok {
+			found = found || sub == n
+			if to.Chunk != ".meta" && !baseChunksEqual(to.base(), orig.base()) {
+				moved = append(moved, to)
+			}
+		}
+	}
 	for _, sub := range w.subtree(n) {
+		if r.module {
+			for _, m := range sub.Mappings {
+				if _, ok := r.applyModule(m.Module); ok {
+					found = found || sub == n
+				}
+			}
+		}
 		for _, bl := range sub.Own {
-			if to, ok := r.apply(bl.Ref); ok {
-				if bl.IsFile {
+			if to, ok := r.applyRef(bl.Ref); ok {
+				if bl.IsFile && !r.module {
 					return fmt.Errorf("'%s' is a file", name)
 				}
-				moved = append(moved, to)
 				found = found || sub == n
-			} else {
-				taken[chunkKey(bl.Ref)] = true
+				if (bl.IsFile || bl.Ref.Chunk != ".meta") && !baseChunksEqual(to.base(), bl.Ref.base()) {
+					moved = append(moved, to)
+				} else if bl.IsFile || bl.Ref.Chunk != ".meta" {
+					taken[bl.Ref.base().key()] = true
+				}
+			} else if bl.IsFile || bl.Ref.Chunk != ".meta" {
+				taken[bl.Ref.base().key()] = true
 			}
-			if refs := r.refs(bl); len(refs) > 0 {
-				moved = append(moved, refs...)
-				found = found || sub == n
+			for _, part := range bl.Parts {
+				if part.Ref == nil {
+					continue
+				}
+				if part.Ref.Chunk != "" {
+					noteRef(sub, part.Ref.ChunkRef)
+				}
+				for _, f := range part.Ref.Filters {
+					noteRef(sub, f.Ref)
+				}
+			}
+			for _, f := range bl.Filters {
+				noteRef(sub, f.Ref)
 			}
 		}
 	}
@@ -356,8 +599,8 @@ func (w *World) checkRename(n *Node, r renaming) error {
 		return fmt.Errorf("unknown %s '%s'", r.what(), name)
 	}
 	for _, to := range moved {
-		if taken[chunkKey(to)] {
-			return fmt.Errorf("chunk '%s' already exists", ChunkRef{Module: to.Module, Chunk: to.Chunk})
+		if taken[to.base().key()] {
+			return fmt.Errorf("chunk '%s' already exists", to.base())
 		}
 	}
 	return nil
@@ -375,7 +618,25 @@ func (w *World) Rename(nodeName string, r renaming) error {
 	if err := w.rewriteNodes(nodes, r.edit); err != nil {
 		return err
 	}
-	return w.rewriteSelect(nodes, r.editSelect)
+	if !r.items && r.module {
+		changedMaps := false
+		for _, sub := range nodes {
+			for i := range sub.Mappings {
+				if m, ok := r.applyModule(sub.Mappings[i].Module); ok {
+					sub.Mappings[i].Module = m
+					spec := formatMappingPath(m, sub.Mappings[i].RelPath, sub.Mappings[i].TrailingSlash)
+					sub.Mappings[i].PathSpec = spec
+					changedMaps = true
+				}
+			}
+		}
+		if changedMaps {
+			if err := w.save(); err != nil {
+				return fmt.Errorf("could not write '%s'", w.Composer)
+			}
+		}
+	}
+	return nil
 }
 
 func (m fileMove) apply(p string) (string, bool) {
@@ -397,46 +658,22 @@ func (ms fileMoves) apply(p string) (string, bool) {
 	return p, false
 }
 
-func (ms fileMoves) applyRef(ref ChunkRef) (ChunkRef, bool) {
-	if len(ref.Module) == 0 {
-		to, ok := ms.apply(string(ref.Chunk))
-		ref.Chunk = Name(to)
-		return ref, ok
-	}
-	if ref.Module[0] != "File" {
-		return ref, false
-	}
-	var parts []string
-	for _, n := range refPath(ref)[1:] {
-		parts = append(parts, string(n))
-	}
-	to, ok := ms.apply(strings.Join(parts, "/"))
-	if !ok {
-		return ref, false
-	}
-	parts = strings.Split(to, "/")
-	ref.Module = ModulePath{"File"}
-	for _, part := range parts[:len(parts)-1] {
-		ref.Module = append(ref.Module, Name(part))
-	}
-	ref.Chunk = Name(parts[len(parts)-1])
-	return ref, true
-}
-
-func (ms fileMoves) edit(bl Block, sp nameSpan) (string, bool) {
+func (ms fileMoves) edit(_ Block, sp nameSpan) (string, bool) {
 	switch sp.role {
-	case spanItem:
-		return "", false
-	case spanPath, spanViewFile:
+	case spanFileHeader:
 		to, ok := ms.apply(string(sp.name))
-		return encodeName(Name(to)), ok
+		if !ok {
+			return "", false
+		}
+		return encodeFileHeader(sp.ref.Module, Name(to)), true
+	case spanViewPath:
+		to, ok := ms.apply(string(sp.name))
+		if !ok {
+			return "", false
+		}
+		return encodeName(Name(to)), true
 	}
-	ref := sp.ref
-	if sp.role == spanRef {
-		ref.Module = resolveModule(bl.Ref.Module, ref.Module)
-	}
-	to, ok := ms.applyRef(ref)
-	return encodeRef(to), ok
+	return "", false
 }
 
 func (w *World) indexFiles(n *Node) (fileIndex, error) {
@@ -447,7 +684,11 @@ func (w *World) indexFiles(n *Node) (fileIndex, error) {
 	}
 	for i, node := range rev {
 		for _, m := range node.Mappings {
-			ix.other[m.Path] = "a mapping"
+			p := m.RelPath
+			if m.TrailingSlash {
+				p += "/"
+			}
+			ix.other[p] = "a mapping"
 		}
 		for _, bl := range node.Own {
 			switch {
@@ -552,9 +793,9 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 	var lines []string
 	kept := n.Mappings
 	for _, arg := range args {
-		if rest, ok := unmap(kept, arg); ok {
+		if rest, unmapped, ok := unmap(kept, arg); ok {
 			kept = rest
-			lines = append(lines, "unmapped "+path.Clean(arg))
+			lines = append(lines, "unmapped "+unmapped)
 			continue
 		}
 		p, files, dir, err := ix.source(arg)
@@ -575,7 +816,10 @@ func (w *World) removeFiles(n *Node, ix fileIndex, words []string) ([]string, er
 	}
 	if len(gone) > 0 {
 		err = w.rewriteOwn(n, func(b Block, _ int) bool {
-			_, ok := gone.applyRef(ChunkRef{Module: b.Ref.Module, Chunk: b.Ref.Chunk})
+			if !b.IsFile {
+				return true
+			}
+			_, ok := gone.apply(string(b.Path))
 			return !ok
 		})
 	}
@@ -673,51 +917,18 @@ func (w *World) moveFiles(n *Node, ix fileIndex, words []string) ([]string, erro
 	return lines, w.rewriteNodes(w.subtree(n), moves.edit)
 }
 
-func (s *spanScanner) items() error {
-	p := &s.p
-	start := p.i
-	var item Item
-	for {
-		name, kind, n, err := p.readName(false)
-		if err != nil {
-			return err
-		}
-		item = append(item, name)
-		if kind == '/' && n == 2 {
-			p.i += n
-			continue
-		}
-		s.spans = append(s.spans, nameSpan{start: start, end: p.i, role: spanItem, item: item})
-		if (kind != '~' && kind != '?') || n != 2 {
-			return nil
-		}
-		p.i += n
-		start, item = p.i, nil
-	}
-}
-
-func (r renaming) namespace() Name {
-	if r.items {
-		return "Index"
-	}
-	return "Chunk"
-}
-
-func (r renaming) applyItem(it Item) (Item, bool) {
-	exact := len(it) == len(r.from) && !r.module
-	below := r.module && len(it) > len(r.from)
-	if !r.items || !(exact || below) || !namePrefix(it, r.from) {
-		return it, false
-	}
-	return append(append(Item{}, r.to...), it[len(r.from):]...), true
-}
-
 func (r renaming) carried(bl Block) bool {
-	if _, ok := r.apply(bl.Ref); ok {
-		return true
-	}
 	for _, it := range bl.Items {
 		if _, ok := r.applyItem(it); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func (r renaming) movesDefinedItemAcrossModules(bl Block) bool {
+	for _, def := range bl.Defines {
+		if to, ok := r.applyItem(def); ok && !modulesEqual(def.Module, to.Module) {
 			return true
 		}
 	}
@@ -737,33 +948,50 @@ func (w *World) checkItems(n *Node, r renaming) error {
 			}
 		}
 	}
-	for _, bl := range n.Own {
-		if r.carried(bl) {
-			return nil
+	found := false
+	for _, sub := range w.subtree(n) {
+		for _, bl := range sub.Own {
+			if r.movesDefinedItemAcrossModules(bl) {
+				return fmt.Errorf("cannot move defined %s '%s' to another module", r.what(), name)
+			}
+			if sub == n && r.carried(bl) {
+				found = true
+			}
 		}
 	}
-	return fmt.Errorf("unknown %s '%s'", r.what(), name)
+	if !found {
+		return fmt.Errorf("unknown %s '%s'", r.what(), name)
+	}
+	return nil
 }
 
-func (w *World) MapFile(nodeName, at, origin string, sets []string) error {
+func (w *World) MapFile(nodeName, pathSpec, origin string, exported bool) error {
 	n, err := w.requireLocal(nodeName)
 	if err != nil {
 		return err
 	}
-	p, err := cleanPath(at)
+	mod, relPath, trailingSlash, err := ParseMappingPath(pathSpec)
 	if err != nil {
 		return err
 	}
 	if origin == "" {
 		return fmt.Errorf("missing origin")
 	}
-	if _, ok := unmap(n.Mappings, p); ok {
-		return fmt.Errorf("mapping '%s' already exists", p)
+	for _, existing := range n.Mappings {
+		if existing.RelPath == relPath && modulesEqual(existing.Module, mod) {
+			return fmt.Errorf("mapping '%s' already exists", relPath)
+		}
 	}
-	if strings.HasSuffix(at, "/") {
-		p += "/"
+	cleanSpec := formatMappingPath(mod, relPath, trailingSlash)
+	m := Mapping{
+		PathSpec:      cleanSpec,
+		Module:        mod,
+		RelPath:       relPath,
+		TrailingSlash: trailingSlash,
+		Exported:      exported,
+		Origin:        origin,
+		OriginSpec:    origin,
 	}
-	m := Mapping{Path: p, FileSet: append([]string{}, sets...), Origin: origin, OriginSpec: origin}
 	if !filepath.IsAbs(origin) {
 		m.Origin = filepath.Join(filepath.Dir(w.Composer), origin)
 	}
@@ -796,7 +1024,6 @@ func (w *World) OverrideBlock(nodeName, ref, text string) error {
 			return fmt.Errorf("block '%s' is not applied to '%s'", bl.Ref, n.Own[i].Ref)
 		}
 	}
-	// The new text starts where the comment of the old block started.
 	blank := n.Own[i].Comment
 	blank = blank[:len(blank)-len(strings.TrimLeft(blank, " \t\r\n"))]
 	arch.Blocks[0].Comment = blank + strings.TrimLeft(arch.Blocks[0].Comment, " \t\r\n")
@@ -805,7 +1032,7 @@ func (w *World) OverrideBlock(nodeName, ref, text string) error {
 	joinBlocks(&b, arch.Blocks)
 	joinBlocks(&b, n.Own[i+1:])
 	b.WriteString(n.Trailing)
-	data, next, err := compacted(n, b.String())
+	data, next, err := w.compacted(n, b.String())
 	if err != nil {
 		return err
 	}
@@ -847,11 +1074,11 @@ func (w *World) MoveBlock(nodeName, ref, toName string) error {
 	joinBlocks(&into, to.Own)
 	joinBlocks(&into, n.Own[i:i+1])
 	into.WriteString(to.Trailing)
-	fromData, fromArch, err := compacted(n, from.String())
+	fromData, fromArch, err := w.compacted(n, from.String())
 	if err != nil {
 		return err
 	}
-	intoData, intoArch, err := compacted(to, into.String())
+	intoData, intoArch, err := w.compacted(to, into.String())
 	if err != nil {
 		return err
 	}
@@ -864,7 +1091,7 @@ func (w *World) MoveBlock(nodeName, ref, toName string) error {
 func (r renaming) refs(bl Block) []ChunkRef {
 	var out []ChunkRef
 	add := func(ref ChunkRef) {
-		if to, ok := r.apply(ref); ok {
+		if to, ok := r.applyRef(ref); ok {
 			out = append(out, to)
 		}
 	}
@@ -873,9 +1100,7 @@ func (r renaming) refs(bl Block) []ChunkRef {
 			continue
 		}
 		if part.Ref.Chunk != "" {
-			abs := part.Ref.ChunkRef
-			abs.Module = resolveModule(bl.Ref.Module, part.Ref.Module)
-			add(abs)
+			add(part.Ref.ChunkRef)
 		}
 		for _, f := range part.Ref.Filters {
 			add(f.Ref)
@@ -887,47 +1112,72 @@ func (r renaming) refs(bl Block) []ChunkRef {
 	return out
 }
 
-func (r renaming) editSelect(entry string) (string, bool) {
-	if rest, ok := strings.CutPrefix(entry, "Index@/"); ok {
-		it, err := ParseItem(rest)
-		if err != nil {
-			return "", false
-		}
-		if to, ok := r.applyItem(it); ok {
-			return "Index@/" + encodeItem(to), true
-		}
-		return "", false
-	}
-	if strings.HasPrefix(entry, "File@/") || r.items {
-		return "", false
-	}
-	ref, err := ParseChunkRef(entry)
+func (w *World) compacted(n *Node, text string) ([]byte, *Archive, error) {
+	arch, err := ParseArchive([]byte(text), n.Archive)
 	if err != nil {
-		return "", false
+		return nil, nil, err
 	}
-	if to, ok := r.apply(ref); ok {
-		return encodeRef(to), true
+	base, err := w.baseBlocks(n)
+	if err != nil {
+		return nil, nil, err
 	}
-	return "", false
+	next := *n
+	next.Own, next.Trailing = arch.Blocks, arch.Trailing
+	return compactOwn(base, &next)
 }
 
-func (w *World) rewriteSelect(nodes []*Node, edit func(string) (string, bool)) error {
-	changed := false
-	for _, n := range nodes {
-		for i, entry := range n.Select {
-			if next, ok := edit(entry); ok && next != entry {
-				n.Select[i] = next
-				changed = true
-			}
+func rawUsesRelativeChunkMod(raw string) (ModulePath, bool) {
+	p := &parser{src: []byte(raw), expr: true}
+	var rawMod ModulePath
+	var leadingRoot, explicitMod bool
+	var err error
+	for {
+		var kind byte
+		var n int
+		rawMod, leadingRoot, explicitMod, _, kind, n, err = p.parseModSeg(qOpt{allowEOF: true, dotOK: true})
+		if err != nil {
+			return nil, false
 		}
+		if kind == ':' && n == 2 {
+			p.i += 2
+			continue
+		}
+		break
 	}
-	if !changed {
-		return nil
+	if !explicitMod || leadingRoot || !hasRel(rawMod) {
+		return nil, false
 	}
-	if err := w.save(); err != nil {
-		return fmt.Errorf("could not write '%s'", w.Composer)
+	return rawMod, true
+}
+
+func rawLabelsIndependentOfBlockMod(raw string) bool {
+	p := &parser{src: []byte(raw), expr: true}
+	first := true
+	for {
+		rawMod, leadingRoot, explicitMod, _, kind, n, err := p.parseModSeg(qOpt{allowEOF: true, dotOK: true})
+		if err != nil || kind != ':' || n != 2 {
+			return true
+		}
+		if first && !explicitMod {
+			return false
+		}
+		if explicitMod && !leadingRoot && len(rawMod) > 0 && isRelName(rawMod[0]) {
+			return false
+		}
+		first = false
+		p.i += 2
 	}
-	return nil
+}
+
+func formatMappingPath(mod ModulePath, relPath string, trailingSlash bool) string {
+	p := relPath
+	if trailingSlash {
+		p += "/"
+	}
+	if len(mod) == 0 {
+		return p
+	}
+	return encodeModule(mod) + "@/" + encodeName(Name(p))
 }
 
 func scanSpans(raw string) ([]nameSpan, error) {
@@ -945,13 +1195,47 @@ func encodeName(n Name) string {
 	return strings.ReplaceAll(string(n), "@", "@@")
 }
 
-func encodeRef(r ChunkRef) string {
-	var b strings.Builder
-	for _, label := range r.Labels {
-		b.WriteString(encodeName(label) + "@:")
+func encodeModule(m ModulePath) string {
+	parts := make([]string, len(m))
+	for i, n := range m {
+		parts[i] = encodeName(n)
 	}
-	for _, part := range r.Module {
-		b.WriteString(encodeName(part) + "@/")
+	return strings.Join(parts, "@/")
+}
+
+func encodeFileHeader(mod ModulePath, filePath Name) string {
+	if len(mod) == 0 {
+		return encodeName(filePath)
+	}
+	return encodeModule(mod) + "@/" + encodeName(filePath)
+}
+
+func encodeRefInContext(r ChunkRef, inBody bool, blockMod ModulePath) string {
+	var b strings.Builder
+	for i, label := range r.Labels {
+		if i == 0 {
+			var defaultMod ModulePath
+			if inBody {
+				defaultMod = blockMod
+			}
+			if !modulesEqual(label.Module, defaultMod) {
+				if len(label.Module) == 0 {
+					b.WriteString("@/")
+				} else {
+					b.WriteString(encodeModule(label.Module) + "@/")
+				}
+			}
+		} else if !modulesEqual(label.Module, r.Labels[i-1].Module) {
+			if len(label.Module) == 0 {
+				b.WriteString("@/")
+			} else {
+				b.WriteString(encodeModule(label.Module) + "@/")
+			}
+		}
+		b.WriteString(encodeName(label.Name) + "@:")
+	}
+	if len(r.Module) > 0 {
+		b.WriteString(encodeModule(r.Module) + "@/")
 	}
 	b.WriteString(encodeName(r.Chunk))
 	return b.String()
@@ -1051,14 +1335,21 @@ func cleanPath(arg string) (string, error) {
 	return p, nil
 }
 
-func unmap(maps []Mapping, arg string) ([]Mapping, bool) {
-	p := path.Clean(arg)
-	for i, m := range maps {
-		if strings.TrimSuffix(m.Path, "/") == p {
-			return append(append([]Mapping{}, maps[:i]...), maps[i+1:]...), true
+func unmap(maps []Mapping, arg string) ([]Mapping, string, bool) {
+	if mod, relPath, _, err := ParseMappingPath(arg); err == nil {
+		for i, m := range maps {
+			if m.RelPath == relPath && modulesEqual(m.Module, mod) {
+				return append(append([]Mapping{}, maps[:i]...), maps[i+1:]...), m.RelPath, true
+			}
 		}
 	}
-	return maps, false
+	p := path.Clean(arg)
+	for i, m := range maps {
+		if m.RelPath == p {
+			return append(append([]Mapping{}, maps[:i]...), maps[i+1:]...), m.RelPath, true
+		}
+	}
+	return maps, "", false
 }
 
 func ownBlock(n *Node, ref string) (int, error) {
@@ -1071,23 +1362,24 @@ func ownBlock(n *Node, ref string) (int, error) {
 }
 
 func joinBlocks(b *strings.Builder, blocks []Block) {
-	for _, bl := range blocks {
+	for i, bl := range blocks {
 		b.WriteString(bl.Comment)
 		b.WriteString(bl.Raw)
-		if !endsWithSpace(bl.Raw) {
+		if endsWithBareAt(bl.Raw) {
 			b.WriteByte('\n')
+		} else if strings.HasSuffix(bl.Raw, "@.") {
+			nextText := ""
+			if i+1 < len(blocks) {
+				nextText = blocks[i+1].Comment
+				if nextText == "" {
+					nextText = blocks[i+1].Raw
+				}
+			}
+			if nextText == "" || !startsWithLineBreak(nextText) {
+				b.WriteByte('\n')
+			}
 		}
 	}
-}
-
-func compacted(n *Node, text string) ([]byte, *Archive, error) {
-	arch, err := ParseArchive([]byte(text), n.Archive)
-	if err != nil {
-		return nil, nil, err
-	}
-	next := *n
-	next.Own, next.Trailing = arch.Blocks, arch.Trailing
-	return compactOwn(&next)
 }
 
 func store(n *Node, data []byte, arch *Archive) error {
@@ -1099,9 +1391,8 @@ func store(n *Node, data []byte, arch *Archive) error {
 }
 
 func encodeItem(it Item) string {
-	parts := make([]string, len(it))
-	for i, n := range it {
-		parts[i] = encodeName(n)
+	if len(it.Module) == 0 {
+		return encodeName(it.Name)
 	}
-	return strings.Join(parts, "@/")
+	return encodeModule(it.Module) + "@/" + encodeName(it.Name)
 }

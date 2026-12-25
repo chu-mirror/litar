@@ -39,9 +39,13 @@ def content(block):
     while True:
         k = block.index("@", j)
         nxt = block[k + 1:k + 2]
-        if nxt == "<":
+        if nxt != "" and (nxt.isascii() and nxt.isalpha() or ord(nxt) >= 128):
+            j = k + 2
+        elif nxt == "<":
             j = block.index("@>", k + 2) + 2
-        elif nxt in ("|", "~", "?", "") or nxt in " \t\r\n":
+        elif nxt in ("`", "!") and block[k + 2:k + 4] == "@<":
+            j = block.index("@>", k + 4) + 2
+        elif nxt in ("|", "~", "?", ".", "") or nxt in " \t\r\n":
             break
         else:
             j = k + 2

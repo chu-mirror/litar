@@ -11,39 +11,87 @@ type namedLine struct {
 	desc string
 }
 
-type unit struct {
-	chunk *ChunkRef
-	item  Item
-	file  string
+func resolveBlockHeaderForList(na *nodeAnalysis, idx int) []Label {
+	b := na.chain[idx]
+	if len(b.Ref.Labels) == 0 {
+		return nil
+	}
+	if idx < len(na.blocks) && len(na.blocks[idx].headerChain) > 0 {
+		return na.blocks[idx].headerChain
+	}
+	s := na.scopeFor(b.Module())
+	if h, _, ok := s.resolveHeader(b.Ref); ok {
+		return h
+	}
+	if len(b.Ref.Labels) >= 2 {
+		tailRef := ChunkRef{
+			Labels: b.Ref.Labels[len(b.Ref.Labels)-1:],
+			Module: b.Ref.Module,
+			Chunk:  b.Ref.Chunk,
+		}
+		if tChain, _, ok := s.resolveRef(tailRef); ok {
+			combined := append(copyChain(b.Ref.Labels[:len(b.Ref.Labels)-1]), tChain...)
+			if !hasDuplicateLabel(combined) {
+				return combined
+			}
+		}
+	}
+	return b.Ref.Labels
 }
 
-func matchingBlocks(blocks []Block, ref ChunkRef) []Block {
+func matchingBlocksWith(na *nodeAnalysis, ref ChunkRef) ([]Block, error) {
+	rc, err := na.resolveQueryChain(ref)
+	if err != nil {
+		return nil, err
+	}
 	var out []Block
-	for _, b := range blocks {
-		if matchRef(b.Ref, ref) {
+	for i, b := range na.chain {
+		if !baseChunksEqual(b.Ref.base(), rc.base) {
+			continue
+		}
+		if b.IsFile && len(rc.chain) > 0 {
+			continue
+		}
+		h := resolveBlockHeaderForList(na, i)
+		if isChainSuffix(h, rc.chain) {
 			out = append(out, b)
 		}
 	}
-	return out
+	return out, nil
 }
 
-func effectiveBlocks(blocks []Block, ref ChunkRef) (eff []Block, ok bool) {
-	for _, b := range blocks {
-		if !matchRef(b.Ref, ref) {
-			continue
-		}
-		ok = true
+func matchingBlocks(blocks []Block, ref ChunkRef) ([]Block, error) {
+	return matchingBlocksWith(analyzeNode(blocks, nil), ref)
+}
+
+func effectiveBlocksWith(na *nodeAnalysis, ref ChunkRef) ([]Block, bool, error) {
+	matched, err := matchingBlocksWith(na, ref)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(matched) == 0 {
+		return nil, false, nil
+	}
+	var eff []Block
+	for _, b := range matched {
 		if b.Op == OpSet {
 			eff = []Block{b}
 		} else {
 			eff = append(eff, b)
 		}
 	}
-	return eff, ok
+	return eff, true, nil
+}
+
+func effectiveBlocks(blocks []Block, ref ChunkRef) ([]Block, bool, error) {
+	return effectiveBlocksWith(analyzeNode(blocks, nil), ref)
 }
 
 func Literal(blocks []Block, ref ChunkRef) (string, error) {
-	got := matchingBlocks(blocks, ref)
+	got, err := matchingBlocks(blocks, ref)
+	if err != nil {
+		return "", err
+	}
 	if len(got) == 0 {
 		return "", fmt.Errorf("chunk '%s' is not defined", ref.String())
 	}
@@ -51,51 +99,73 @@ func Literal(blocks []Block, ref ChunkRef) (string, error) {
 }
 
 func Effective(blocks []Block, ref ChunkRef) (string, error) {
-	got, ok := effectiveBlocks(blocks, ref)
+	got, ok, err := effectiveBlocks(blocks, ref)
+	if err != nil {
+		return "", err
+	}
 	if !ok {
 		return "", fmt.Errorf("chunk '%s' is not defined", ref.String())
 	}
 	return FormatBlocks(got), nil
 }
 
-func useMatches(use ChunkRef, query ChunkRef, header ModulePath, outer []Name, open bool) bool {
-	mod := use.Module
-	if hasRel(mod) {
-		mod = resolveModule(header, mod)
-	}
-	if use.Chunk != query.Chunk || !modulesEqual(mod, query.Module) {
+func blockDependsWith(na *nodeAnalysis, idx int, qRC resolvedChunk) bool {
+	b := na.chain[idx]
+	if b.Ref.Chunk == ".meta" && !b.IsFile {
 		return false
 	}
-	if len(use.Labels) > 0 {
-		return isSuffix(query.Labels, use.Labels)
-	}
-	return isSuffix(query.Labels, outer) || open && isSuffix(outer, query.Labels)
-}
+	s := na.scopeFor(b.Module())
+	h := resolveBlockHeaderForList(na, idx)
 
-func blockDepends(b Block, query ChunkRef) bool {
-	check := func(use ChunkRef, outer []Name, open bool) bool {
-		return useMatches(use, query, b.Ref.Module, outer, open)
+	resolveUse := func(u ChunkRef) []Label {
+		if ch, _, ok := s.resolveRef(u); ok {
+			return ch
+		}
+		return u.Labels
 	}
-	open := !b.IsFile
-	for _, part := range b.Parts {
-		if part.Ref == nil {
+
+	checkFilter := func(fRef ChunkRef) bool {
+		if !baseChunksEqual(fRef.base(), qRC.base) {
+			return false
+		}
+		fChain := resolveUse(fRef)
+		return isChainSuffix(qRC.chain, fChain)
+	}
+
+	for _, pt := range b.Parts {
+		if pt.Ref == nil {
 			continue
 		}
-		if check(part.Ref.ChunkRef, b.Ref.Labels, open) {
-			return true
+		if pt.Ref.Chunk != "" && baseChunksEqual(pt.Ref.base(), qRC.base) {
+			sChain := resolveUse(pt.Ref.ChunkRef)
+			if isChainSuffix(qRC.chain, sChain) {
+				return true
+			}
+			open := !b.IsFile && !pt.Ref.NoPropagate
+			if open && isChainSuffix(sChain, qRC.chain) {
+				rNeeded := qRC.chain[:len(qRC.chain)-len(sChain)]
+				neededOnB := append(copyChain(rNeeded), h...)
+				if !hasDuplicateLabel(neededOnB) {
+					ok := true
+					if len(neededOnB) > 0 {
+						if ent := s.chains[lbKey(neededOnB[0], b.Ref.base())]; ent != nil && !ent.conflict {
+							ok = isChainSuffix(h, ent.chain) && chainsEqual(ent.chain[:len(ent.chain)-len(h)], rNeeded)
+						}
+					}
+					if ok {
+						return true
+					}
+				}
+			}
 		}
-		outer, inherits := b.Ref.Labels, open
-		if len(part.Ref.Labels) > 0 {
-			outer, inherits = part.Ref.Labels, false
-		}
-		for _, f := range part.Ref.Filters {
-			if check(f.Ref, outer, inherits) {
+		for _, f := range pt.Ref.Filters {
+			if checkFilter(f.Ref) {
 				return true
 			}
 		}
 	}
 	for _, f := range b.Filters {
-		if check(f.Ref, b.Ref.Labels, open) {
+		if checkFilter(f.Ref) {
 			return true
 		}
 	}
@@ -103,9 +173,14 @@ func blockDepends(b Block, query ChunkRef) bool {
 }
 
 func Depend(blocks []Block, query ChunkRef) string {
+	na := analyzeNode(blocks, nil)
+	qRC, err := na.resolveQueryChain(query)
+	if err != nil {
+		qRC = resolvedChunk{chain: query.Labels, base: query.base()}
+	}
 	var got []Block
-	for _, b := range blocks {
-		if blockDepends(b, query) {
+	for i, b := range blocks {
+		if blockDependsWith(na, i, qRC) {
 			got = append(got, b)
 		}
 	}
@@ -115,22 +190,30 @@ func Depend(blocks []Block, query ChunkRef) string {
 func Refer(blocks []Block, item Item) string {
 	var got []Block
 	for _, b := range blocks {
-		for _, it := range b.Items {
-			if sameItem(it, item) {
-				got = append(got, b)
-				break
-			}
+		if carries(b.Items, item) {
+			got = append(got, b)
 		}
 	}
 	return FormatBlocks(got)
 }
 
-func nodeMeta(world *World, node string, chain []Block) (metaInfo, error) {
-	maps, err := world.Mappings(node)
-	if err != nil {
-		return metaInfo{}, err
+func carries(items []Item, it Item) bool {
+	for _, x := range items {
+		if sameItem(x, it) {
+			return true
+		}
 	}
-	return describe(chain, maps)
+	return false
+}
+
+func referred(b Block) []Item {
+	var out []Item
+	for _, it := range b.Items {
+		if !carries(b.Defines, it) {
+			out = append(out, it)
+		}
+	}
+	return out
 }
 
 func moduleSeen(seen []ModulePath, m ModulePath) bool {
@@ -142,48 +225,74 @@ func moduleSeen(seen []ModulePath, m ModulePath) bool {
 	return false
 }
 
-func Modules(blocks []Block, parent ModulePath, meta metaInfo) string {
+func Modules(blocks []Block, parent ModulePath, meta map[string]moduleMeta) string {
 	var seen []ModulePath
-	for _, b := range blocks {
-		mod := b.Ref.Module
+	addPrefixes := func(mod ModulePath) {
 		for i := 1; i <= len(mod); i++ {
 			pre := mod[:i]
-			if moduleSeen(seen, pre) {
-				continue
+			if !moduleSeen(seen, pre) {
+				seen = append(seen, copyModule(pre))
 			}
-			seen = append(seen, copyModule(pre))
 		}
+	}
+	for _, b := range blocks {
+		addPrefixes(b.Module())
+		addPrefixes(b.Ref.Module)
 	}
 	var rows []namedLine
 	for _, m := range seen {
-		if _, reserved := reservedNamespace(m); reserved {
-			continue
-		}
 		if len(m) <= len(parent) || !modulesEqual(m[:len(parent)], parent) {
 			continue
 		}
 		line := formatModule(m)
-		rows = append(rows, namedLine{line, meta.chunks[line]})
+		var desc string
+		if meta != nil {
+			desc = meta[moduleKey(m)].Description
+		}
+		rows = append(rows, namedLine{line, desc})
 	}
 	return formatNamed(rows)
 }
 
-func Chunks(blocks []Block, mod ModulePath, meta metaInfo) string {
+func Chunks(blocks []Block, mod ModulePath) string {
 	seen := map[Name]bool{}
 	var rows []namedLine
+	add := func(m ModulePath, name Name) {
+		if name == "" || !modulesEqual(m, mod) || seen[name] {
+			return
+		}
+		seen[name] = true
+		rows = append(rows, namedLine{name: string(name)})
+	}
 	for _, b := range blocks {
-		if _, reserved := reservedNamespace(b.Ref.Module); reserved {
+		if !b.IsFile && b.Ref.Chunk == ".meta" {
 			continue
 		}
-		if b.Ref.Chunk == "" || !modulesEqual(b.Ref.Module, mod) {
-			continue
+		add(b.Ref.Module, b.Ref.Chunk)
+		for _, pt := range b.Parts {
+			if pt.Ref != nil && pt.Ref.Declare {
+				add(pt.Ref.Module, pt.Ref.Chunk)
+			}
 		}
-		if seen[b.Ref.Chunk] {
-			continue
+	}
+	return formatNamed(rows)
+}
+
+func Items(blocks []Block, mod ModulePath) string {
+	seen := map[string]bool{}
+	var rows []namedLine
+	for _, b := range blocks {
+		for _, it := range b.Items {
+			if !modulesEqual(it.Module, mod) {
+				continue
+			}
+			line := formatItem(it)
+			if seen[line] {
+				continue
+			}
+			seen[line] = true
+			rows = append(rows, namedLine{name: line})
 		}
-		seen[b.Ref.Chunk] = true
-		name := string(b.Ref.Chunk)
-		rows = append(rows, namedLine{name, meta.chunks[pathKey(joinPath(mod, name))]})
 	}
 	return formatNamed(rows)
 }
@@ -222,235 +331,4 @@ func tabPad(from, col, tabWidth int) string {
 		pos += tabWidth - pos%tabWidth
 	}
 	return b.String()
-}
-
-func formatUnder(domain []Name, name Name) string {
-	if len(domain) == 0 {
-		return string(name)
-	}
-	return formatModule(domain) + "@/" + string(name)
-}
-
-func Subdomains(blocks []Block, domain []Name, meta metaInfo) string {
-	seen := map[string]bool{}
-	var rows []namedLine
-	for _, b := range blocks {
-		for _, it := range b.Items {
-			if len(it) <= len(domain) || !namePrefix(it, domain) {
-				continue
-			}
-			line := formatUnder(domain, it[len(domain)])
-			if seen[line] {
-				continue
-			}
-			seen[line] = true
-			rows = append(rows, namedLine{line, meta.items[line]})
-		}
-	}
-	return formatNamed(rows)
-}
-
-func Items(blocks []Block, domain []Name, meta metaInfo) string {
-	seen := map[string]bool{}
-	var rows []namedLine
-	for _, b := range blocks {
-		for _, it := range b.Items {
-			if len(it) != len(domain)+1 || !namePrefix(it, domain) {
-				continue
-			}
-			line := formatItem(it)
-			if seen[line] {
-				continue
-			}
-			seen[line] = true
-			rows = append(rows, namedLine{line, meta.items[pathKey(it)]})
-		}
-	}
-	return formatNamed(rows)
-}
-
-func parseUnit(s string) (unit, error) {
-	bad := fmt.Errorf("invalid select entry '%s'", s)
-	if rest, ok := strings.CutPrefix(s, "Index@/"); ok {
-		it, err := ParseItem(rest)
-		if err != nil {
-			return unit{}, bad
-		}
-		return unit{item: it}, nil
-	}
-	if rest, ok := strings.CutPrefix(s, "File@/"); ok {
-		names, err := ParseItem(rest)
-		if err != nil {
-			return unit{}, bad
-		}
-		parts := make([]string, len(names))
-		for i, n := range names {
-			parts[i] = string(n)
-		}
-		return unit{file: strings.Join(parts, "/")}, nil
-	}
-	ref, err := ParseChunkRef(s)
-	if err != nil {
-		return unit{}, bad
-	}
-	return unit{chunk: &ref}, nil
-}
-
-func parseUnits(entries []string) ([]unit, error) {
-	units := make([]unit, len(entries))
-	for i, s := range entries {
-		u, err := parseUnit(s)
-		if err != nil {
-			return nil, err
-		}
-		units[i] = u
-	}
-	return units, nil
-}
-
-func selection(chain []Block, units []unit) []bool {
-	built := constructionBlocks(chain, units)
-	in := append([]bool(nil), built...)
-	markItems(chain, itemsOf(chain, built, false), true, in)
-	reached := append([]bool(nil), in...)
-	markContainers(chain, reached, in)
-	markItems(chain, itemsOf(chain, built, true), false, in)
-	return in
-}
-
-func constructionBlocks(chain []Block, units []unit) []bool {
-	in := make([]bool, len(chain))
-	seen := map[string]bool{}
-	var visit func(i int, applied ChunkRef)
-	walk := func(ref ChunkRef) {
-		for _, i := range effectiveIndexes(chain, ref) {
-			visit(i, ref)
-		}
-	}
-	visit = func(i int, applied ChunkRef) {
-		key := fmt.Sprintf("%d %s", i, labelsText(applied.Labels))
-		if seen[key] {
-			return
-		}
-		seen[key] = true
-		in[i] = true
-		b := chain[i]
-		for _, part := range b.Parts {
-			if part.Ref == nil {
-				continue
-			}
-			inner := resolveBody(part.Ref.ChunkRef, applied.Labels, b.Ref.Module)
-			walk(inner)
-			for _, f := range part.Ref.Filters {
-				walk(resolveFilter(f.Ref, inner.Labels))
-			}
-		}
-		for _, f := range b.Filters {
-			walk(resolveFilter(f.Ref, applied.Labels))
-		}
-	}
-	for _, u := range units {
-		switch {
-		case u.chunk != nil:
-			walk(*u.chunk)
-		case u.file != "":
-			walk(ChunkRef{Chunk: Name(u.file)})
-		default:
-			for i, b := range chain {
-				if carries(b.Defines, u.item) {
-					visit(i, b.Ref)
-				}
-			}
-		}
-	}
-	return in
-}
-
-func effectiveIndexes(blocks []Block, ref ChunkRef) []int {
-	var eff []int
-	for i, b := range blocks {
-		if !matchRef(b.Ref, ref) {
-			continue
-		}
-		if b.Op == OpSet {
-			eff = eff[:0]
-		}
-		eff = append(eff, i)
-	}
-	return eff
-}
-
-func referred(b Block) []Item {
-	var out []Item
-	for _, it := range b.Items {
-		if !carries(b.Defines, it) {
-			out = append(out, it)
-		}
-	}
-	return out
-}
-
-func carries(items []Item, it Item) bool {
-	for _, x := range items {
-		if sameItem(x, it) {
-			return true
-		}
-	}
-	return false
-}
-
-func itemsOf(chain []Block, marked []bool, defined bool) map[string]bool {
-	keys := map[string]bool{}
-	for i, b := range chain {
-		if marked[i] {
-			for _, it := range itemsBy(b, defined) {
-				keys[formatItem(it)] = true
-			}
-		}
-	}
-	return keys
-}
-
-func markItems(chain []Block, keys map[string]bool, defined bool, in []bool) {
-	for i, b := range chain {
-		for _, it := range itemsBy(b, defined) {
-			if keys[formatItem(it)] {
-				in[i] = true
-				break
-			}
-		}
-	}
-}
-
-func itemsBy(b Block, defined bool) []Item {
-	if defined {
-		return b.Defines
-	}
-	return referred(b)
-}
-
-func markContainers(chain []Block, from []bool, in []bool) {
-	byChunk := map[Name][]ChunkRef{}
-	for i, b := range chain {
-		if from[i] {
-			byChunk[b.Ref.Chunk] = append(byChunk[b.Ref.Chunk], b.Ref)
-		}
-	}
-	for i, b := range chain {
-		for _, part := range b.Parts {
-			if part.Ref != nil && usesAny(b, part.Ref.ChunkRef, byChunk[part.Ref.Chunk]) {
-				in[i] = true
-				break
-			}
-		}
-	}
-}
-
-func usesAny(b Block, use ChunkRef, applied []ChunkRef) bool {
-	for _, ref := range applied {
-		if useMatches(use, ref, b.Ref.Module, b.Ref.Labels, !b.IsFile) {
-			return true
-		}
-	}
-	return false
 }

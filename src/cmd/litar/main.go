@@ -1,3 +1,4 @@
+// Command litar prints, lists, and serves the chunks of litar compositions.
 package main
 
 import (

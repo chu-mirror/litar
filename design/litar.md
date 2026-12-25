@@ -52,8 +52,9 @@ the name litar is a portmanteau of "literate" and "archive".
 
 Because a litar archive is supposed to contain text of all types, its own syntax
 should be as simple as possible. The syntax of a litar archive is built upon
-control characters, which are @ followed by a non-alphabetic character.
-`@@` is an escape for one ordinary `@`.
+control characters, which are `@` followed by an ASCII non-alphabetic character (or EOF);
+`@` followed by an ASCII letter or a non-ASCII character is ordinary text.
+`@@` is an escape for one ordinary `@`; any unrecognized control character is an error.
 
 A litar archive consists of comments and block expressions.
 
@@ -68,6 +69,9 @@ Some other comments.
 ```
 
 A block expression starts with `@<`, `@[`, or `@(`, and ends with `@` and whitespace, period, or EOF.
+Leading and trailing whitespace around names
+(chunk names, module names, labels, item names, and file paths) is trimmed;
+names cannot be empty (a leading `@/` denotes the root module, and `@<@|...@>` omits the input chunk).
 We will see the definition of a block expression in the next sections.
 
 ## Block
@@ -116,6 +120,13 @@ The contents of block4.
 A later `@=` overrides the previous content of a chunk.
 The final result of a series of block applications is a sequence of blocks;
 we call the sequence of blocks the effective blocks of the chunk.
+One optional line break immediately after `@=` or `@+`,
+and one optional line break immediately ending a block's content
+(before filters, items, or the closing control),
+are treated as layout rather than content.
+When an `@+` block's content ends with such a line break,
+it is joined to non-empty preceding content with `\n`;
+otherwise it is concatenated directly.
 
 Here is another relation between chunk and block: containment.
 
@@ -244,11 +255,13 @@ but litar forbids reusing a label for other purposes;
 in this example, `@<spec2@:chunk@>` evaluates to `@<spec2@:spec1@:chunk@>`,
 and further specialization `@<spec3@:spec2@:spec1@:chunk@=` can be written as `@<spec3@:spec2@:chunk@=`.
 litar will report an error if `@<spec2@:chunk@=` and `@<spec2@:spec1@:chunk@=` coexist.
+In a block header, the leftmost label always attaches directly to the label or chunk written immediately to its right,
+so `@<spec2@:chunk@+` also conflicts with `@<spec2@:spec1@:chunk@=`, whereas `@<spec2@:spec1@:chunk@+` extends it.
 This limitation is chunk-wise; so even if `spec2@:chunk` already means `spec2@:spec1@:chunk`,
 it's still possible to have `spec2@:another chunk` evaluate to itself.
 
 A list of labels like `spec3@:spec2@:spec1` is called a specialization chain.
-Any existing label has an unique chain corresponding to it.
+Any existing label has a unique chain corresponding to it.
 
 When evaluating a specialized chunk,
 we apply all matching blocks in order of blocks,
@@ -286,7 +299,20 @@ the chunk-wise usage restriction against reusing a label also applies to all ref
 In the example above,
 the chain `spec2@:spec1` is fixed for `ref chunk 1`,
 the chain `spec2` is fixed for `ref chunk 2`,
-and chain `spec2@:spec1@:spec ref` is fixed for `ref chunk 3`.
+and the chain `spec2@:spec1@:spec ref` is fixed for `ref chunk 3`.
+
+Sometimes, we want to keep some chunks from propagation.
+
+```
+@<chunk@=
+@`@<ref chunk@>
+@
+```
+
+Marker `@\`` stops specialization on `chunk` from propagating to `ref chunk`.
+After the first round of evaluation of `@<label@:chunk@>`,
+it gets `@<ref chunk@>` rather than `@<label@:ref chunk@>`.
+`@\`` may appear only immediately before any legal reference to a chunk.
 
 ## Module
 
@@ -315,12 +341,6 @@ a module is a directory, a chunk is a file.
 
 The parent module of all modules is called the root module;
 it can usually be omitted, but if you must specify it, use `@/chunk` for example.
-In a block's content, filters, and item references
-(we will see the latter two in following sections)
-you can refer to the module of the chunk that the block is applied to as `.`;
-`..` is also supported, just as `..` in a file path.
-They can be used in the middle of a path too:
-`@/module1@/.@/module2` is the same as `@/module1@/module2`.
 
 Here is a problem left: what's the module of a specialized chunk?
 A specialized chunk usually is not used in the original chunk's module.
@@ -332,23 +352,33 @@ like `module2@/spec2@:module1@/spec1@:module@/chunk`.
 The restriction against reusing a label is hence limited to a module,
 and the former example can be referred to as `module2@/spec2@:module@/chunk`.
 
-The module path may be omitted.
-Depending on the place of the omission,
-the specialized chunk may choose its module from different sources:
+Which module a block belongs to follows from its header:
 
-- inside a block's content or filters, it inherits the module from the chunk the block is applied to;
-- when it is being further specialized, it inherits the module of the specializing label to its left;
+- if a block is applied to a normal chunk, the block belongs to the chunk's module;
+- if a block is applied to a specialized chunk,
+  the block belongs to the leftmost label's module.
+
+The module path may be omitted.
+Omitting the module path on a chunk name or file path always means the root module.
+Depending on the place of the omission,
+a specializing label may choose its module from different sources:
+
+- as the leftmost label of a block header, its module is the root module;
+- inside a block's content or filters, the leftmost label inherits the block's module;
+- when it is being further specialized, an inner label inherits the module of the specializing label to its left;
   the module of `spec1` in `module2@/spec2@:spec1@:module1@/chunk` is `module2`.
 
 Do not rely on the omission rules too much.
 If you must specialize a specialized chunk from another module,
 write the module explicitly.
 
-In fact, these rules determine which module a block belongs to:
-
-- if a block is applied to a normal chunk, the block belongs to the chunk's module;
-- if a block is applied to a specialized chunk,
-  the block belongs to the leftmost label's module.
+In a block's content, filters, and item references
+(we will see the latter two in the following sections),
+you can refer to the block's module as `.`;
+`..` is also supported, just as `..` in a file path.
+They can be used in the middle of a path too:
+`@/module1@/.@/module2` is the same as `@/module1@/module2`.
+`.` and `..` cannot be used in block headers, and `..` cannot go above the root module.
 
 ## Scope
 
@@ -365,7 +395,7 @@ Every block can be exported or not:
 ```
 
 The property controls whether it can be seen from outside the module.
-The overriden blocks are excluded from exporting.
+Overridden blocks—those followed by a later `@=` block on the same resolved chunk or a less-specialized suffix of it—are excluded from scopes.
 A scope is all blocks a module can see. A block is in the scope of a module if,
 
 - it's in the module,
@@ -374,18 +404,6 @@ A scope is all blocks a module can see. A block is in the scope of a module if,
 
 Whether a chunk can be referred to in a scope is derived from the blocks in the scope,
 because every block declares the existence of its header.
-If the header is a specialized chunk,
-what the block declares to outside is a pair of the leftest label and the chunk.
-The chunk does not have to be in the outside scope for the outside scope to make use of the pair.
-
-Let's export a block from `module2` in the following example:
-
-```
-@<module2@/spec2@:module1@/spec1@:module@/chunk@=
-    contents
-@
-```
-
 A block's content may also declare such existence. For example:
 
 ```
@@ -410,19 +428,151 @@ int main() {
 @
 ```
 
-`@!` may appear only immediately before `@<chunk@>`; `chunk` can also be used as a block header.
-It binds the existence of the following chunk to the block.
+`@!` may appear only immediately before `@<chunk@>` (or `@<chunk@|...@>`); `chunk` can also be used as a block header.
+It binds the existence of `chunk` to the block.
 So in the example above, the exported block carries all three chunks outside the module `C structure`.
+When `chunk` is a normal chunk, it must be in the block's module;
+when `chunk` is a specialized chunk, its leftmost label must be in the block's module.
 
-The chunk after `@!` must be in the same module as the block.
-It can be a specialized chunk; in this case, we are declaring the leftmost label's existence;
-hence the leftmost label must be in the same module as the block.
+The discussion above focuses on normal chunks.
+When it comes to specialized chunks, things become more complicated.
+The core concept of litar's scope is that a scope is just a set of blocks.
+When appending a new block under a module, we face some problems like,
+which chunks it can specialize on, which chunks it can refer to.
+We look for answers of these problems in this set of blocks.
+
+Let's look at the example `C structure` above again.
+This time, we are going to specialize it under another module `Hello`.
+
+```
+@<Hello@/main.c@=
+@<main@:C structure@/C program@>
+@
+
+@<Hello@/main@:C structure@/includes@+
+#include <stdio.h>
+@
+
+@<Hello@/main@:C structure@/main body@=
+printf("Hello");
+@
+```
+
+Why can I refer to `Hello@/main@:C structure@/C program`
+when there is not an explicit clue for its existence?
+The answer is that litar infers its existence from blocks applied to
+`C structure@/C program`, `Hello@/main@:C structure@/includes`, and `Hello@/main@:C structure@/main body`:
+
+1. there are blocks applied under label `Hello@/main`;
+2. in these blocks, there are two chunks specialized, `C structure@/includes` and `C structure@/main body`;
+3. there are blocks showing that the chunks are contained in `C structure@/C program`,
+   and specialization on `C structure@/C program` can propagate to them;
+4. `Hello@/main` must be attached to `C structure@/C program` directly to make sure label usage consistency;
+5. there is `Hello@/main@:C structure@/C program`.
+
+Let's see another example to show the capability of litar's inference engine:
+
+```
+@<C structure@/cli@:C structure@/includes@+
+#include <stdio.h>
+@
+
+@<Hello@/main.c@=
+@<main@:C structure@/C program@>
+@
+
+@<Hello@/main@:C structure@/cli@:C structure@/main body@=
+printf("Hello");
+@
+```
+
+We specialize `C structure@/C program` first to move common header files under label `C structure@/cli`;
+then based on the specialized chunk, we build `Hello@/main.c`.
+
+The process to infer the existence of `Hello@/main@:C structure@/C program`:
+
+1. there is a block applied under label `Hello@/main`;
+2. there is a chunk specialized, `C structure@/cli@:C structure@/main body`;
+3. we know there's `C structure@/cli@:C structure@/C program` (by the same steps from previous example);
+4. `Hello@/main` must be attached to `C structure@/cli` for all three chunks,
+   `C structure@/C program`, `C structure@/includes`, and `C structure@/main body`;
+5. there's `Hello@/main@:C structure@/C program`,
+   and it's equivalent to `Hello@/main@:C structure@/cli@:C structure@/C program`.
+
+Sometimes every slot of a template already has a default block,
+so a specialization applies no slot blocks of its own:
+
+```
+@<Hello@/empty.c@=
+@<empty@:C structure@/C program@>
+@
+```
+
+Because `@<empty@:C structure@/C program@>` appears inside a block of `Hello`
+and its leftmost label `Hello@/empty` belongs to that same module `Hello`,
+litar instantiates `Hello@/empty@:C structure@/C program` directly in `Hello`'s scope
+and propagates `Hello@/empty` downward to the template's slots.
+This own-module instantiation applies only to blocks of the current module or its ancestors,
+so an exported block does not accidentally export internal specializations referenced in its body;
+to export a preset that has no exported header blocks of its own
+(for example, a zero-block preset or one whose slot blocks end with `@.`),
+mark the reference with `@!`, such as `@!@<.@/preset@:C structure@/C program@>`.
+
+In general, for a module `M` and its visible block set `Scope(M)`,
+litar infers which chunks exist in `Scope(M)` in four steps:
+
+1. **Collect base chunks**: gather every ordinary chunk (excluding `.meta` and file chunks)
+   declared by an unspecialized block header or an unspecialized `@!@<B...@>` in `Scope(M)`.
+2. **Close explicit specializations**: close specialization chains to a fixed point using blocks in `Scope(M)`
+   (recording a conflict rather than propagating further if `(L, B)` already has a different chain or the chain repeats a label;
+   here a reference `B` resolves to `B` if `B` is a base chunk in `Scope(M)`,
+   `K@:B` resolves to `Chain @: B` if `B` is in `Scope(M)` and `(K, B)` has chain `Chain`,
+   and `K@:Rest`, with `Rest` itself specialized, resolves to `(K @: R_chain) @: B`
+   if `Rest` resolves to `R_chain @: B` and `(K, B)` has chain `K @: R_chain`):
+   - *explicit headers and `@!`*: for each specialized block header or `@!` declaration
+     `L@:Target` in `Scope(M)` whose `Target` resolves in `Scope(M)` to `T_chain @: B`
+     (with empty `T_chain` when `Target` is an unspecialized base chunk `B`),
+     assign `(L, B)` the chain `L @: T_chain`;
+   - *upward unspecialized containment* (after saturating the rule above): if `(L, C)` has chain `Chain`
+     and an unspecialized block `@<P@=` or `@<P@+` in `Scope(M)`—not followed by a later `@=` block on `P`
+     in `Scope(M)` with leftmost label `L` or resolved header chain a suffix of `Chain`—contains an unspecialized
+     reference `@<C...@>` without `@\`` (not a `@|filter`), assign `(L, P)` the chain `Chain`;
+   - *downward propagation* (after saturating the two rules above): if `(L, P)` has chain `Chain`,
+     consider the effective matching blocks of `Chain @: P` in `Scope(M)`—those blocks in `Scope(M)`
+     applied to `P` whose resolved header chain `H` is a suffix of `Chain` (including empty `H` on
+     unspecialized `@<P@=` or `@<P@+`), discarding any preceded by a later matching `@=` block.
+     For each such effective block where `H` is a proper suffix of `Chain` (`Chain = R @: H` with `R` non-empty),
+     propagate each non-empty suffix `R'` of `R` to every chunk reference without `@\`` in that block
+     (not `@|filter`s) whose base chunk `C` is in `Scope(M)`—assigning `(leftmost(R'), C)` chain `R'`
+     on an unspecialized `@<C...@>`, or `R' @: S_chain` on a specialized `@<S...@>`
+     that resolves in `Scope(M)` to `S_chain @: C`.
+3. **Instantiate own-module references**: inside blocks in `Scope(M)` belonging to module `N`
+   (where `N` is `M` or an ancestor of `M`), consider specialized references `@<N@/L@:Target...@>`
+   and specialized filters `@|N@/L@:Target...` whose leftmost label `N@/L` belongs to `N`:
+   - first, repeatedly instantiate all candidates whose `Target` is itself specialized and already resolves
+     in `Scope(M)` to `T_chain @: B` whenever `(N@/L, B)` had no chain prior to that pass
+     (assigning `N@/L @: T_chain` and closing under Step 2), until no more apply;
+   - next, for candidates whose `Target` is an unspecialized base chunk `B` in `Scope(M)`,
+     process base chunks `B` outermost-first along the unspecialized propagation graph of `Scope(M)`
+     (where `P` precedes `C` whenever propagating a fresh label on unspecialized `P` under Step 2 reaches `C`,
+     condensing any cycle into a single tier),
+     instantiating `(N@/L, B)` with chain `N@/L` whenever `(N@/L, B)` had no chain prior to `B`'s tier,
+     closing under Step 2, and re-running the specialized-`Target` pass if new specializations become resolvable.
+4. **Validate**: every `(label, base chunk)` in `Scope(M)` must have a unique specialization chain
+   (and any two scopes that both assign a chain to `(label, base chunk)` must assign the same chain);
+   every non-overridden block belonging to `M` is then checked lexically against `Scope(M)`:
+   unspecialized headers declare ordinary chunks, file chunks, or `.meta`,
+   while specialized headers `L@:Target` require `Target` to resolve in `Scope(M)` to `T_chain @: B`
+   and `(L, B)` to have chain `L @: T_chain`;
+   every chunk reference in `@<...@>` (when non-empty before `@|`) and `@!@<...@>`
+   (requiring `@!@<L@:Target...@>` to satisfy the specialized-header rule too),
+   and every filter chunk reference in `@|...`, must resolve in `Scope(M)`.
 
 For a large template, we may want to divide it further.
 In this case, if we hide the intermediate helpers,
 the `@!` marked chunks will be hidden too.
 So export the intermediate helpers too,
-because we need these blocks to build a complete context to study about the template.
+because we need these blocks to build a complete context to study the template.
 
 We evaluate a chunk's content by evaluating its effective blocks,
 and each block evaluates lexically;
@@ -455,6 +605,13 @@ Thus `submodule` is exported outside `module`,
 so the scope of `chunk` can see `module@/submodule`;
 because `module@/submodule@/chunk` is exported outside `submodule` too,
 `chunk` is able to refer to `module@/submodule@/chunk`.
+In general, when a submodule's `.meta` sets `"exported": true`,
+blocks exported from that submodule are also exported from its parent module,
+recursively up any chain of `"exported": true` submodules.
+`.meta` is set only with `@=` (it cannot be extended with `@+`, specialized, filtered, referred to, or contain chunk references),
+its effective `@=` block applies regardless of whether that block ends with `@` or `@.`,
+and its content must be a literal JSON object
+(`"description"` defaults to `""`, and `"exported"` defaults to `false`).
 
 ## Filter
 
@@ -487,6 +644,7 @@ Filter and pipe are borrowed directly from the context of Unix shell.
 
 Filters are scripts whose first line is a shebang,
 so litar can support all script languages without extra effort.
+A missing shebang or a non-zero exit status from a filter causes evaluation to fail.
 
 Filters can also be attached to a block. The following program prints the same as the above.
 
@@ -521,9 +679,9 @@ how to decide what files a filter can access, etc.
 
 The rule of evaluation is completed now that filters are introduced.
 Here is a little addition: evaluation also keeps indentation.
-If only spaces and tabs precede a reference (including `@!@<...@>`) on its line,
+If only spaces and tabs precede a reference (including `@!@<...@>`, `@\`@<...@>`) on its line,
 the content replacing it is indented at the same level:
-each of its lines after the first is preceded by the same spaces and tabs.
+each of its non-empty lines after the first is preceded by the same spaces and tabs.
 This little tuning makes the evaluation more intuitive,
 and makes programming an indentation-based language, Python for instance, less painful.
 
@@ -558,11 +716,13 @@ int times;
 `@?` means that this block defines the item,
 `@~` means that this block refers to the item.
 When using `@?` to define an item, you cannot specify the module of that item;
-it belongs to the module of the chunk that this block is applied to.
+it belongs to the block's module.
+When `@~` omits the module path, it refers to the root module (`.` and `..` refer to the block's module and its parent).
 A block may carry several items, each introduced by `@?` or `@~`.
 
 The visibility of an item is bound to the block where it is defined;
-a block must be able to see that defining block to refer to the item.
+a block must be able to see a defining (`@?`) block for the item in its scope to refer to the item,
+otherwise litar reports an error.
 
 ## File System
 
@@ -600,10 +760,14 @@ printf("Hello, world!\n");
 ```
 
 There is a file in this example, "hello.c".
-A file is also a chunk; it can be modularized,
-but it cannot be specialized, extended with `@+`, or contained by other chunks.
+A file is also a chunk; it shares the chunk namespace of its module with ordinary chunks
+(so an ordinary chunk and a file chunk in the same module cannot share a name, and a file cannot use `.meta`).
+It can be modularized and overridden by a later `@=` file block with the same module and file path,
+but it cannot be specialized, extended with `@+`, contained by other chunks, or used as a filter.
+A file path is a relative `/`-separated path without empty, `.`, or `..` segments.
 It's also different from ordinary chunks in handling name conflicts:
-there is a conflict when any two distinct file chunks are in the same scope and have the same file path.
+there is a conflict when any two distinct files (or mapped directories) in the same scope have the same path,
+or when one's path is a directory prefix of another's.
 
 ## Invocation
 
@@ -637,7 +801,14 @@ int main()
 ```
 
 Invocations specify which files they can see using file expressions.
-litar searches for files inside the scope of the module of the chunk being applied to.
+litar searches for files inside the scope of the evaluated chunk.
+Whether a filter is attached to a block or to a reference inside a block,
+the evaluated chunk is the chunk whose effective block invokes the filter;
+its scope is that chunk's module's scope if unspecialized,
+or its leftmost label's module's scope if specialized.
+If the evaluated chunk is a specialized chunk
+and it refers to files from other modules than the leftmost label's module,
+to make it work properly, export the files.
 
 ```
 @<list files@=#!/bin/sh
@@ -654,15 +825,14 @@ The expressions support basic set operations. By default, an invocation cannot s
 For example, "@+dir@-dir/subdir@+file1@+file2@-file3" is every file under
 `dir` except the files under `dir/subdir`, plus `file1` and `file2`, except `file3`.
 `@+` and `@-` are evaluated left to right. `@+/` adds all files; `@-/` resets the view to empty.
-litar will report an error if it does not find the specified file.
+litar will report an error if a specified path (other than `/`) matches neither a file (or mapped directory) nor a directory prefix of one in that scope.
 
 litar calculates final files using lazy evaluation; the calculation happens just before the invocation.
 After the calculation, litar mounts a FUSE filesystem and runs the filter under the mountpoint.
-The FUSE filesystem behaves as an overlay filesystem that consists of three layers:
+The FUSE filesystem behaves as an overlay filesystem that consists of two layers:
 
-- the highest layer is read-only archive files;
-- the middle layer is mapped files that we will see later;
-- the lowest layer is a temporary directory created by litar to handle unplaced writings.
+- the upper layer is read-only archive files, together with  mapped files and directories that we will see later;
+- the lower layer is a temporary directory created by litar to handle unplaced writings.
 
 In the end, litar shall notice and provide helpful information if a circular dependency occurs.
 Users can use the information to limit the files that an invocation depends on.
@@ -1123,7 +1293,8 @@ to the FUSE filesystem created when an invocation happens.
             "mappings": [
                 {
                     "path": "module@/data/samples.txt",
-                    "origin": "./samples.txt"
+                    "origin": "./samples.txt",
+                    "exported": false
                 }
             ],
             "base": []
@@ -1134,10 +1305,18 @@ to the FUSE filesystem created when an invocation happens.
 
 The example above adds a file `data/samples.txt` under `module` to the node;
 the permissions and content of the file are the same as `./samples.txt` relative to the composer file.
-A child keeps its base's mappings and can add more.
+In `"path"`, the `<module>@/` prefix may be omitted (defaulting to the root module, without `.` or `..`),
+`"exported"` defaults to `false` when omitted,
+and `"origin"` may name either a file or a directory
+(a trailing `/` on `"path"` also designates a directory mapping and is stripped from the relative path;
+a mapped directory is mounted and selected in `@+`/`@-` as a unit under the mapping's module and `"exported"` setting).
+Mapped files and directories participate in module scopes and path conflict checking in the same way as archive file chunks.
+A child keeps its base's mappings and can add more
+(a child mapping with the same module and path overrides the inherited one).
 
 The organization of compositions can mimic branching like nodes,
 but the purpose of using several compositions rather than one big composition
 is to control who may modify which nodes.
-Applying a block to a node in the ground composition is forbidden.
+Applying a block to a node in the ground composition is forbidden,
+and mappings in the ground composition are read-only.
 

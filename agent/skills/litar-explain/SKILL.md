@@ -1,6 +1,6 @@
 ---
 name: litar-explain
-description: Explain an item, chunk, or file of a litar composition by locating the blocks that define and use it through the litar MCP server, then describing what it does and how it connects to its neighbours. Use when the user asks to explain, describe, or walk through an item (such as `Project@/litar@/Go@/functions@/litar.run`), a chunk, or a generated file in a litar composition.
+description: Explain an item, chunk, or file of a litar composition by locating the blocks that define and use it through the litar MCP server, then describing what it does and how it connects to its neighbours. Use when the user asks to explain, describe, or walk through an item (such as `Project@/litar@/function-litar.Main`), a chunk, or a generated file in a litar composition.
 ---
 
 # Explaining litar items
@@ -14,9 +14,10 @@ Item paths: Items in [style.md](../references/style.md).
 1. **Load.** Read `list://composition`; if the composition is missing,
    `import_composition` its directory and keep the ref it returns.
 2. **Pick the node.** `tree://node/{c}`; use the leaf node unless the user names one.
-3. **Find the item.** `tree://item/{c}/{n}` and walk `owner → kind → name`
-   (e.g. `Project` → `litar` → `Go` → `functions` → `litar.run`).
-   Its description comes from an `Index@/…` block.
+3. **Find the item.** `tree://item/{c}/{n}` and walk its owning module path to the `<kind>-<name>` leaf
+   (e.g. `Project` → `litar` → `function-litar.Main`).
+   Module branch descriptions come from `<Module>@/.meta` blocks, and item details live in the prose
+   comment of the defining `@?` block.
 4. **Get its blocks.** `blocks://refer/{c}/{n}/{item}` lists every block carrying it;
    `blocks://define/{c}/{n}/{item}` lists the definition, marked `@?`. Where no block is marked,
    the block whose code defines the item is the definition. The others are its users.

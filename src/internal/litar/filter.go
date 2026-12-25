@@ -8,31 +8,13 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 )
 
-type catFile struct {
-	sets       map[string]struct{}
-	executable bool
-	archive    bool
-	mapping    bool
-	// dir is set for a mapping of a directory.
-	dir    bool
-	origin string
-	// readOnly is set for a mapping of the ground.
-	readOnly bool
-}
-
-type catalog struct {
-	order     []string
-	files     map[string]*catFile
-	conflicts map[string]bool
-}
-
 type viewFile struct {
+	module     ModulePath
 	path       string
 	executable bool
 	origin     string
@@ -46,74 +28,55 @@ type viewFile struct {
 	ino uint64
 }
 
-func (c *catalog) apply(ops []ViewOp) ([]viewFile, error) {
-	in := map[string]bool{}
-	var order []string
-	add := func(path string) error {
-		if err := validFilePath(path); err != nil {
-			return err
-		}
-		f := c.files[path]
-		if f == nil || (!f.archive && !f.mapping) {
-			return fmt.Errorf("file '%s' is not defined", path)
-		}
-		if f.archive && f.mapping || c.conflicts[path] {
-			return fmt.Errorf("file '%s' is defined as both an archive file and a mapping", path)
-		}
-		if !in[path] {
-			in[path] = true
-			order = append(order, path)
-		}
-		return nil
+func (s *scopeState) applyView(ops []ViewOp) ([]viewFile, error) {
+	if s.fileConflict != nil {
+		return nil, s.fileConflict
 	}
+	selected := map[string]bool{}
 	for _, op := range ops {
-		switch op.Kind {
-		case AddSet:
-			name := string(op.Name)
-			for _, path := range c.order {
-				f := c.files[path]
-				if _, ok := f.sets[name]; !ok {
-					continue
+		arg := string(op.Name)
+		if arg == "/" {
+			if op.Kind == ViewAdd {
+				for _, sf := range s.files {
+					selected[sf.path] = true
 				}
-				if err := add(path); err != nil {
-					return nil, err
+			} else {
+				clear(selected)
+			}
+			continue
+		}
+		if err := validFilePath(arg); err != nil {
+			return nil, err
+		}
+		matched := 0
+		prefix := arg + "/"
+		for _, sf := range s.files {
+			if sf.path == arg || strings.HasPrefix(sf.path, prefix) {
+				matched++
+				if op.Kind == ViewAdd {
+					selected[sf.path] = true
+				} else {
+					delete(selected, sf.path)
 				}
 			}
-		case SubSet:
-			name := string(op.Name)
-			for _, path := range c.order {
-				f := c.files[path]
-				if _, ok := f.sets[name]; ok {
-					delete(in, path)
-				}
-			}
-		case AddFile:
-			if err := add(string(op.Name)); err != nil {
-				return nil, err
-			}
-		case DelFile:
-			path := string(op.Name)
-			if err := validFilePath(path); err != nil {
-				return nil, err
-			}
-			delete(in, path)
+		}
+		if matched == 0 {
+			return nil, fmt.Errorf("file '%s' is not defined", arg)
 		}
 	}
 	var out []viewFile
-	seen := map[string]bool{}
-	for _, path := range order {
-		if !in[path] || seen[path] {
+	for _, sf := range s.files {
+		if !selected[sf.path] {
 			continue
 		}
-		seen[path] = true
-		f := c.files[path]
 		out = append(out, viewFile{
-			path:       path,
-			executable: f.executable && f.archive,
-			origin:     f.origin,
-			archive:    f.archive,
-			dir:        f.dir && !f.archive,
-			readOnly:   f.readOnly,
+			module:     sf.module,
+			path:       sf.path,
+			executable: sf.executable && sf.archive,
+			origin:     sf.origin,
+			archive:    sf.archive,
+			dir:        sf.dir && !sf.archive,
+			readOnly:   sf.readOnly,
 		})
 	}
 	return out, nil
@@ -121,70 +84,44 @@ func (c *catalog) apply(ops []ViewOp) ([]viewFile, error) {
 
 func (e *Evaluator) tangle(files []viewFile) error {
 	for i := range files {
-		var (
-			data []byte
-			err  error
-		)
 		switch {
 		case files[i].archive:
-			data, err = e.readChunk(Name(files[i].path))
-		case files[i].dir && files[i].readOnly:
+			data, err := e.readFileChunk(files[i].module, Name(files[i].path))
+			if err != nil {
+				return err
+			}
+			files[i].body = data
 		case files[i].dir:
-			if err = os.MkdirAll(files[i].origin, 0o755); err != nil {
+			st, statErr := os.Stat(files[i].origin)
+			if statErr == nil && !st.IsDir() {
+				err := fmt.Errorf("'%s' is not a directory", files[i].origin)
+				e.noteErr(err)
+				return err
+			}
+			if files[i].readOnly {
+				if statErr != nil {
+					err := fmt.Errorf("could not read '%s'", files[i].origin)
+					e.noteErr(err)
+					return err
+				}
+			} else if err := os.MkdirAll(files[i].origin, 0o755); err != nil {
 				err = fmt.Errorf("could not create '%s'", files[i].origin)
 				e.noteErr(err)
+				return err
 			}
 		default:
-			data, err = os.ReadFile(files[i].origin)
+			st, err := os.Stat(files[i].origin)
 			if err != nil {
 				err = fmt.Errorf("could not read '%s'", files[i].origin)
 				e.noteErr(err)
+				return err
+			}
+			if st.IsDir() {
+				files[i].dir = true
 			}
 		}
-		if err != nil {
-			return err
-		}
-		files[i].body = data
 	}
 	return nil
-}
-
-func (c *catalog) file(path string) *catFile {
-	if f := c.files[path]; f != nil {
-		return f
-	}
-	for dir, f := range c.files {
-		rest, ok := strings.CutPrefix(path, dir+"/")
-		if ok && f.dir && !f.archive {
-			return &catFile{mapping: true, origin: filepath.Join(f.origin, filepath.FromSlash(rest))}
-		}
-	}
-	return nil
-}
-
-func (c *catalog) allFiles() ([]viewFile, error) {
-	var out []viewFile
-	for _, path := range c.order {
-		if err := validFilePath(path); err != nil {
-			return nil, err
-		}
-		f := c.files[path]
-		if f == nil || (!f.archive && !f.mapping) {
-			continue
-		}
-		if f.archive && f.mapping || c.conflicts[path] {
-			return nil, fmt.Errorf("file '%s' is defined as both an archive file and a mapping", path)
-		}
-		out = append(out, viewFile{
-			path:       path,
-			executable: f.executable && f.archive,
-			origin:     f.origin,
-			archive:    f.archive,
-			dir:        f.dir && !f.archive,
-			readOnly:   f.readOnly,
-		})
-	}
-	return out, nil
 }
 
 func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
@@ -197,7 +134,10 @@ func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr i
 			fc.close()
 		}
 	}()
-	files, err := e.cat.allFiles()
+	if e.na.err != nil {
+		return 1, e.na.err
+	}
+	files, err := e.na.scopeFor(nil).applyView([]ViewOp{{Kind: ViewAdd, Name: "/"}})
 	if err != nil {
 		return 1, err
 	}
@@ -226,48 +166,6 @@ func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr i
 		return 1, err
 	}
 	return 0, nil
-}
-
-func buildCatalog(chain []Block, mappings []Mapping) *catalog {
-	c := &catalog{
-		files:     map[string]*catFile{},
-		conflicts: map[string]bool{},
-	}
-	touch := func(path string) *catFile {
-		f := c.files[path]
-		if f == nil {
-			f = &catFile{sets: map[string]struct{}{}}
-			c.files[path] = f
-			c.order = append(c.order, path)
-		}
-		return f
-	}
-	for _, b := range chain {
-		if !b.IsFile {
-			continue
-		}
-		f := touch(string(b.Path))
-		f.archive = true
-		f.executable = b.Executable
-		for _, set := range b.Sets {
-			f.sets[string(set)] = struct{}{}
-		}
-	}
-	for _, m := range mappings {
-		path, dir := strings.CutSuffix(m.Path, "/")
-		f := touch(path)
-		if f.archive {
-			c.conflicts[path] = true
-		}
-		f.mapping = true
-		f.dir = dir
-		f.origin = m.Origin
-		f.readOnly = m.ReadOnly
-		for _, set := range m.FileSet {
-			f.sets[set] = struct{}{}
-		}
-	}
-	return c
 }
 
 func validFilePath(p string) error {
@@ -329,12 +227,12 @@ func stripCR(s string) string {
 	return s
 }
 
-func executeFilter(ev *Evaluator, script, input string, ref ChunkRef, view []ViewOp) (string, error) {
+func executeFilter(ev *Evaluator, script, input, filterName string, evalMod ModulePath, view []ViewOp) (string, error) {
 	interp, arg, hasArg, ok := parseShebang(script)
 	if !ok {
-		return "", fmt.Errorf("filter '%s' has no shebang", ref.String())
+		return "", fmt.Errorf("filter '%s' has no shebang", filterName)
 	}
-	files, err := ev.cat.apply(view)
+	files, err := ev.na.scopeFor(evalMod).applyView(view)
 	if err != nil {
 		return "", err
 	}
@@ -350,18 +248,18 @@ func executeFilter(ev *Evaluator, script, input string, ref ChunkRef, view []Vie
 	var scriptPath string
 	scriptFile, err := os.CreateTemp("", "litar-script-*")
 	if err != nil {
-		return "", fmt.Errorf("filter '%s' exited with status 1", ref.String())
+		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
 	}
 	scriptPath = scriptFile.Name()
 	if _, err := scriptFile.WriteString(script); err != nil {
 		scriptFile.Close()
 		os.Remove(scriptPath)
-		return "", fmt.Errorf("filter '%s' exited with status 1", ref.String())
+		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
 	}
 	scriptFile.Close()
 	defer os.Remove(scriptPath)
 
-	slot := viewSlotKey(ev.composer, ev.node, ref, view, files)
+	slot := viewSlotKey(ev.composer, ev.node, filterName, evalMod, view, files)
 	mnt, err := ev.mountView(slot, files)
 	if err != nil {
 		return "", err
@@ -384,18 +282,18 @@ func executeFilter(ev *Evaluator, script, input string, ref ChunkRef, view []Vie
 	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
-		return "", fmt.Errorf("filter '%s' exited with status 1", ref.String())
+		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
-		return "", fmt.Errorf("filter '%s' exited with status 1", ref.String())
+		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
 	}
 	if err := cmd.Start(); err != nil {
 		code := 1
 		if os.IsNotExist(err) {
 			code = 127
 		}
-		return "", fmt.Errorf("filter '%s' exited with status %d", ref.String(), code)
+		return "", fmt.Errorf("filter '%s' exited with status %d", filterName, code)
 	}
 	var out bytes.Buffer
 	copyDone := make(chan struct{})
@@ -408,7 +306,7 @@ func executeFilter(ev *Evaluator, script, input string, ref ChunkRef, view []Vie
 	waitErr := cmd.Wait()
 	<-copyDone
 	if waitErr != nil {
-		return "", fmt.Errorf("filter '%s' exited with status %d", ref.String(), exitStatus(waitErr))
+		return "", fmt.Errorf("filter '%s' exited with status %d", filterName, exitStatus(waitErr))
 	}
 	if keyed && stderr.n == 0 {
 		writeCachedOutput(key, out.String())
@@ -431,10 +329,11 @@ func exitStatus(err error) int {
 	return code
 }
 
-func viewSlotKey(composer, node string, ref ChunkRef, view []ViewOp, files []viewFile) string {
+func viewSlotKey(composer, node, filterName string, evalMod ModulePath, view []ViewOp, files []viewFile) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "litar view 1\n%d:%s\n%d:%s\n%d:%s\n",
-		len(composer), composer, len(node), node, len(ref.String()), ref.String())
+	modStr := formatModule(evalMod)
+	fmt.Fprintf(h, "litar view 2\n%d:%s\n%d:%s\n%d:%s\n%d:%s\n",
+		len(composer), composer, len(node), node, len(filterName), filterName, len(modStr), modStr)
 	for _, op := range view {
 		fmt.Fprintf(h, "%d:%d:%s\n", op.Kind, len(op.Name), op.Name)
 	}
@@ -449,7 +348,7 @@ func viewSlotKey(composer, node string, ref ChunkRef, view []ViewOp, files []vie
 
 func commandSlotKey(composer, node string, files []viewFile) string {
 	h := sha256.New()
-	fmt.Fprintf(h, "litar command 1\n%d:%s\n%d:%s\n",
+	fmt.Fprintf(h, "litar command 2\n%d:%s\n%d:%s\n",
 		len(composer), composer, len(node), node)
 	for _, f := range files {
 		if !f.archive {

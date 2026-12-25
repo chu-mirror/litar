@@ -5,27 +5,19 @@
         {
             "name": "Litar",
             "archive": "litar.la",
-            "description": "The litar tool: archive parser, composer, evaluator, filters, CLI, FUSE view, and MCP server, with its unit tests and build files.",
+            "description": "The litar tool: archive parser, scope analyzer, composer, evaluator, filters, CLI, FUSE view, and MCP server, with its unit tests and build files.",
             "mappings": [
                 {
                     "path": "litar/mod/",
-                    "fileset": [
-                        "go module"
-                    ],
-                    "origin": "mod"
+                    "origin": "mod",
+                    "exported": true
                 },
                 {
-                    "path": "litar/internal/litar/testdata/examples/",
-                    "fileset": [
-                        "test data"
-                    ],
+                    "path": "Project@/litar@/Tests@/litar/internal/litar/testdata/examples/",
                     "origin": "../examples"
                 },
                 {
-                    "path": "litar/internal/litar/testdata/grounds/standard/",
-                    "fileset": [
-                        "test data"
-                    ],
+                    "path": "Project@/litar@/Tests@/litar/internal/litar/testdata/grounds/standard/",
                     "origin": "../standard"
                 }
             ],
@@ -39,17 +31,11 @@
             "description": "Map the build directories of the repository, write the binaries and the source tree into them, and run the tests on them.",
             "mappings": [
                 {
-                    "path": "litar/bin/",
-                    "fileset": [
-                        "binaries"
-                    ],
+                    "path": "Project@/litar@/litar/bin/",
                     "origin": "../bin"
                 },
                 {
-                    "path": "litar/src/",
-                    "fileset": [
-                        "source tree"
-                    ],
+                    "path": "Project@/litar@/Build@/litar/src/",
                     "origin": "../src"
                 }
             ],

@@ -136,11 +136,7 @@ func dispatch(world *World, node, mode, operand string, cliMaps []Mapping, stder
 			return "", err
 		}
 	}
-	read := world.Visible
-	if mode == "print" {
-		read = world.Chain
-	}
-	chain, err := read(node)
+	chain, err := world.Chain(node)
 	if err != nil {
 		return "", err
 	}
@@ -193,12 +189,12 @@ func parseCLIMappings(specs []string) ([]Mapping, error) {
 	}
 	out := make([]Mapping, 0, len(specs))
 	for _, spec := range specs {
-		path, origin, ok := strings.Cut(spec, "=")
-		if !ok || path == "" || origin == "" {
+		pathSpec, origin, ok := strings.Cut(spec, "=")
+		if !ok || pathSpec == "" || origin == "" {
 			return nil, fmt.Errorf("invalid mapping '%s'", spec)
 		}
-		check, _ := strings.CutSuffix(path, "/")
-		if err := validFilePath(check); err != nil {
+		mod, relPath, trailingSlash, err := ParseMappingPath(pathSpec)
+		if err != nil {
 			return nil, err
 		}
 		absOrigin, err := filepath.Abs(origin)
@@ -206,8 +202,13 @@ func parseCLIMappings(specs []string) ([]Mapping, error) {
 			return nil, err
 		}
 		out = append(out, Mapping{
-			Path:   path,
-			Origin: absOrigin,
+			PathSpec:      pathSpec,
+			Module:        mod,
+			RelPath:       relPath,
+			TrailingSlash: trailingSlash,
+			Exported:      true,
+			Origin:        absOrigin,
+			OriginSpec:    origin,
 		})
 	}
 	return out, nil

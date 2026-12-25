@@ -27,7 +27,7 @@ import (
 
 const (
 	fuseDaemonEnv    = "LITAR_FUSE_DAEMON_DIR"
-	fuseProtoVersion = 1
+	fuseProtoVersion = 6
 )
 
 var (
@@ -46,20 +46,26 @@ var (
 	_ fs.NodeMkdirer   = (*dirNode)(nil)
 	_ fs.NodeUnlinker  = (*dirNode)(nil)
 	_ fs.NodeRmdirer   = (*dirNode)(nil)
+	_ fs.NodeRenamer   = (*dirNode)(nil)
 	_ fs.NodeGetattrer = (*fileNode)(nil)
 	_ fs.NodeOpener    = (*fileNode)(nil)
 	_ fs.NodeSetattrer = (*fileNode)(nil)
 	_ fs.FileReader    = (*archiveFH)(nil)
+	_ fs.NodeGetattrer = (*mappedFileNode)(nil)
+	_ fs.NodeOpener    = (*mappedFileNode)(nil)
+	_ fs.NodeSetattrer = (*mappedFileNode)(nil)
 	_ fs.NodeGetattrer = (*overlayNode)(nil)
 	_ fs.NodeOpener    = (*overlayNode)(nil)
+	_ fs.NodeSetattrer = (*overlayNode)(nil)
 )
 
 type ventry struct {
 	file *viewFile
 	dir  *vdir
-	// host is the origin of a mapped directory, and ino its inode number;
+	// host is the origin of a mapped file or directory, and ino its inode number;
 	// readOnly is set when the mapping belongs to the ground.
 	host     string
+	isDir    bool
 	ino      uint64
 	readOnly bool
 }
@@ -89,6 +95,13 @@ type dirNode struct {
 type fileNode struct {
 	fs.Inode
 	file *viewFile
+}
+
+type mappedFileNode struct {
+	fs.Inode
+	host     string
+	ino      uint64
+	readOnly bool
 }
 
 type overlayNode struct {
@@ -209,6 +222,17 @@ func (d *dirNode) lookupHost(ctx context.Context, ch *ventry, out *fuse.EntryOut
 	}
 	out.Attr.FromStat(&st)
 	out.Attr.Ino = ch.ino
+	if ch.readOnly {
+		out.Attr.Mode &^= 0o222
+	}
+	if !ch.isDir {
+		mode := uint32(st.Mode) & syscall.S_IFMT
+		if mode == 0 {
+			mode = syscall.S_IFREG
+		}
+		node := &mappedFileNode{host: ch.host, ino: ch.ino, readOnly: ch.readOnly}
+		return d.NewInode(ctx, node, fs.StableAttr{Mode: mode, Ino: ch.ino}), 0
+	}
 	return d.NewInode(ctx, hostNode(ch.host, ch.ino, ch.readOnly), fs.StableAttr{Mode: syscall.S_IFDIR, Ino: ch.ino}), 0
 }
 
@@ -248,17 +272,16 @@ func (d *dirNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (
 		return d.NewInode(ctx, node, fs.StableAttr{Mode: syscall.S_IFDIR, Ino: ch.dir.ino}), 0
 	}
 	host := filepath.Join(d.hostDir(), name)
-	st, err := os.Lstat(host)
-	if err != nil {
+	var st syscall.Stat_t
+	if err := syscall.Lstat(host, &st); err != nil {
 		return nil, syscall.ENOENT
 	}
-	if st.IsDir() {
+	if st.Mode&syscall.S_IFMT == syscall.S_IFDIR {
 		out.Mode = syscall.S_IFDIR | 0o755
 		node := &dirNode{rel: d.childRel(name), overlay: d.overlay}
 		return d.NewInode(ctx, node, fs.StableAttr{Mode: syscall.S_IFDIR}), 0
 	}
-	out.Mode = uint32(st.Mode())
-	out.Size = uint64(st.Size())
+	out.Attr.FromStat(&st)
 	node := &overlayNode{host: host}
 	return d.NewInode(ctx, node, fs.StableAttr{Mode: syscall.S_IFREG}), 0
 }
@@ -267,7 +290,7 @@ func (d *dirNode) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 	names := map[string]uint32{}
 	if d.spec != nil {
 		for name, ch := range d.spec.kids {
-			if ch.file != nil {
+			if ch.file != nil || (ch.host != "" && !ch.isDir) {
 				names[name] = syscall.S_IFREG
 			} else {
 				names[name] = syscall.S_IFDIR
@@ -336,7 +359,12 @@ func (d *dirNode) Create(ctx context.Context, name string, flags uint32, mode ui
 		}
 		return nil, nil, 0, syscall.EIO
 	}
-	out.Mode = syscall.S_IFREG | 0o644
+	var st syscall.Stat_t
+	if syscall.Fstat(int(fh.Fd()), &st) == nil {
+		out.Attr.FromStat(&st)
+	} else {
+		out.Mode = syscall.S_IFREG | 0o644
+	}
 	node := &overlayNode{host: host}
 	ino := d.NewInode(ctx, node, fs.StableAttr{Mode: syscall.S_IFREG})
 	return ino, fs.NewLoopbackFileFromOS(fh), 0, 0
@@ -383,6 +411,47 @@ func (d *dirNode) Rmdir(ctx context.Context, name string) syscall.Errno {
 	return 0
 }
 
+func (d *dirNode) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if flags != 0 {
+		return syscall.EINVAL
+	}
+	if d.specChild(name) != nil {
+		return syscall.EROFS
+	}
+	if _, ro := newParent.(*readOnlyNode); ro {
+		return syscall.EROFS
+	}
+	if ln, ok := newParent.(*fs.LoopbackNode); ok {
+		rel := ln.EmbeddedInode().Path(ln.RootData.RootNode.EmbeddedInode())
+		dstPath := filepath.Join(ln.RootData.Path, rel, newName)
+		if err := moveToHostPath(filepath.Join(d.hostDir(), name), dstPath); err != nil {
+			return fs.ToErrno(err)
+		}
+		if ch := d.GetChild(name); ch != nil {
+			if ov, ok := ch.Operations().(*overlayNode); ok {
+				ov.host = dstPath
+			}
+			d.RmChild(name)
+		}
+		return 0
+	}
+	dst, ok := newParent.(*dirNode)
+	if !ok {
+		return syscall.EXDEV
+	}
+	if dst.specChild(newName) != nil {
+		return syscall.EROFS
+	}
+	if err := os.MkdirAll(dst.hostDir(), 0o755); err != nil {
+		return fs.ToErrno(err)
+	}
+	if err := syscall.Rename(filepath.Join(d.hostDir(), name), filepath.Join(dst.hostDir(), newName)); err != nil {
+		return fs.ToErrno(err)
+	}
+	updateOverlayPaths(d.GetChild(name), dst.childRel(newName), dst.overlay)
+	return 0
+}
+
 func (f *fileNode) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	// The file is tangled before the process starts. Tools such as
 	// clang-format trust st_size and skip a file that looks empty.
@@ -415,28 +484,174 @@ func (h *archiveFH) Read(ctx context.Context, dest []byte, off int64) (fuse.Read
 	return fuse.ReadResultData(window(h.file.body, dest, off)), 0
 }
 
-func (o *overlayNode) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	st, err := os.Stat(o.host)
-	if err != nil {
-		return syscall.ENOENT
+func (m *mappedFileNode) fillAttr(out *fuse.AttrOut) syscall.Errno {
+	var st syscall.Stat_t
+	if err := syscall.Stat(m.host, &st); err != nil {
+		return fs.ToErrno(err)
 	}
-	out.Mode = uint32(st.Mode())
-	out.Size = uint64(st.Size())
+	out.FromStat(&st)
+	out.Ino = m.ino
+	if m.readOnly {
+		out.Mode &^= 0o222
+	}
+	return 0
+}
+
+func (m *mappedFileNode) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	if fh != nil {
+		if fga, ok := fh.(fs.FileGetattrer); ok {
+			if errno := fga.Getattr(ctx, out); errno != 0 {
+				return errno
+			}
+			out.Ino = m.ino
+			if m.readOnly {
+				out.Mode &^= 0o222
+			}
+			return 0
+		}
+	}
+	return m.fillAttr(out)
+}
+
+func (m *mappedFileNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
+	acc := flags & syscall.O_ACCMODE
+	if m.readOnly && (acc == syscall.O_WRONLY || acc == syscall.O_RDWR || flags&syscall.O_TRUNC != 0 || flags&syscall.O_APPEND != 0) {
+		return nil, 0, syscall.EROFS
+	}
+	openFlags := int(flags &^ (uint32(syscall.O_APPEND) | fuse.FMODE_EXEC))
+	fd, err := syscall.Open(m.host, openFlags, 0)
+	if err != nil {
+		return nil, 0, fs.ToErrno(err)
+	}
+	return fs.NewLoopbackFile(fd), 0, 0
+}
+
+func (m *mappedFileNode) Setattr(ctx context.Context, fh fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if m.readOnly {
+		_ = m.fillAttr(out)
+		return syscall.EROFS
+	}
+	if fsa, ok := fh.(fs.FileSetattrer); ok && fsa != nil {
+		if errno := fsa.Setattr(ctx, in, out); errno != 0 {
+			return errno
+		}
+		out.Ino = m.ino
+		return 0
+	}
+	if mode, ok := in.GetMode(); ok {
+		if err := syscall.Chmod(m.host, mode); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	if sz, ok := in.GetSize(); ok {
+		if err := os.Truncate(m.host, int64(sz)); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	mtime, mok := in.GetMTime()
+	atime, aok := in.GetATime()
+	if mok || aok {
+		var st syscall.Stat_t
+		if (!mok || !aok) && syscall.Stat(m.host, &st) == nil {
+			cur := fuse.Attr{}
+			cur.FromStat(&st)
+			if !aok {
+				atime = time.Unix(int64(cur.Atime), int64(cur.Atimensec))
+			}
+			if !mok {
+				mtime = time.Unix(int64(cur.Mtime), int64(cur.Mtimensec))
+			}
+		}
+		if err := os.Chtimes(m.host, atime, mtime); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	return m.fillAttr(out)
+}
+
+func (o *overlayNode) Getattr(ctx context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	var st syscall.Stat_t
+	if err := syscall.Stat(o.host, &st); err != nil {
+		return fs.ToErrno(err)
+	}
+	out.FromStat(&st)
 	return 0
 }
 
 func (o *overlayNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
 	// The kernel already applied the open mode. Read-write lets a
 	// later read of the same descriptor see an earlier write.
-	fh, err := os.OpenFile(o.host, os.O_RDWR, 0)
+	openFlags := os.O_RDWR
+	if flags&syscall.O_TRUNC != 0 {
+		openFlags |= os.O_TRUNC
+	}
+	fh, err := os.OpenFile(o.host, openFlags, 0)
 	if err != nil {
 		return nil, 0, syscall.EIO
 	}
 	return fs.NewLoopbackFileFromOS(fh), 0, 0
 }
 
+func (o *overlayNode) Setattr(ctx context.Context, fh fs.FileHandle, in *fuse.SetAttrIn, out *fuse.AttrOut) syscall.Errno {
+	if fsa, ok := fh.(fs.FileSetattrer); ok && fsa != nil {
+		return fsa.Setattr(ctx, in, out)
+	}
+	if mode, ok := in.GetMode(); ok {
+		if err := syscall.Chmod(o.host, mode); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	if sz, ok := in.GetSize(); ok {
+		if err := os.Truncate(o.host, int64(sz)); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	mtime, mok := in.GetMTime()
+	atime, aok := in.GetATime()
+	if mok || aok {
+		if !mok || !aok {
+			if st, err := os.Stat(o.host); err == nil {
+				if !aok {
+					atime = st.ModTime()
+				}
+				if !mok {
+					mtime = st.ModTime()
+				}
+			}
+		}
+		if err := os.Chtimes(o.host, atime, mtime); err != nil {
+			return fs.ToErrno(err)
+		}
+	}
+	return o.Getattr(ctx, fh, out)
+}
+
 func (n *readOnlyNode) WrapChild(_ context.Context, ops fs.InodeEmbedder) fs.InodeEmbedder {
 	return &readOnlyNode{ops.(*fs.LoopbackNode)}
+}
+
+func (n *readOnlyNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
+	errno := n.LoopbackNode.Getattr(ctx, f, out)
+	if errno == 0 {
+		out.Mode &^= 0o222
+	}
+	return errno
+}
+
+func (n *readOnlyNode) Statx(ctx context.Context, f fs.FileHandle, flags uint32, mask uint32, out *fuse.StatxOut) syscall.Errno {
+	errno := n.LoopbackNode.Statx(ctx, f, flags, mask, out)
+	if errno == 0 {
+		out.Mode &^= 0o222
+	}
+	return errno
+}
+
+func (n *readOnlyNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	ino, errno := n.LoopbackNode.Lookup(ctx, name, out)
+	if errno == 0 {
+		out.Mode &^= 0o222
+	}
+	return ino, errno
 }
 
 func (n *readOnlyNode) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
@@ -649,6 +864,12 @@ func (d *fuseDaemon) handleConn(conn net.Conn) {
 		case "hello":
 			if req.Version != fuseProtoVersion {
 				_ = enc.Encode(fuseResp{Error: "incompatible FUSE daemon protocol"})
+				d.mu.Lock()
+				idle := d.clients == 0 && !d.closing
+				d.mu.Unlock()
+				if idle {
+					go d.forceShutdown()
+				}
 				return
 			}
 			d.mu.Lock()
@@ -892,6 +1113,67 @@ func (d *fuseDaemon) forceShutdown() {
 	d.exitOnce.Do(func() { close(d.done) })
 }
 
+func updateOverlayPaths(ino *fs.Inode, newRel, overlay string) {
+	if ino == nil {
+		return
+	}
+	switch n := ino.Operations().(type) {
+	case *overlayNode:
+		n.host = filepath.Join(overlay, newRel)
+	case *dirNode:
+		n.rel = newRel
+	}
+	for name, child := range ino.Children() {
+		childRel := name
+		if newRel != "" {
+			childRel = newRel + "/" + name
+		}
+		updateOverlayPaths(child, childRel, overlay)
+	}
+}
+
+func moveToHostPath(srcPath, dstPath string) error {
+	if err := syscall.Rename(srcPath, dstPath); err == nil || !errors.Is(err, syscall.EXDEV) {
+		return err
+	}
+	st, err := os.Lstat(srcPath)
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return syscall.EXDEV
+	}
+	in, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	tmp, err := os.CreateTemp(filepath.Dir(dstPath), ".litar-mv-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	if _, err := io.Copy(tmp, in); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Chmod(st.Mode().Perm()); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, dstPath); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return os.Remove(srcPath)
+}
+
 func newVdir() *vdir {
 	return &vdir{kids: map[string]*ventry{}}
 }
@@ -909,8 +1191,8 @@ func buildVTree(files []viewFile, startIno uint64) (*vdir, uint64, error) {
 				if cur != nil {
 					return nil, 0, errPath(f.path)
 				}
-				if f.dir {
-					dir.kids[part] = &ventry{host: f.origin, readOnly: f.readOnly}
+				if !f.archive {
+					dir.kids[part] = &ventry{host: f.origin, isDir: f.dir, readOnly: f.readOnly}
 				} else {
 					dir.kids[part] = &ventry{file: f}
 				}
@@ -1034,7 +1316,7 @@ func dirNlink(d *vdir) uint32 {
 		return n
 	}
 	for _, ch := range d.kids {
-		if ch.dir != nil {
+		if ch.dir != nil || (ch.host != "" && ch.isDir) {
 			n++
 		}
 	}
@@ -1093,14 +1375,14 @@ func mtimeStateDir(baseDir string) string {
 }
 
 func applyTrackedMtimes(mtimeDir, slot string, files []viewFile) {
-	hasWritableDir := false
+	hasWritableMap := false
 	for _, f := range files {
-		if f.dir && !f.readOnly {
-			hasWritableDir = true
+		if !f.archive && !f.readOnly {
+			hasWritableMap = true
 			break
 		}
 	}
-	if !hasWritableDir || mtimeDir == "" {
+	if !hasWritableMap || mtimeDir == "" {
 		return
 	}
 	statePath := filepath.Join(mtimeDir, slot+".json")
@@ -1112,7 +1394,7 @@ func applyTrackedMtimes(mtimeDir, slot string, files []viewFile) {
 	next := map[string]mtimeRecord{}
 	changed := false
 	for i := range files {
-		if files[i].dir {
+		if !files[i].archive {
 			continue
 		}
 		h := sha256.New()

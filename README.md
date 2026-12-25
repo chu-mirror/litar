@@ -2,9 +2,10 @@
 
 This project proposes a system named litar,
 which is defined in [litar.md](design/litar.md):
-its Authoring section explains the construction of a litar archive,
-its Category section gives the strategy to classify chunks, items, and files,
-and its Context and Workflow sections divide a task among workers.
+its Syntax and Composing sections define the archive language and compositions—chunks,
+specialization, module scopes, items, files, filter views, and node graphs—its Authoring section
+gives principles for structuring and naming chunks, and its Category section gives the strategy to
+classify modules, chunks, items, and files.
 [implementation.md](doc/implementation.md) describes the command line tool for handling litar archives,
 including the MCP server it opens for agents.
 
@@ -89,7 +90,7 @@ so the page can do what an agent can:
   a reference that no block defines is marked. A block lists the items it defines, underlined, and the items it uses;
   an item lists the blocks defining it apart from the blocks referring to it;
 - edit: add, change, move, and delete blocks; rename and delete chunks, modules, items, and files;
-  describe chunks, files, items, nodes, and the composition; create and delete nodes;
+  describe modules, nodes, and the composition; create and delete nodes;
 - search the blocks of a node, evaluate an expression, and call any tool of the server
   from a form built from its input schema (Tools).
 
@@ -120,7 +121,7 @@ when the window gets the focus again, or with Reload.
 
 `standard/` is the standard library of litar, the ground of the other compositions here.
 It is a single node whose modules follow
-[Category](design/litar.md#category): shared filters under `Tool`, the structures of C and Go under `Language`,
+[Category](design/litar.md#category): shared filters under `Tool`, the structures of C, Go, Python, and TypeScript under `Language`,
 the command line generators under `UI@/Command Line`, and the framework Light under `Framework`.
 litar looks for a ground in the current directory, then in each directory of `$LITAR_LIBRARY`
 (a `$PATH`-style list), then in `~/.litar`, `~/.local/share/litar`,

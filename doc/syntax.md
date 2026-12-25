@@ -1,14 +1,14 @@
 # Syntax
 
-This document defines the syntax of litar archives (`.la`), the `composer.json` file,
-and command-line expressions.
-See [implementation.md](implementation.md) for the command-line options, evaluation rules,
-and MCP server.
+This document defines the syntax and static semantics of litar archives (`.la`),
+the `composer.json` file, and command-line expressions.
+See [implementation.md](implementation.md) for the command-line options, evaluator,
+FUSE filter views, and MCP server.
 
 # Scan
 
 An archive is a sequence of bytes scanned one byte at a time.
-It consists of **expressions** (blocks and files) and **comments** (all bytes outside expressions).
+It consists of **expressions** (chunk blocks and file blocks) and **comments** (all bytes outside expressions).
 Bytes at or above 128 are ordinary text.
 
 An `@` introduces a control sequence depending on the byte that follows it:
@@ -16,46 +16,50 @@ An `@` introduces a control sequence depending on the byte that follows it:
 - **Control (`@` + ASCII non-letter):** When `@` is followed by an ASCII byte outside
   `A`–`Z` and `a`–`z`, those two bytes form a control.
 - **Escape (`@@`):** Two `@` bytes represent a single literal `@`. An escape neither starts
-  nor ends an expression; inside a name or body it decodes to one `@`. To write the literal
+  nor ends an expression; inside a name, body, or comment it decodes to one `@`. To write the literal
   text `@<kept@>`, write `@@<kept@@>`.
 - **Ordinary text (`@` + letter or non-ASCII):** When `@` is followed by an ASCII letter
   (`A`–`Z`, `a`–`z`) or a byte at or above 128, both bytes stay as ordinary text.
   `@word` needs no escape.
-- **End control (`@` + whitespace or EOF):** `@` followed by a single space, tab,
+- **Exported end control (`@` + whitespace or EOF):** `@` followed by a single space, tab,
   carriage return (`\r`), or line feed (`\n`)—or a final `@` at the end of the input—closes
-  the current expression. The `@` and that single whitespace byte are consumed as the delimiter
-  and are not part of the preceding name or content. When `@` is followed by `\r\n`, `@\r` is
-  the end control and `\n` remains outside the expression.
+  an **exported** block expression. The `@` and that single whitespace byte are consumed as the
+  delimiter and are not part of the preceding name or content. When `@` is followed by `\r\n`,
+  `@\r` is the end control and `\n` remains outside the expression.
+- **Un-exported end control (`@.`):** `@.` closes an **un-exported** block expression
+  (visible only within its own module and descendant submodules).
 
 All controls are listed below:
 
 | Control | Meaning |
 | --- | --- |
 | `@@` | literal `@` |
-| `@` + space, tab, `\r`, `\n`, or EOF | end the current expression |
+| `@` + space, tab, `\r`, `\n`, or EOF | end an exported block expression |
+| `@.` | end an un-exported block expression |
 | `@<` | start a block header, or start a chunk reference in a body |
+| `@[` | start a regular file block header |
+| `@(` | start an executable file block header |
 | `@>` | end a chunk reference in a body |
 | `@=` | set (replace) a chunk or define a file |
-| `@+` | extend (append to) a chunk, or add a file set in a view |
-| `@-` | subtract a file set in a view |
-| `@/` | separate module path components, separate module from chunk, or separate item path components |
+| `@+` | extend (append to) a chunk, or add a file/directory path prefix in a view |
+| `@-` | subtract a file/directory path prefix in a view |
+| `@/` | separate module path components, or separate module from label, chunk, file, or item |
 | `@:` | attach a specialization label |
 | <code>@&#124;</code> | start a filter pipeline or separate filters |
 | `@~` | attach an item the block refers to |
-| `@?` | attach an item the block defines |
-| `` @` `` | declare file-set membership on a file |
-| `@,` | add a single file in a view |
-| `@!` | remove a single file in a view |
+| `@?` | attach an item the block defines (bound to the block's module) |
+| `@!` | immediately before `@<`: declare the existence of the referenced chunk in the block's module |
+| `` @` `` | immediately before `@<`: stop specialization propagation into that reference |
 
 At the top level of an archive:
 
-- `@<` starts a block expression;
-- `@[` starts a regular file expression;
-- `@(` starts an executable file expression;
+- `@<` starts a chunk block expression;
+- `@[` starts a regular file block expression;
+- `@(` starts an executable file block expression;
 - `@@` is literal `@` in a comment.
 
-Any other control at the top level (such as a bare `@|`, `@~`, `@?`, or end control) is an error.
-To write `@<`, `@[`, or `@(` inside a comment, escape the `@` (for example, `@@<`).
+Any other control at the top level (such as a bare `@|`, `@~`, `@?`, `@.`, or end control) is an error.
+To write `@<`, `@[`, `@(`, or any other `@` control inside a comment, escape the `@` (for example, `@@<` or `@@=`).
 
 # Names
 
@@ -70,365 +74,283 @@ and `@< @@ @=` names the chunk `@`.
 
 A name that is empty after trimming is an **empty name**.
 Empty names are an error for labels, module components, chunk names, filter names, file paths,
-file-set names, and item components, with two exceptions:
+view paths, and items, with two exceptions:
 
-- a leading `@/` in a qualified name, which explicitly names the root module;
+- a leading `@/` in a module path (such as `@/chunk`, `@/label@:...`, or `Mod@/a@:@/b@:...`),
+  which explicitly names the root module `/`;
 - an omitted chunk name in a filtered reference (`@<@|filter@>`), which passes empty input
   to the pipeline.
 
-# Qualified name
+# Modules and qualified names
 
-A **qualified name** identifies a chunk, optionally specialized by labels and placed in a module:
+Modules form a directory-like tree. Both chunks and specialization labels belong to modules:
 
 ```
-label2@:label1@:module@/submodule@/chunk
+ModA@/label2@:label1@:ModB@/Sub@/chunk
 ```
 
-It has three parts, in order:
+A **qualified name** consists of:
 
-1. **Labels (optional):** Zero or more names, each followed by `@:`. The leftmost label is
-   the most specific specialization. Labels must come before the module path; a `@:` after
-   `@/` is an error.
-2. **Module path (optional):** Zero or more module names separated by `@/`, followed by `@/`.
-3. **Chunk name:** The final name.
+1. **Labels (optional):** Zero or more modularized labels `[ModulePath@/]labelName`, each followed
+   by `@:`. The leftmost label is the most specific specialization.
+2. **Base chunk:** `[ModulePath@/]chunkName`.
 
-Modules form a directory-like tree in which modules are directories and chunks are files:
+## Module omission rules
 
-- The root module is written `/`.
-- Omitting `@/` (as in `chunk` or `label@:chunk`) places the chunk in the root module.
-- A leading `@/` (as in `@/chunk` or `label@:@/module@/chunk`) also names the root module
-  explicitly. Any other empty module component is an error.
+- **Chunk module:** Omitting `@/` before the chunk name (as in `chunk` or `Mod@/label@:chunk`)
+  places the base chunk in the root module `/`. A leading `@/` (as in `@/chunk`) also names `/`.
+- **Label modules in a block header:**
+  - If the first (leftmost) label omits `@/`, its module is the root module `/`.
+  - Any subsequent label that omits `@/` inherits the module of the **immediately preceding label**
+    (so in `@<Project@/app@/cli@:common@:Language@/Go@/File@/file@=`, both `cli` and `common`
+    belong to `Project@/app`).
+  - To place a subsequent label in the root module `/`, prefix it with `@/`
+    (as in `@<Project@/app@/cli@:@/command@:Language@/Go@/File@/file@=`).
+- **Label modules inside a block body or filter pipeline:**
+  - If the first (leftmost) label omits `@/`, its module defaults to the **enclosing block's module**.
+  - Any subsequent label that omits `@/` inherits the module of the immediately preceding label.
+  - A leading `@/` explicitly places the label in the root module `/`.
 
-Inside a block's body content, a reference's module path may use `.` and `..`:
+## Relative module components (`.` and `..`)
 
-- A path starting with `.` or `..` resolves relative to the module of the enclosing block's
-  header: `.` is that module and `..` is its parent (`..` at the root stays at the root).
-- Using `.` or `..` in a block header, a filter name, or a command-line argument is an error.
+Inside a block body (chunk references, `@!` declarations, `` @` `` references), filter pipelines,
+and `@~` item references, `.` and `..` may appear at any module component:
+
+- When `.` or `..` is the first component (without a leading `@/`), resolution starts at the
+  enclosing block's module (`.` stays at the current module; `..` moves to its parent, failing if
+  it walks above the root module `/`).
+- Mid-path `.` and `..` (such as `A@/B@/..@/C`) normalize against the path accumulated so far.
+- `.` and `..` are rejected in block headers and command-line expressions.
+
+## Block module ownership
+
+Every block belongs to a single module:
+
+- An unspecialized chunk block `@<Mod@/chunk@=` belongs to `Mod` (or `/` if omitted).
+- A specialized chunk block `@<Mod@/label@:...@=` belongs to the module of its **leftmost label** (`Mod`).
+- A file block `@[Mod@/rel/path@=` (or `@(Mod@/rel/path@=`) belongs to `Mod` (or `/` if omitted).
 
 # Block
 
-A block sets (`@=`) or extends (`@+`) a chunk:
+A chunk block sets (`@=`) or extends (`@+`) a chunk, closing with `@` (exported) or `@.` (un-exported):
 
 ```
-@<qualified name@=
+@<module@/exported chunk@=
 content
 @
+
+@<module@/internal chunk@=
+content
+@.
 ```
 
-The header is `@<`, a qualified name, and `@=` or `@+`.
 A block header cannot contain a filter pipeline (`@|` in the header is an error).
-The closing end control (`@` followed by whitespace or end of input) is required;
-reaching the end of input without it is an unterminated-block error.
+Reaching the end of input without a closing `@` or `@.` is an unterminated-block error.
 
 ## Body layout and line breaks
 
 The body begins immediately after `@=` or `@+`:
 
 - **Leading line break:** At most one `\n`, `\r\n`, or `\r` right after `@=` or `@+` is
-  stripped as layout, not content. (`\r` is stripped only when it comes first, so `\n\r`
-  strips only `\n`.)
+  stripped as layout, not content.
 - **Trailing line break:** At most one `\n` or `\r\n` at the end of the content—immediately
-  before the closing `@`, `@|`, `@~`, or `@?`—is also stripped as layout, and records that the
+  before the closing `@`, `@.`, `@|`, `@~`, or `@?`—is stripped as layout, and records that the
   block's content ended with a line break.
 
-Because one leading and one trailing line break are stripped, a standard multi-line block
-stores its content without a trailing newline:
+To include a trailing newline in the stored content, leave an empty line before the closing `@` or `@.`.
 
-```
-@<msg@=
-Hello
-@
-```
-
-This block stores `Hello` (and is marked as ending with a line break).
-To include a trailing newline in the stored content, leave an empty line before the closing `@`:
-
-```
-@<msg@=
-Hello
-
-@
-```
-
-A single-line block has neither a leading nor a trailing line break, so it stores `Hello` directly:
-
-```
-@<msg@=Hello@
-```
-
-## References in a body
+## References, `@!`, and `` @` `` in a body
 
 The content of a block may contain ordinary text, `@@` escapes, and chunk references:
 
 ```
 @<qualified name@>
 @<qualified name@|filter1@|filter2@>
+@!@<.@/slot@>
+@`@<Helper@/fixed@>
 ```
 
-A reference in a body starts with `@<`, contains a qualified name and an optional filter
-pipeline, and ends with `@>`.
-A `@|` between `@<` and `@>` belongs to that reference, not to the enclosing block.
-References do not nest inside one another, and an end control before `@>` is an
-unterminated-block error.
-To write literal `@<` in content, write `@@<`.
-
-### Indented references
-
-When only spaces and tabs of the block precede a reference on its line, the reference is
-**indented**, and that white space is its indentation.
-The content included for an indented reference gets the indentation before each of its lines
-after the first; the first line already follows the indentation written in the block.
-
-```
-@<body@=
-if (argc > 1) {
-    return 1;
-}
-@
-
-@<main@=
-int main(int argc, char **argv)
-{
-    @<body@>
-    return 0;
-}
-@
-```
-
-Here `main` evaluates to:
-
-```
-int main(int argc, char **argv)
-{
-    if (argc > 1) {
-        return 1;
-    }
-    return 0;
-}
-```
-
-- An empty line of the included content stays empty, and nothing is added after a line break
-  that ends the content.
-- The indentation is added after the filter pipeline of the reference has run,
-  so the filters see the content unindented.
-- Indentation accumulates: when the block holding an indented reference is itself included
-  by an indented reference, both indentations precede the lines.
-- A reference that follows any other text or another reference on its line is not indented,
-  and its content is included as it is.
-- Every line is indented, also a line inside a string or a here-document that spans lines.
-  Start the line with the reference to include such content exactly.
+- **Declaration (`@!@<...@>`):** Evaluates identically to `@<...@>` while also binding the
+  existence of that chunk (or preset specialization) to the enclosing block, so every scope
+  that sees the block also knows the chunk exists. An unspecialized `@!@<C@>` must belong to
+  the enclosing block's module; a specialized `@!@<L@:Target@>` must have its leftmost label
+  `L` in the enclosing block's module.
+- **Stop-propagation (`` @`@<...@> ``):** Evaluates `@<...@>` as written without propagating
+  any outer specialization labels from the enclosing chunk expansion onto it.
+- **Indented references:** When only spaces and tabs of the block precede a reference on its line,
+  that whitespace is added before every non-empty line after the first of the reference's expanded
+  (and filtered) text. Indentation accumulates across nested indented references.
 
 ## Block pipeline and items
 
-After the content, a block body may optionally include a filter pipeline and items
-before the closing end control:
+After the content, a block body may optionally include a filter pipeline and items before the
+closing `@` or `@.`:
 
 ```
-@<chunk@=
-int times;
-@|filter
-@? C@/variables@/times @
+@<Project@/hello@/greeting@=
+int times = 1;
+@|format
+@? variable-times @~ .@/function-main @
 ```
 
 - **Filter pipeline (`@|`):** `@|` at the top level of the body ends the content and starts
-  a filter pipeline that transforms this block's expanded content.
-- **Items (`@~` and `@?`):** `@~` or `@?` at the top level of the body (after the filter
-  pipeline, if any) ends the content or pipeline and attaches an item to the block.
-  `@~` attaches an item the block refers to; `@?` attaches an item the block defines.
+  a filter pipeline transforming this block's expanded content.
+- **Items (`@?` and `@~`):** Items are single names bound to a module (`[ModulePath@/]itemName`):
+  - `@? name` defines item `blockMod@/name` in the enclosing block's module (writing `@/` inside
+    a `@?` item is an error).
+  - `@~ [ModulePath@/]name` refers to an item (`/` when `@/` is omitted; `.` and `..` resolve
+    relative to `blockMod`). A non-overridden block in module `M` may refer to `@~ item` only
+    when at least one non-overridden `@?` block defining `item` is visible in `Scope(M)`.
 
-An **item** is a path of one or more names separated by `@/`:
+# Scope, `.meta`, and specialization inference
 
-```
-domain@/subdomain@/name
-```
+## Overriding across specialization levels
 
-The first name is the domain, and each subsequent name classifies the item further;
-there is no fixed depth.
-Multiple items can be attached to the same block by chaining `@~` and `@?` in any order;
-the control before each item says whether the block defines it:
+Blocks are applied in node-chain order (from root base node down to the current node, and top
+to bottom within each archive).
+Consistent with block-order application, a later `@=` block on `Base` (or `spec1@:Base`) overrides
+not only earlier blocks on the same specialization chain, but also earlier blocks on **more-specialized**
+chains `spec2@:spec1@:Base` whose resolved chain has the `@=` block's chain as a suffix.
+Overridden blocks are excluded from all module scopes.
 
-```
-@?C@/functions@/main@~C@/variables@/times@
-```
+## Module scopes and `.meta`
 
-The block's end control closes the last item.
-A block **carries** every item attached to it, and **refers to** those it does not define.
-Items are metadata used for cross-referencing (`-r`, `blocks://refer`, and `blocks://define`)
-and for the selection of a node (see [Select](#select)); they are not part of the block's
-content and are not printed when the block is evaluated.
-To write literal `@~` or `@?` in content, write `@@~` or `@@?`.
+Each module `M` sees a block set `Scope(M)`. A non-overridden block (or mapping) belonging to
+module `I` is in `Scope(M)` if:
 
-# Specialization
+- `I` is `M` or an ancestor of `M` (including `@.` un-exported blocks of `M` and its ancestors),
+- `I` is a direct submodule of `M` or of an ancestor of `M`, and the block is exported (`@`), or
+- `I` is a deeper descendant submodule whose block is exported (`@`) and every intermediate
+  submodule along the path up to a direct child of `LCP(M, I)` has `"exported": true` in its `.meta`.
 
-A chunk reference is a qualified name.
-Applying a block to one specialization of a chunk does not affect unrelated specializations
-of the same chunk.
-
-The **predecessors** of a chunk reference are formed by removing labels one by one from the
-left (from most specific to least specific).
-For example, the predecessors of `spec2@:spec1@:module@/chunk` are:
-
-1. `spec1@:module@/chunk`
-2. `module@/chunk`
-
-Note that `spec2@:module@/chunk` is **not** a predecessor of `spec2@:spec1@:module@/chunk`;
-it is a separate specialization of `module@/chunk`.
-
-## Matching and accumulation
-
-A block **matches** a chunk reference when:
-
-- their module and chunk name are equal, and
-- the block's labels are a suffix of the reference's labels (an unlabelled block matches
-  every specialization).
-
-When a chunk reference is evaluated, all matching blocks in the node chain (the base nodes'
-blocks in order, followed by the current node's archive) are applied in order:
-
-- `@=` replaces the text accumulated so far with the block's expanded text.
-- `@+` appends the block's expanded text. If the `@+` block's content ended with a layout
-  line break and the accumulated text is not empty, a `\n` joins them; otherwise the text
-  is appended directly.
-
-The matching blocks that still contribute to the final text (from the last `@=` onward, or
-all matching `@+` blocks if there is no `@=`) are the **effective blocks** of that chunk
-reference.
-
-## Label inheritance
-
-When a reference `@<...@>` inside a block body omits labels, it inherits the labels of the
-chunk reference currently being expanded.
-If the inner reference writes its own labels, those labels are used as written instead.
-
-# Filter pipeline
-
-A **filter** is a chunk whose evaluated content is a script starting with a `#!` shebang line.
-In a pipeline `@|filter1@|filter2`, filters run left to right: each filter receives the text
-on standard input and its standard output replaces the text.
-
-Each filter in a pipeline is a qualified name (optional labels, optional module without `.`
-or `..`, and a chunk name), optionally followed by a file-set view.
-A filter cannot have a pipeline of its own.
-If a filter omits labels, it inherits the labels of the chunk reference it transforms.
-
-Pipelines may appear:
-
-- inside a body reference: `@<chunk@|one@|two@>`
-- at the end of a block or file body: `@|one@|two@`
-- in a print expression (`-p` or `evaluate_expression`).
-
-Chunk references passed to `-l`, `-e`, or `-d` cannot have a pipeline.
-
-# File
-
-`@[` defines a regular file and `@(` defines an executable file:
+Each module may define a reserved metadata chunk `.meta`:
 
 ```
-@[hello.c@`source files@`executables@=
-content
+@<Language@/C@/Module@/.meta@=
+{
+    "description": "Structures and formatting filters for C source and header files.",
+    "exported": true
+}
+@.
+```
+
+- `.meta` must be set only with `@=` (never `@+`, specialized, filtered, referred to, or containing
+  chunk references). Its effective `@=` block applies whether closed with `@` or `@.`.
+- Its body must be a literal JSON object with optional `"description"` (string, default `""`)
+  and `"exported"` (boolean, default `false`).
+
+## Four-step specialization inference
+
+Within each `Scope(M)`, litar infers all valid chunks and specialization chains in four steps:
+
+1. **Collect base chunks:** Gather every ordinary chunk (excluding `.meta` and file chunks)
+   declared by an unspecialized block header or an unspecialized `@!@<B...@>` in `Scope(M)`.
+2. **Close explicit specializations** to a fixed point using blocks in `Scope(M)`:
+   - **Headers (`L@:Target`):** Specialized headers and `@!@<L@:Target...@>` whose `Target`
+     resolves to `T_chain @: B` assign `(L, B)` the chain `L @: T_chain`.
+   - **Upward containment:** If `(L, C)` has chain `Chain` and an unspecialized block on `P`
+     in `Scope(M)` (not blocked by a later `@=` on `P` with leftmost label `L` or suffix of `Chain`)
+     contains an unspecialized propagating reference `@<C...@>`, assign `(L, P)` the chain `Chain`.
+   - **Downward propagation:** Whenever `(L, P)` has chain `Chain`, propagate non-empty suffixes
+     `R'` of `R` across effective matching blocks of `Chain @: P` in `Scope(M)` to every reference
+     without `` @` `` (excluding `@|filter`s).
+3. **Instantiate own-module references:** Inside blocks in `Scope(M)` belonging to `N` (where `N`
+   is `M` or an ancestor of `M`), instantiate specialized body references `@<N@/L@:Target...@>`
+   and specialized filters `@|N@/L@:Target...` whose leftmost label belongs to `N`—first closing
+   specialized `Target`s, then processing unspecialized base `Target`s outermost-first along the
+   unspecialized propagation graph of `Scope(M)`.
+4. **Validate:** Every `(label, base chunk)` in `Scope(M)` must have a unique specialization chain
+   (without duplicate labels, and consistent across all scopes), and every non-overridden block
+   belonging to `M` must have all of its header targets, body references, `@!` declarations,
+   filters, and `@~` items valid in `Scope(M)`.
+
+## Evaluation and propagation
+
+When evaluating `Chain @: B`:
+
+- All non-overridden blocks in the chain whose resolved header `H @: B` is a suffix of `Chain`
+  match in order (`@=` replaces, `@+` appends with `\n` when the `@+` block ended with a layout
+  line break and accumulated text is non-empty).
+- Inside an effective block `H @: B`, the unmatched specialization prefix
+  `L_rem = Chain[:len(Chain)-len(H)]` propagates onto every body reference `@<R...@>` that does
+  **not** carry `` @` `` (evaluating `L_rem @: R_chain @: C`).
+- Filter invocations `@|filter` do **not** inherit specialization labels from the chunk or
+  reference they filter.
+- Evaluating a chunk with zero effective blocks (for example, a `@!@<slot@>` with no default
+  `@<slot@=@` block and no specialized block) fails with `chunk '…' is not defined`.
+
+# Files and filter views
+
+## File blocks
+
+`@[` defines a regular file and `@(` defines an executable file, optionally scoped to a module:
+
+```
+@[cmd/hello/main.go@=
+@<hello@:command@:Language@/Go@/File@/file@>
 @
 
-@(hello.sh@=
+@(Project@/app@/Tests@/scripts/check.sh@=
 #!/bin/sh
-echo "Hello"
-@
+exit 0
+@.
 ```
 
-- The file path is a single name, not a qualified name. Ordinary slashes (`/`) are allowed
-  in the path; `@/` is a control and cannot appear in a path.
-- A file has no labels and no module (`@:` and `@/` in a file header are errors), and must
-  use `@=` (`@+` is an error).
-- Zero or more `` @`name `` clauses after the path add the file to the named file sets.
-- The body follows the same rules as a block body, including optional `@|` filters and
-  `@~` or `@?` items.
+- In `@[Mod@/rel/path@=`, `@/` separates module components, and the final name `rel/path` is
+  the relative file path (using `/` for subdirectories).
+- A file block must use `@=` (never `@+` or `@:` labels), cannot use `.meta` as its path,
+  cannot share a name with an ordinary chunk in the same module, and cannot be invoked as a filter.
+- Within any single `Scope(M)`, two distinct files (or mapped directories) cannot have the same
+  relative path, and no file path may lie beneath another file's path as a directory prefix.
 
-A file also defines a chunk in the root module whose chunk name is the file path.
+## Scoped path views (`@+` and `@-`)
 
-# File set
-
-By default, a filter invocation sees no files from the composition in its working directory.
-A **view** is a file-set expression attached to a filter that specifies which files are
-mounted for that filter.
-
-A file-set expression is evaluated left to right starting from the empty set:
+By default, a filter invocation sees an empty working directory.
+A **view** is a sequence of `@+` and `@-` path operations attached after a filter's name:
 
 | Operation | Operand | Effect |
 | --- | --- | --- |
-| `@+` | file-set name | add all files in that file set |
-| `@-` | file-set name | remove all files in that file set |
-| `@,` | file path | add that single file |
-| `@!` | file path | remove that single file |
+| `@+` | `/` | add every file and mapped directory in the evaluated chunk's scope |
+| `@-` | `/` | clear all selected files and mapped directories |
+| `@+` | `rel/path` | add the matching file/mapped directory, or every file/mapped directory under prefix `rel/path/` |
+| `@-` | `rel/path` | remove the matching file/mapped directory, or every file/mapped directory under prefix `rel/path/` |
 
-For example, `@+file set1@-file set2@,file1@,file2@!file3` selects every file in `file set1`
-that is not in `file set2`, adds `file1` and `file2`, and removes `file3`.
+For example, `@+/@-.clang-format` selects every visible file except `.clang-format`,
+and `@+src@+include@-src/experimental` selects `src/` (minus `src/experimental/`) and `include/`.
 
-In a pipeline, a filter's view appears immediately after the filter's chunk name (before the
-next `@|`, `@>`, end control, or end of expression).
-Each filter in a pipeline has its own view.
-
-A reference that has a filter pipeline may omit the chunk name:
-
-```
-@<@|list files@+source files@>
-```
-
-The omitted chunk supplies empty input (`""`) to the first filter in the pipeline.
-
-# Reserved namespaces
-
-Four top-level module names are reserved for metadata chunks:
-`Chunk`, `Specialization`, `File`, and `Index`.
-The remaining module components and the chunk name identify the object being described:
-
-| Reserved chunk | Object described | Example |
-| --- | --- | --- |
-| `Chunk@/{chunk path}` | the module or chunk at `{chunk path}` | `Chunk@/Basic`, `Chunk@/Basic@/evaluate`, `Chunk@/main` |
-| `Specialization@/{label1}@/...` | specialization `...@:label1` (labels reversed) | `Specialization@/label1@/label2` (for `label2@:label1`) |
-| `File@/{file path}` | the file or directory at `{file path}`, its parts separated by `@/` | `File@/cmd`, `File@/cmd@/main.go` |
-| `Index@/{item path}` | the item or domain at `{item path}` | `Index@/C@/variables`, `Index@/C@/variables@/times` |
-
-A module and a chunk with the same path share one description, and so do a domain and an item.
-
-Each metadata chunk evaluates to a JSON object with a `description` field:
-
-```json
-{"description": "<description of that module, chunk, specialization, file, directory, domain, or item>"}
-```
-
-These chunks are omitted from the chunk tree; their descriptions populate the chunk,
-specialization, file, and item trees.
-The chunk tree lists a file's chunk under `File`, one branch for each directory of its path,
-rather than as a root-module chunk named by the path.
+- **Scope searched:** Views search the scope of **the evaluated chunk**—for both block-level
+  filters (`@<M@/out@=...@|filter@+src@`) and reference-attached filters
+  (`@<Other@/data@|filter@+src@>` or `@<@|list@+src@>`), this is the module scope of the
+  enclosing chunk being evaluated whose block invokes the filter (`Base.Module` if unspecialized,
+  or `Chain[0].Module` if specialized).
+- Every operand other than `/` must match at least one file, mapped directory, or directory
+  prefix in that scope, or evaluation fails with `file '…' is not defined`.
 
 # Composer file
 
-A **composition** is a directory containing `composer.json`, a JSON object with
-`description`, `ground`, and `nodes`:
+A **composition** is a directory containing `composer.json`:
 
 ```json
 {
-    "description": "An example of composition",
-    "ground": null,
+    "description": "An example composition",
+    "ground": "standard",
     "nodes": [
         {
-            "name": "Basic C Structure",
-            "archive": "c-structure.la",
-            "description": "Build common patterns that appear in C programs.",
-            "mappings": [],
-            "base": []
-        },
-        {
-            "name": "Program Hello",
-            "archive": "programs/hello.la",
-            "description": "Write the classic example in the first lesson of programming.",
+            "name": "App",
+            "archive": "app.la",
+            "description": "Application source and internal tests.",
             "mappings": [
                 {
-                    "path": "data/samples.txt",
-                    "fileset": ["data"],
-                    "origin": "./samples.txt"
+                    "path": "mod/",
+                    "origin": "./mod",
+                    "exported": true
+                },
+                {
+                    "path": "Project@/app@/Tests@/testdata/",
+                    "origin": "./testdata"
                 }
             ],
-            "base": ["Basic C Structure"]
+            "base": ["Standard"]
         }
     ]
 }
@@ -436,115 +358,46 @@ A **composition** is a directory containing `composer.json`, a JSON object with
 
 ## Ground
 
-`ground` is `null`, a relative path, or the name of another composition that this composition
-builds upon.
-A relative path has `.` or `..` as its first element (such as `../..` or `./base`) and names the
-directory of the ground relative to the directory of `composer.json`; litar reads
-`PATH/composer.json` there.
-Any other ground is a name, which cannot contain `/` or `\`, and litar searches for
-`NAME/composer.json` (as a regular file) in the following directories, in order:
+`ground` is `null`, a relative path starting with `.` or `..` (resolved from `composer.json`'s
+directory), or a library name searched in `.`, `$LITAR_LIBRARY`, `$HOME/.litar`,
+`$HOME/.local/share/litar`, `/usr/local/share/litar`, and `/usr/share/litar`.
+Ground nodes precede local nodes, cannot be edited through the dependent composition, and have
+all of their mappings forced read-only (`EROFS`).
 
-1. the current working directory (`.`);
-2. each directory in `$LITAR_LIBRARY` (a `$PATH`-style list);
-3. `$HOME/.litar`;
-4. `$HOME/.local/share/litar`;
-5. `/usr/local/share/litar`;
-6. `/usr/share/litar`.
+## Nodes and mappings
 
-The first match wins.
-All nodes from the ground composition precede the nodes declared in this `composer.json`.
-The nodes of the ground cannot be changed through this composition, and their mapped
-directories are read-only to filters (see [Mappings](#mappings)).
+Each node entry has `name`, `archive`, `description`, `mappings`, and `base` (`[]` for the single
+root node, or the ancestor path from root to parent).
 
-## Nodes
+Each mapping entry in `mappings` maps a host file or directory into filter views:
 
-Each entry in `nodes` has:
+- `path`: `[ModulePath@/]rel/path[/]` — optional module prefix plus relative view path. A trailing
+  `/` designates a directory mapping (even if `origin` does not exist yet on disk) and is stripped
+  from the relative path for view matching.
+- `origin`: path to the host file or directory, relative to `composer.json`.
+- `exported` (optional boolean, default `false`): whether the mapping is exported from its module
+  following the same `Scope(M)` rules as `@` vs `@.` blocks.
 
-- `name`: the node's name (must be non-empty, cannot contain `/`, and must be unique among
-  siblings under the same parent);
-- `archive`: path to the node's `.la` archive file, relative to `composer.json`
-  (two nodes cannot share the same archive);
-- `description`: a short description of the node;
-- `mappings`: external file mappings for filter views;
-- `base`: an array of node names giving the path from the root node down to this node's
-  direct parent (`[]` for the root node);
-- `select` (optional): an array of functional units the node selects (see [Select](#select)).
+Directory mappings are treated as whole units in view selection (`@+`/`@-`) and conflict checking
+(their host subdirectories are not walked into the file catalog). A child node inherits its base
+nodes' mappings, and a child mapping with the same `(module, relPath)` overrides the inherited one.
 
-The combined node list (ground nodes plus local nodes) must have a single root node.
-A node's full path is its `base` names plus its own `name`, joined by `/`.
-A node's block chain consists of all blocks along its `base` path (from the root down)
-followed by the blocks in its own archive.
-On the command line, `-f`/`--file` names an archive and evaluates at the node that owns
-that archive.
+In the two-layer FUSE filter filesystem:
 
-## Mappings
-
-The `mappings` array maps host files outside the archives into the read-only FUSE filesystem
-seen by filters:
-
-- `path`: destination path inside the filter's working directory;
-- `fileset`: array of file-set names that include this file;
-- `origin`: path to the host file, relative to `composer.json`.
-
-A child node inherits all mappings from its `base` chain and may add more.
-A mapping whose `path` ends with `/` maps a host directory, which filters read and write in
-place; a mapped directory of a ground node is read-only, so writing into it fails with
-`EROFS`, and it is not created when missing.
-
-## Select
-
-A node with a `select` field narrows what is read of it, not what is evaluated.
-Each entry names a functional unit, written as in the reserved namespaces:
-
-- `Index@/` followed by an item path names an item;
-- `File@/` followed by the names of a file path, separated by `@/`, names a file;
-- any other entry is a qualified name, a chunk reference with optional labels.
-
-```json
-"select": ["Index@/C@/functions@/main", "File@/src@/main.c", "label@:module@/chunk"]
-```
-
-The blocks of the node that a reader sees are:
-
-1. the **construction blocks** of each unit: the blocks reached from the effective blocks of a
-   chunk reference or a file, or from the blocks defining an item, by following the chunk
-   references and filters in their bodies, under the labels they are evaluated with;
-2. the blocks defining an item that a block of step 1 refers to (one step, not further);
-3. the blocks whose body content references a chunk that a block of steps 1 and 2 is applied
-   to (filters are not followed back), and the blocks referring to an item that a block of
-   step 1 defines;
-4. the blocks of the reserved namespaces, and the own blocks of the selecting node and of the
-   nodes based on it.
-
-A node without a `select` field reads the selection of the nearest node on its base chain
-that has one, or the whole chain. An empty `select` selects no unit.
-Evaluation always uses the whole block chain of the node.
+- Archive files are strictly read-only (`0444` or `0555`, `EROFS`).
+- Mapped files and mapped directories preserve `origin`'s host write permissions for placed writes,
+  except mappings inherited from a `ground` composition, which are forced read-only (`EROFS`).
+- Unplaced files and directories created by a filter go to a temporary overlay directory discarded
+  when the filter exits.
 
 # Command-line name
 
-Command-line arguments take qualified names, expressions, or items directly, without
-surrounding `@<` and `@>` or a trailing end control; the name runs to the end of the argument.
-Omitting `@/` on a chunk reference names the root module (there is no wildcard option that
-matches a chunk across all modules).
+Command-line arguments take qualified names, expressions, or items directly, without surrounding
+`@<` and `@>` or a trailing end control:
 
-- **`-p` / `--print` (`EXPRESSION`):** Takes a qualified name with an optional filter
-  pipeline (and optional views), or a pipeline with an empty chunk name:
-  ```
-  label1@:label2@:module name@/chunk name@|filter1@|filter2
-  ```
+- **`-p` / `--print` (`EXPRESSION`):** Qualified name with an optional `@|` filter pipeline and
+  `@+`/`@-` views, or a pipeline with an empty chunk name (`@|filter@+/`).
 - **`-l` / `--literal`, `-e` / `--effective`, `-d` / `--depend` (`CHUNK_REFERENCE`):**
-  Take a qualified name without a pipeline:
-  - `-l` prints every matching block (including blocks applied to predecessors), with its
-    preceding comment;
-  - `-e` prints only the effective blocks of that chunk reference;
-  - `-d` prints every block whose body content references, or whose pipeline uses, that
-    chunk reference or a specialization of it.
-- **`-r` / `--reference` (`ITEM`):** Takes an item path of one or more names separated by
-  `@/` (without `@~`, `@?`, or a closing `@`), and prints every block carrying that exact item:
-  ```
-  domain@/subdomain@/item
-  ```
-
-The output format of `-e`, `-d`, and `-r` is identical to `-l`.
-`-l`, `-e`, `-d`, and `-r` list only the blocks a reader of the node sees (see [Select](#select));
-`-p` evaluates with the whole chain.
+  Qualified name without a pipeline.
+- **`-r` / `--reference` (`ITEM`):** `[ModulePath@/]itemName` (without `@~`, `@?`, or closing `@`);
+  prints every block carrying (`@?` or `@~`) that item.

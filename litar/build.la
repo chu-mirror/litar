@@ -1,3 +1,22 @@
+@<Project@/litar@/Build@/.meta@=
+{
+    "description": "What the Makefile of the repository evaluates to build, sync, and install litar.",
+    "exported": true
+}
+@.
+
+@<Project@/litar@/Build@/Sync@/.meta@=
+{
+    "description": "Chunks that write the source tree of the composition into src of the repository."
+}
+@.
+
+@<Project@/litar@/Tests@/Cases@/.meta@=
+{
+    "description": "Acceptance cases of the litar command; each chunk evaluates to the result of its case."
+}
+@.
+
 The Makefile of the repository evaluates this node, so the evaluation stands in for
 running the go command by hand: the go command may switch to the toolchain
 that go.mod asks for, as it does outside litar.
@@ -5,757 +24,24 @@ that go.mod asks for, as it does outside litar.
 export GOTOOLCHAIN=auto
 @
 
-The commands are built in a view that adds the file set binaries to the go module;
+The commands are built in a view of the production Go packages, go.mod/go.sum, and the mapped bin directory;
 the node maps bin of the repository into the view at the command directory of the Go module structure.
 @<Project@/litar@/Build@/commands@=
-@<@|Language@/Go@/Module@/Go Command@/build commands@+go module@+binaries@>
+@<@|Language@/Go@/Module@/Go Command@/build commands@+litar/cmd@+litar/internal@+litar/mod@+litar/bin@>
 @
 
-@<Chunk@/Project@/litar@/Build@=
-{"description": "What the Makefile of the repository evaluates to build, sync, and install litar."}
-@
-@<Chunk@/Project@/litar@/Build@/commands@=
-{"description": "Build litar and litar-web into bin of the repository."}
-@
-@<Chunk@/Project@/litar@/Build@/source files@=
-{"description": "Write the source and build files of the composition into src of the repository, excluding Go tests and test fixtures."}
-@
-@<Chunk@/Project@/litar@/Build@/Sync@/source directory@=
-{"description": "Directory of the view that receives the source tree."}
-@
-@<Chunk@/Project@/litar@/Build@/Sync@/write files@=
-{"description": "Write every file of the view into the directory named on stdin, the module files at its root."}
-@
-@<Chunk@/Project@/litar@/Build@/MCP configuration script@=
-{"description": "Python script that sets the litar entry of a Cursor MCP configuration."}
-@
-
-The source tree is the files of the composition that build litar,
-written into src of the repository, which the node maps into the view as the file set source tree;
-a file set added to the composition must be added to this view.
-The Go test files and the fixtures of the acceptance cases are left out:
+The source tree is the production files of the composition that build litar,
+written into src of the repository, which the node maps into the view at litar/src.
+The Go test files and the fixtures of the acceptance cases belong to Project@@/litar@@/Tests as un-exported
+files, so they are outside Scope(Project@@/litar@@/Build) and left out automatically:
 src only has to boot the next build, and the tests run in invocations, in the reports of Tests.
 The input of the filter names the directory to write to.
 @<Project@/litar@/Build@/source files@=
-@<Project@/litar@/Build@/Sync@/source directory@|Project@/litar@/Build@/Sync@/write files@+go module@-go tests@+build@+source tree@>
+@<Project@/litar@/Build@/Sync@/source directory@|Project@/litar@/Build@/Sync@/write files@+litar/cmd@+litar/internal@+litar/mod@+litar/src@>
 @
+
 @<Project@/litar@/Build@/Sync@/source directory@=src@
 
-The Go tests run in a view of the go module with the file set test data,
-which the node Litar maps from examples and standard of the repository.
-A mapped directory keeps the run out of the filter cache, so the tests run on every evaluation.
-@<Project@/litar@/Tests@/go test report@=
-@<@|Language@/Go@/Module@/Go Command@/test packages@+go module@+test data@>
-@
-
-@<Chunk@/Project@/litar@/Tests@/go test report@=
-{"description": "Output of go test on the go module, tests included."}
-@
-The filter cache is off, so every case runs the filters of its fixtures.
-@<litar command@:UI@/Command Line@/Test@/environment@=
-export LITAR_CACHE=off
-@
-Evaluating the report runs every case: each line of the case results is a case chunk,
-filtered into its result in a view of the binaries and the fixtures.
-The mapped directory of the binaries keeps the cases out of the filter cache,
-so they run on every evaluation.
-@<Project@/litar@/Tests@/acceptance report@=
-@<.@/case results@|UI@/Command Line@/Test@/summarize results@>
-@
-@<Chunk@/Project@/litar@/Tests@=
-{"description": "The tests of litar: the acceptance cases of the command, and the reports the Makefile evaluates."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@=
-{"description": "Acceptance cases of the litar command; each chunk evaluates to the result of its case."}
-@
-@<Chunk@/Project@/litar@/Tests@/case results@=
-{"description": "Results of the acceptance cases, one case on each line."}
-@
-@<Chunk@/Project@/litar@/Tests@/acceptance report@=
-{"description": "Results of the acceptance cases with their count; fails when a case failed."}
-@
-@<File@/litar@/tests@=
-{"description": "Fixtures of the acceptance cases."}
-@
-The fixtures of the acceptance cases: small compositions and expected outputs, kept verbatim.
-They are not written into src: the cases run in an invocation.
-@[litar/tests/cases/blocks/archive.la@`test fixtures@=
-@@<msg@@=
-Hello
-@@
-@@<line@@=Hi@@
-@@<inner@@=
-!
-@@
-@@<base@@=
-@@<inner@@>
-@@
-
-@
-@[litar/tests/cases/blocks/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./archive.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/compose/base.la@`test fixtures@=
-@@<msg@@=base@@
-
-@
-@[litar/tests/cases/compose/child.la@`test fixtures@=
-@@<msg@@+child@@
-
-@
-@[litar/tests/cases/compose/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "base",
-            "archive": "./base.la",
-            "description": "base",
-            "mappings": [],
-            "base": []
-        },
-        {
-            "name": "child",
-            "archive": "./child.la",
-            "description": "child",
-            "mappings": [],
-            "base": ["base"]
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/errors/archive.la@`test fixtures@=
-@@<msg@@=
-Hello
-@@
-
-@
-@[litar/tests/cases/errors/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./archive.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/filter/archive.la@`test fixtures@=
-@@<upper@@=
-#!/bin/sh
-tr '[:lower:]' '[:upper:]'
-@@
-@@<msg@@=
-hello
-@@|upper@@
-@@<bad@@=
-echo hi
-@@
-@@<use@@=
-hi
-@@|bad@@
-@@<die@@=
-#!/bin/sh
-exit 3
-@@
-@@<use2@@=
-hi
-@@|die@@
-
-@
-@[litar/tests/cases/filter/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./archive.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/fuse/archive.la@`test fixtures@=
-@@[hello.txt@@`docs@@=
-hello world
-@@
-@@(run.sh@@`docs@@=
-echo run
-@@
-@@<show@@=
-#!/bin/sh
-cat hello.txt
-@@
-@@<msg@@=
-@@|show@@+docs@@
-@@<exe@@=
-#!/bin/sh
-if test -x run.sh; then echo yes; else echo no; fi
-@@
-@@<ask@@=
-@@|exe@@+docs@@
-@@<make@@=
-#!/bin/sh
-printf overlay > created.txt
-cat created.txt
-@@
-@@<made@@=
-@@|make@@
-@@<ro@@=
-#!/bin/sh
-echo x > hello.txt
-@@
-@@<row@@=
-@@|ro@@,hello.txt@@
-
-@
-@[litar/tests/cases/fuse/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./archive.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/list/depend-1.out@`test fixtures@=
-
-@@<chunk 2@@=
-@@<label 1@@:chunk 1@@>
-@@
-
-@
-@[litar/tests/cases/list/depend-2.out@`test fixtures@=
-
-@@<chunk 3@@=
-content
-@@|label 2@@:chunk 2@@
-
-@
-@[litar/tests/cases/list/depend/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./depend.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/list/depend/depend.la@`test fixtures@=
-@@<chunk 1@@=
-content
-@@
-
-@@<chunk 2@@=
-@@<label 1@@:chunk 1@@>
-@@
-
-@@<chunk 3@@=
-content
-@@|label 2@@:chunk 2@@
-
-@
-@[litar/tests/cases/list/literal/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./literal.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/list/literal/literal.la@`test fixtures@=
-@@<module@@/chunk1@@=
-@@<substructure 1@@>
-@@
-
-@@<module@@/chunk2@@=
-@@<substructure 2@@>
-@@
-
-Extend chunk through label.
-@@<label@@:module@@/chunk1@@=
-@@<substructure 3@@>
-@@
-
-@
-@[litar/tests/cases/list/literal.out@`test fixtures@=
-@@<module@@/chunk1@@=
-@@<substructure 1@@>
-@@
-
-Extend chunk through label.
-@@<label@@:module@@/chunk1@@=
-@@<substructure 3@@>
-@@
-
-@
-@[litar/tests/cases/missing-chunk/archive.la@`test fixtures@=
-@@<msg@@=
-Hello
-@@
-
-@
-@[litar/tests/cases/missing-chunk/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./archive.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/modules/archive.la@`test fixtures@=
-@@<a@@/b@@/c@@=
-x
-@@
-@@<a@@/d@@=
-y
-@@
-@@<z@@=
-q
-@@~C@@/variables@@/times@@~C@@/functions@@/main@@~only@@
-@@[hello.c@@`docs@@=
-file
-@@
-
-@
-@[litar/tests/cases/modules/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./archive.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/print/archive.la@`test fixtures@=
-@@<msg@@=
-Hello
-@@
-
-@
-@[litar/tests/cases/print/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./archive.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@[litar/tests/cases/spec/archive.la@`test fixtures@=
-@@<c@@+A@@
-@@<s1@@:c@@+B@@
-@@<s2@@:s1@@:c@@+C@@
-@@<s2@@:s1@@:c@@=Z@@
-@@<s2@@:c@@+D@@
-
-@
-@[litar/tests/cases/spec/composer.json@`test fixtures@=
-{
-    "ground": null,
-    "nodes": [
-        {
-            "name": "root",
-            "archive": "./archive.la",
-            "description": "",
-            "mappings": [],
-            "base": []
-        }
-    ]
-}
-
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/blocks@>
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/compose@>
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/errors@>
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/filter@>
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/fuse@>
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/help@>
-@
-The usage is printed for -h and --help wherever they stand, unless they are the value of another option.
-@<Project@/litar@/Tests@/Cases@/help@=
-test_case help
-usage=$(cat <<'END'
-Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [-p EXPRESSION] [-c COMMAND] [-m PATH=ORIGIN]...
-
--h, --help: print the usage
--a, --agent: open an MCP server to handle the requests from agents
--f, --file ARCHIVE: specify the archive file, find the composition and the node corresponding
--l, --literal CHUNK_REFERENCE: print the blocks applied to CHUNK_REFERENCE literally
--e, --effective CHUNK_REFERENCE: print the effective blocks of CHUNK_REFERENCE
--d, --depend CHUNK_REFERENCE: list all blocks that depend on CHUNK_REFERENCE
--r, --reference ITEM: list all blocks that refer to ITEM
--p, --print EXPRESSION: evaluate EXPRESSION, and print it
--c, --command COMMAND: run shell COMMAND under a view of all files
--m, --map PATH=ORIGIN: map host file or directory ORIGIN at PATH in the view
-END
-)
-prints help "$usage"$'\n' --help
-prints short-h "$usage"$'\n' -h
-prints help-after-other "$usage"$'\n' -p x --help
-fails help-as-value "missing -f, --file" -p --help
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/list@>
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/missing chunk@>
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/modules@>
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/print@>
-@
-@<Project@/litar@/Tests@/case results@+
-@<.@/Cases@/spec@>
-@
-@<Chunk@/Project@/litar@/Build@/Sync@=
-{"description": "Chunks that write the source tree of the composition into src of the repository."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/blocks@=
-{"description": "Acceptance case for the file and print option forms and nested chunk evaluation."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/compose@=
-{"description": "Acceptance case for node base composition order and missing archive errors."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/errors@=
-{"description": "Acceptance case for command-line option errors and missing chunk errors."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/filter@=
-{"description": "Acceptance case for filter execution, missing shebang errors, and nonzero exit statuses."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/fuse@=
-{"description": "Acceptance case for FUSE view file access, executable mode, overlay writes, and path errors."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/help@=
-{"description": "Acceptance case for the -h and --help usage output."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/list@=
-{"description": "Acceptance case for literal and dependent block listings."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/missing chunk@=
-{"description": "Acceptance case for evaluating an undefined chunk."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/modules@=
-{"description": "Acceptance case for item reference listings."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/print@=
-{"description": "Acceptance case for printing a chunk without a trailing line break."}
-@
-@<Chunk@/Project@/litar@/Tests@/Cases@/spec@=
-{"description": "Acceptance case for specialized chunk evaluation and effective and literal listings."}
-@
-@<Specialization@/litar command@=
-{"description": "Specializes the command-line test harness for the built litar binary."}
-@
-@<File@/bin@=
-{"description": "Host-mapped repository bin directory that receives the built binaries."}
-@
-@<File@/src@=
-{"description": "Host-mapped repository src directory that receives the synced source tree."}
-@
-@<File@/litar@/tests@/cases@=
-{"description": "Fixture compositions and expected outputs for the acceptance cases."}
-@
-@<File@/litar@/tests@/cases@/blocks@=
-{"description": "Fixture composition for the blocks acceptance case."}
-@
-@<File@/litar@/tests@/cases@/blocks@/archive.la@=
-{"description": "Fixture archive with multiline, single-line, and nested chunks."}
-@
-@<File@/litar@/tests@/cases@/blocks@/composer.json@=
-{"description": "Composer configuration for the blocks fixture composition."}
-@
-@<File@/litar@/tests@/cases@/compose@=
-{"description": "Fixture composition for the compose acceptance case."}
-@
-@<File@/litar@/tests@/cases@/compose@/base.la@=
-{"description": "Base node archive defining the msg chunk."}
-@
-@<File@/litar@/tests@/cases@/compose@/child.la@=
-{"description": "Child node archive appending to the msg chunk."}
-@
-@<File@/litar@/tests@/cases@/compose@/composer.json@=
-{"description": "Composer configuration defining the base and child nodes."}
-@
-@<File@/litar@/tests@/cases@/errors@=
-{"description": "Fixture composition for the errors acceptance case."}
-@
-@<File@/litar@/tests@/cases@/errors@/archive.la@=
-{"description": "Fixture archive with a single msg chunk for error checks."}
-@
-@<File@/litar@/tests@/cases@/errors@/composer.json@=
-{"description": "Composer configuration for the errors fixture composition."}
-@
-@<File@/litar@/tests@/cases@/filter@=
-{"description": "Fixture composition for the filter acceptance case."}
-@
-@<File@/litar@/tests@/cases@/filter@/archive.la@=
-{"description": "Fixture archive with working, shebang-less, and failing filters."}
-@
-@<File@/litar@/tests@/cases@/filter@/composer.json@=
-{"description": "Composer configuration for the filter fixture composition."}
-@
-@<File@/litar@/tests@/cases@/fuse@=
-{"description": "Fixture composition for the fuse acceptance case."}
-@
-@<File@/litar@/tests@/cases@/fuse@/archive.la@=
-{"description": "Fixture archive with regular and executable files and filters that read and write the FUSE view."}
-@
-@<File@/litar@/tests@/cases@/fuse@/composer.json@=
-{"description": "Composer configuration for the fuse fixture composition."}
-@
-@<File@/litar@/tests@/cases@/list@=
-{"description": "Fixture compositions and expected outputs for the list acceptance case."}
-@
-@<File@/litar@/tests@/cases@/list@/depend@=
-{"description": "Fixture composition for dependent block listing checks."}
-@
-@<File@/litar@/tests@/cases@/list@/depend@/composer.json@=
-{"description": "Composer configuration for the depend fixture composition."}
-@
-@<File@/litar@/tests@/cases@/list@/depend@/depend.la@=
-{"description": "Fixture archive with chunks connected by chunk reference and filter dependencies."}
-@
-@<File@/litar@/tests@/cases@/list@/depend-1.out@=
-{"description": "Expected dependent listing output for chunk 1."}
-@
-@<File@/litar@/tests@/cases@/list@/depend-2.out@=
-{"description": "Expected dependent listing output for chunk 2."}
-@
-@<File@/litar@/tests@/cases@/list@/literal@=
-{"description": "Fixture composition for literal block listing checks."}
-@
-@<File@/litar@/tests@/cases@/list@/literal@/composer.json@=
-{"description": "Composer configuration for the literal fixture composition."}
-@
-@<File@/litar@/tests@/cases@/list@/literal@/literal.la@=
-{"description": "Fixture archive with modular chunks and a labeled block extension."}
-@
-@<File@/litar@/tests@/cases@/list@/literal.out@=
-{"description": "Expected literal listing output for the labeled module/chunk1 reference."}
-@
-@<File@/litar@/tests@/cases@/missing-chunk@=
-{"description": "Fixture composition for the missing chunk acceptance case."}
-@
-@<File@/litar@/tests@/cases@/missing-chunk@/archive.la@=
-{"description": "Fixture archive defining msg so looking up missing fails."}
-@
-@<File@/litar@/tests@/cases@/missing-chunk@/composer.json@=
-{"description": "Composer configuration for the missing-chunk fixture composition."}
-@
-@<File@/litar@/tests@/cases@/modules@=
-{"description": "Fixture composition for the modules acceptance case."}
-@
-@<File@/litar@/tests@/cases@/modules@/archive.la@=
-{"description": "Fixture archive with modular chunks, item references, and a file block."}
-@
-@<File@/litar@/tests@/cases@/modules@/composer.json@=
-{"description": "Composer configuration for the modules fixture composition."}
-@
-@<File@/litar@/tests@/cases@/print@=
-{"description": "Fixture composition for the print acceptance case."}
-@
-@<File@/litar@/tests@/cases@/print@/archive.la@=
-{"description": "Fixture archive with a single msg chunk."}
-@
-@<File@/litar@/tests@/cases@/print@/composer.json@=
-{"description": "Composer configuration for the print fixture composition."}
-@
-@<File@/litar@/tests@/cases@/spec@=
-{"description": "Fixture composition for the spec acceptance case."}
-@
-@<File@/litar@/tests@/cases@/spec@/archive.la@=
-{"description": "Fixture archive with plain and specialized blocks on chunk c."}
-@
-@<File@/litar@/tests@/cases@/spec@/composer.json@=
-{"description": "Composer configuration for the spec fixture composition."}
-@
-
-The file and print options, in their short, long, and = forms; an option value must be a separate word or follow =.
-@<Project@/litar@/Tests@/Cases@/blocks@=
-test_case blocks litar/tests/cases/blocks
-prints msg Hello --file=archive.la -p msg
-prints line Hi -f archive.la -p line
-prints nest '!' -f archive.la -p base
-prints separate Hello -f=archive.la -p=msg
-fails attached "flag provided but not defined: -farchive.la" -farchive.la -pmsg
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-A node evaluates the blocks of its base before its own, and an archive outside every composition is refused.
-@<Project@/litar@/Tests@/Cases@/compose@=
-test_case compose litar/tests/cases/compose
-prints root base -f base.la -p msg
-prints child basechild -f child.la -p msg
-fails unknown "could not find archive 'nope.la'" -f nope.la -p msg
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-Every misuse of the command line fails with its message on stderr and nothing on stdout.
-@<Project@/litar@/Tests@/Cases@/errors@=
-test_case errors litar/tests/cases/errors
-fails none "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, -c, --command, or -a, --agent"
-fails combine "cannot combine print and literal" -p a -l a
-fails combine-rev "cannot combine print and literal" -l a -p b
-fails combine-cmd "cannot combine print and command" -p a -c true
-fails nofile "missing -f, --file" -p msg
-fails nofile-cmd "missing -f, --file" -c true
-fails map-literal "cannot use -m, --map with literal" -f archive.la -l msg -m a=b
-fails bad-map "invalid mapping 'noeq'" -f archive.la -c true -m noeq
-fails unknown "flag provided but not defined: -t" -t . -p msg
-fails cluster "flag provided but not defined: -al" -al
-fails positional "Usage: litar " archive.la
-fails missing "chunk 'missing' is not defined" -f archive.la -p missing
-fails long "chunk 'missing' is not defined" --file archive.la --print missing
-fails long-eq "chunk 'missing' is not defined" --file=archive.la -print=missing
-prints depend-empty '' -f archive.la -d nope
-fails effective "chunk 'missing' is not defined" -f archive.la -e missing
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-A filter transforms its input; one without a shebang or with a failing exit status fails the evaluation.
-@<Project@/litar@/Tests@/Cases@/filter@=
-test_case filter litar/tests/cases/filter
-prints upper HELLO -f archive.la -p msg
-fails noshebang "filter 'bad' has no shebang" -f archive.la -p use
-fails status "filter 'die' exited with status 3" -f archive.la -p use2
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-A filter sees the files of its view, read-only below an overlay; the case needs FUSE.
-@<Project@/litar@/Tests@/Cases@/fuse@=
-test_case fuse litar/tests/cases/fuse
-if [ "$(uname -s)" = Darwin ]; then
-	[ -x /Library/Filesystems/macfuse.fs/Contents/Resources/mount_macfuse ] ||
-	[ -x /Library/Filesystems/osxfuse.fs/Contents/Resources/mount_osxfuse ] ||
-	skip "no macFUSE"
-else
-	[ -e /dev/fuse ] || skip "no /dev/fuse"
-fi
-prints cat 'hello world' -f archive.la -p msg
-prints exe $'yes\n' -f archive.la -p ask
-prints overlay overlay -f archive.la -p made
-fails readonly "exited with status" -f archive.la -p row
-fails missing "file 'missing' is not defined" -f archive.la -p '@@|show@@,missing'
-fails badpath "invalid file path '../x'" -f archive.la -p '@@|show@@,../x'
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-The literal and dependent listings print blocks as written; a specialized reference lists the blocks of what it specializes.
-@<Project@/litar@/Tests@/Cases@/list@=
-test_case list litar/tests/cases/list
-prints_file literal literal.out -f literal/literal.la -l 'label@@:module@@/chunk1'
-prints_file depend-1 depend-1.out -f depend/depend.la -d 'chunk 1'
-prints_file depend-1b depend-1.out -f depend/depend.la -d 'label 1@@:chunk 1'
-prints_file depend-2 depend-2.out -f depend/depend.la -d 'chunk 2'
-prints_file depend-2b depend-2.out -f depend/depend.la -d 'label 2@@:chunk 2'
-prints none '' -f depend/depend.la -d nope
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-Printing a chunk that no block defines fails.
-@<Project@/litar@/Tests@/Cases@/missing chunk@=
-test_case 'missing chunk' litar/tests/cases/missing-chunk
-fails missing "Error: chunk 'missing' is not defined" -f archive.la -p missing
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-The reference listing prints the blocks that carry an item, and nothing for an unknown item.
-@<Project@/litar@/Tests@/Cases@/modules@=
-test_case modules litar/tests/cases/modules
-prints refer $'@@<z@@=\nq\n@@~C@@/variables@@/times@@~C@@/functions@@/main@@~only@@\n' -f archive.la -r 'C@@/functions@@/main'
-prints no-item '' -f archive.la -r missing
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-Printing a chunk writes its content without a final line break.
-@<Project@/litar@/Tests@/Cases@/print@=
-test_case print litar/tests/cases/print
-prints msg Hello -f archive.la -p msg
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-A specialized reference takes the blocks whose labels end its own; the effective and literal listings follow the same rule.
-@<Project@/litar@/Tests@/Cases@/spec@=
-test_case spec litar/tests/cases/spec
-prints plain A -f archive.la -p c
-prints mid AB -f archive.la -p 's1@@:c'
-prints full Z -f archive.la -p 's2@@:s1@@:c'
-prints other AD -f archive.la -p 's2@@:c'
-prints effective $'@@<s2@@:s1@@:c@@=Z@@\n' -f archive.la -e 's2@@:s1@@:c'
-prints literal $'@@<c@@+A@@\n@@<s1@@:c@@+B@@\n@@<s2@@:s1@@:c@@+C@@\n@@<s2@@:s1@@:c@@=Z@@\n' -f archive.la -l 's2@@:s1@@:c'
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
-
-@<File@/litar@/bin@=
-{"description": "Host-mapped repository bin directory that receives the built binaries."}
-@
-
-@<File@/litar@/src@=
-{"description": "Host-mapped repository src directory that receives the synced source tree."}
-@
 Every file of the module directory outside the destination is written to a temporary name beside
 its place in the destination and renamed there, so a failed write keeps the old file;
 other files of the destination are left alone.
@@ -785,16 +71,574 @@ for f in "$mod"/*; do
 done
 @
 
-The command under test is the binary that the build wrote into the command directory,
-which this node maps from bin of the repository.
-@<litar command@:UI@/Command Line@/Test@/command@=@<Language@/Go@/Module@/Meta@/module directory@>/@<Language@/Go@/Module@/Meta@/command directory@>/litar@
-@<Chunk@/Project@/litar@/Tests@/Cases@/command@=
-{"description": "Acceptance case for -c/--command under a view of all files and -m/--map options."}
+The Go tests run in Scope(Project@@/litar@@/Tests), where litar/internal includes the un-exported *_test.go
+files and the mapped testdata directories from examples and standard of the repository.
+A mapped directory keeps the run out of the filter cache, so the tests run on every evaluation.
+@<Project@/litar@/Tests@/go test report@=
+@<@|Language@/Go@/Module@/Go Command@/test packages@+litar/cmd@+litar/internal@+litar/mod@>
 @
 
+The filter cache is off, so every case runs the filters of its fixtures.
+@<Project@/litar@/Tests@/litar command@:UI@/Command Line@/Test@/environment@=
+export LITAR_CACHE=off
+@
+
+The command under test is the binary that the build wrote into the command directory,
+which this node maps from bin of the repository.
+@<Project@/litar@/Tests@/litar command@:UI@/Command Line@/Test@/command@=@`@<Language@/Go@/Module@/Meta@/module directory@>/@`@<Language@/Go@/Module@/Meta@/command directory@>/litar@
+
+Evaluating the report runs every case: each line of the case results is a case chunk,
+filtered into its result in a view of the binaries and the fixtures.
+The mapped directory of the binaries keeps the cases out of the filter cache,
+so they run on every evaluation.
+@<Project@/litar@/Tests@/acceptance report@=
+@<.@/case results@|UI@/Command Line@/Test@/summarize results@>
+@
+
+The fixtures of the acceptance cases: small compositions and expected outputs, kept verbatim
+as un-exported files of Project@@/litar@@/Tests so they are not written into src.
+@[Project@/litar@/Tests@/litar/tests/cases/blocks/archive.la@=
+@@<msg@@=
+Hello
+@@
+@@<line@@=Hi@@
+@@<inner@@=
+!
+@@
+@@<base@@=
+@@<inner@@>
+@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/blocks/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./archive.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/compose/base.la@=
+@@<msg@@=base@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/compose/child.la@=
+@@<msg@@+child@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/compose/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "base",
+            "archive": "./base.la",
+            "description": "base",
+            "mappings": [],
+            "base": []
+        },
+        {
+            "name": "child",
+            "archive": "./child.la",
+            "description": "child",
+            "mappings": [],
+            "base": ["base"]
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/errors/archive.la@=
+@@<msg@@=
+Hello
+@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/errors/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./archive.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/filter/archive.la@=
+@@<upper@@=
+#!/bin/sh
+tr '[:lower:]' '[:upper:]'
+@@
+@@<msg@@=
+hello
+@@|upper@@
+@@<bad@@=
+echo hi
+@@
+@@<use@@=
+hi
+@@|bad@@
+@@<die@@=
+#!/bin/sh
+exit 3
+@@
+@@<use2@@=
+hi
+@@|die@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/filter/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./archive.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/fuse/archive.la@=
+@@[hello.txt@@=
+hello world
+@@
+@@(run.sh@@=
+echo run
+@@
+@@<show@@=
+#!/bin/sh
+cat hello.txt
+@@
+@@<msg@@=
+@@|show@@+hello.txt@@
+@@<exe@@=
+#!/bin/sh
+if test -x run.sh; then echo yes; else echo no; fi
+@@
+@@<ask@@=
+@@|exe@@+/@@
+@@<make@@=
+#!/bin/sh
+printf overlay > created.txt
+cat created.txt
+@@
+@@<made@@=
+@@|make@@
+@@<ro@@=
+#!/bin/sh
+echo x > hello.txt
+@@
+@@<row@@=
+@@|ro@@+hello.txt@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/fuse/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./archive.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/list/depend-1.out@=
+
+@@<chunk 2@@=
+@@<label 1@@:chunk 1@@>
+@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/list/depend-2.out@=
+
+@@<chunk 3@@=
+content
+@@|label 2@@:chunk 2@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/list/depend/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./depend.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/list/depend/depend.la@=
+@@<chunk 1@@=
+content
+@@
+
+@@<chunk 2@@=
+@@<label 1@@:chunk 1@@>
+@@
+
+@@<chunk 3@@=
+content
+@@|label 2@@:chunk 2@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/list/literal/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./literal.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/list/literal/literal.la@=
+@@<module@@/chunk1@@=
+@@!@@<.@@/substructure 1@@>
+@@
+
+@@<module@@/chunk2@@=
+@@!@@<.@@/substructure 2@@>
+@@
+
+Extend chunk through label.
+@@<label@@:module@@/chunk1@@=
+@@!@@<substructure 3@@>
+@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/list/literal.out@=
+@@<module@@/chunk1@@=
+@@!@@<.@@/substructure 1@@>
+@@
+
+Extend chunk through label.
+@@<label@@:module@@/chunk1@@=
+@@!@@<substructure 3@@>
+@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/missing-chunk/archive.la@=
+@@<msg@@=
+Hello
+@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/missing-chunk/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./archive.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/modules/archive.la@=
+@@<C@@/defs@@=
+int times;
+int main(void) { return 0; }
+@@?variable-times@@?function-main@@
+@@<only def@@=
+1
+@@?only@@
+@@<z@@=
+q
+@@~C@@/variable-times@@~C@@/function-main@@~only@@
+@@[hello.c@@=
+file
+@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/modules/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./archive.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/print/archive.la@=
+@@<msg@@=
+Hello
+@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/print/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./archive.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/spec/archive.la@=
+@@<c@@+A@@
+@@<s1@@:c@@+B@@
+@@<s2@@:s1@@:c@@+C@@
+@@<s2@@:s1@@:c@@=Z@@
+@@<other@@:c@@+D@@
+@@<d@@+X@@
+@@<k@@:d@@+Y@@
+@@<d@@=W@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/spec/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./archive.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/scope/archive.la@=
+@@<Outer@@/Inner@@/.meta@@=
+{"description": "exported nested module", "exported": true}
+@@.
+@@<Outer@@/Inner@@/pub@@=nested-ok@@
+@@<Outer@@/secret@@=hidden@@.
+@@<Tpl@@/slot@@=@@
+@@<Tpl@@/doc@@=[@@!@@<.@@/slot@@>-@@`@@<.@@/fixed@@>]@@
+@@<Tpl@@/req doc@@=[@@!@@<.@@/required@@>]@@
+@@<Tpl@@/fixed@@=base@@
+@@<custom@@:Tpl@@/fixed@@=wrong@@
+@@<App@@/out@@=@@<my@@:Tpl@@/doc@@>@@
+@@<App@@/my@@:Tpl@@/slot@@=val@@
+@@<App@@/empty@@=@@<blank@@:Tpl@@/doc@@>@@
+@@<App@@/missing req@@=@@<unset@@:Tpl@@/req doc@@>@@
+@@<use pub@@=@@<Outer@@/Inner@@/pub@@>@@
+
+@.
+@[Project@/litar@/Tests@/litar/tests/cases/scope/composer.json@=
+{
+    "ground": null,
+    "nodes": [
+        {
+            "name": "root",
+            "archive": "./archive.la",
+            "description": "",
+            "mappings": [],
+            "base": []
+        }
+    ]
+}
+
+@.
+
 @<Project@/litar@/Tests@/case results@+
+@<.@/Cases@/blocks@>
+@<.@/Cases@/compose@>
+@<.@/Cases@/errors@>
+@<.@/Cases@/filter@>
+@<.@/Cases@/fuse@>
+@<.@/Cases@/help@>
+@<.@/Cases@/list@>
+@<.@/Cases@/missing chunk@>
+@<.@/Cases@/modules@>
+@<.@/Cases@/print@>
+@<.@/Cases@/spec@>
+@<.@/Cases@/scope@>
 @<.@/Cases@/command@>
 @
+
+The usage is printed for -h and --help wherever they stand, unless they are the value of another option.
+@<Project@/litar@/Tests@/Cases@/help@=
+test_case help
+usage=$(cat <<'END'
+Usage: litar [-a] [-f ARCHIVE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERENCE] [-d CHUNK_REFERENCE] [-r ITEM] [-p EXPRESSION] [-c COMMAND] [-m PATH=ORIGIN]...
+
+-h, --help: print the usage
+-a, --agent: open an MCP server to handle the requests from agents
+-f, --file ARCHIVE: specify the archive file, find the composition and the node corresponding
+-l, --literal CHUNK_REFERENCE: print the blocks applied to CHUNK_REFERENCE literally
+-e, --effective CHUNK_REFERENCE: print the effective blocks of CHUNK_REFERENCE
+-d, --depend CHUNK_REFERENCE: list all blocks that depend on CHUNK_REFERENCE
+-r, --reference ITEM: list all blocks that refer to ITEM
+-p, --print EXPRESSION: evaluate EXPRESSION, and print it
+-c, --command COMMAND: run shell COMMAND under a view of all files
+-m, --map PATH=ORIGIN: map host file or directory ORIGIN at PATH in the view
+END
+)
+prints help "$usage"$'\n' --help
+prints short-h "$usage"$'\n' -h
+prints help-after-other "$usage"$'\n' -p x --help
+fails help-as-value "missing -f, --file" -p --help
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+The file and print options, in their short, long, and = forms; an option value must be a separate word or follow =.
+@<Project@/litar@/Tests@/Cases@/blocks@=
+test_case blocks litar/tests/cases/blocks
+prints msg Hello --file=archive.la -p msg
+prints line Hi -f archive.la -p line
+prints nest '!' -f archive.la -p base
+prints separate Hello -f=archive.la -p=msg
+fails attached "flag provided but not defined: -farchive.la" -farchive.la -pmsg
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+A node evaluates the blocks of its base before its own, and an archive outside every composition is refused.
+@<Project@/litar@/Tests@/Cases@/compose@=
+test_case compose litar/tests/cases/compose
+prints root base -f base.la -p msg
+prints child basechild -f child.la -p msg
+fails unknown "could not find archive 'nope.la'" -f nope.la -p msg
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+Every misuse of the command line fails with its message on stderr and nothing on stdout.
+@<Project@/litar@/Tests@/Cases@/errors@=
+test_case errors litar/tests/cases/errors
+fails none "missing -p, --print, -l, --literal, -e, --effective, -d, --depend, -r, --reference, -c, --command, or -a, --agent"
+fails combine "cannot combine print and literal" -p a -l a
+fails combine-rev "cannot combine print and literal" -l a -p b
+fails combine-cmd "cannot combine print and command" -p a -c true
+fails nofile "missing -f, --file" -p msg
+fails nofile-cmd "missing -f, --file" -c true
+fails map-literal "cannot use -m, --map with literal" -f archive.la -l msg -m a=b
+fails bad-map "invalid mapping 'noeq'" -f archive.la -c true -m noeq
+fails unknown "flag provided but not defined: -t" -t . -p msg
+fails cluster "flag provided but not defined: -al" -al
+fails positional "Usage: litar " archive.la
+fails missing "chunk 'missing' is not defined" -f archive.la -p missing
+fails long "chunk 'missing' is not defined" --file archive.la --print missing
+fails long-eq "chunk 'missing' is not defined" --file=archive.la -print=missing
+prints depend-empty '' -f archive.la -d nope
+fails effective "chunk 'missing' is not defined" -f archive.la -e missing
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+A filter transforms its input; one without a shebang or with a failing exit status fails the evaluation.
+@<Project@/litar@/Tests@/Cases@/filter@=
+test_case filter litar/tests/cases/filter
+prints upper HELLO -f archive.la -p msg
+fails noshebang "filter 'bad' has no shebang" -f archive.la -p use
+fails status "filter 'die' exited with status 3" -f archive.la -p use2
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+A filter sees the files of its view, read-only below an overlay; the case needs FUSE.
+@<Project@/litar@/Tests@/Cases@/fuse@=
+test_case fuse litar/tests/cases/fuse
+if [ "$(uname -s)" = Darwin ]; then
+	[ -x /Library/Filesystems/macfuse.fs/Contents/Resources/mount_macfuse ] ||
+	[ -x /Library/Filesystems/osxfuse.fs/Contents/Resources/mount_osxfuse ] ||
+	skip "no macFUSE"
+else
+	[ -e /dev/fuse ] || skip "no /dev/fuse"
+fi
+prints cat 'hello world' -f archive.la -p msg
+prints exe $'yes\n' -f archive.la -p ask
+prints overlay overlay -f archive.la -p made
+fails readonly "exited with status" -f archive.la -p row
+fails missing "file 'missing' is not defined" -f archive.la -p '@@|show@@+missing'
+fails badpath "invalid file path '../x'" -f archive.la -p '@@|show@@+../x'
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+The literal and dependent listings print blocks as written; a specialized reference lists the blocks of what it specializes.
+@<Project@/litar@/Tests@/Cases@/list@=
+test_case list litar/tests/cases/list
+prints_file literal literal.out -f literal/literal.la -l 'label@@:module@@/chunk1'
+prints_file depend-1 depend-1.out -f depend/depend.la -d 'chunk 1'
+prints_file depend-1b depend-1.out -f depend/depend.la -d 'label 1@@:chunk 1'
+prints_file depend-2 depend-2.out -f depend/depend.la -d 'chunk 2'
+prints_file depend-2b depend-2.out -f depend/depend.la -d 'label 2@@:chunk 2'
+prints none '' -f depend/depend.la -d nope
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+Printing a chunk that no block defines fails.
+@<Project@/litar@/Tests@/Cases@/missing chunk@=
+test_case 'missing chunk' litar/tests/cases/missing-chunk
+fails missing "Error: chunk 'missing' is not defined" -f archive.la -p missing
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+The reference listing prints the blocks that carry an item, and nothing for an unknown item.
+@<Project@/litar@/Tests@/Cases@/modules@=
+test_case modules litar/tests/cases/modules
+prints refer $'@@<C@@/defs@@=\nint times;\nint main(void) { return 0; }\n@@?variable-times@@?function-main@@\n@@<z@@=\nq\n@@~C@@/variable-times@@~C@@/function-main@@~only@@\n' -f archive.la -r 'C@@/function-main'
+prints no-item '' -f archive.la -r missing
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+Printing a chunk writes its content without a final line break.
+@<Project@/litar@/Tests@/Cases@/print@=
+test_case print litar/tests/cases/print
+prints msg Hello -f archive.la -p msg
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+A specialized reference takes the blocks whose labels end its own; a later unspecialized @@= overrides earlier specializations.
+@<Project@/litar@/Tests@/Cases@/spec@=
+test_case spec litar/tests/cases/spec
+prints plain A -f archive.la -p c
+prints mid AB -f archive.la -p 's1@@:c'
+prints full Z -f archive.la -p 's2@@:s1@@:c'
+prints infer Z -f archive.la -p 's2@@:c'
+prints other AD -f archive.la -p 'other@@:c'
+prints override W -f archive.la -p d
+prints overridden-spec W -f archive.la -p 'k@@:d'
+prints overridden-eff $'@@<d@@=W@@\n' -f archive.la -e 'k@@:d'
+prints effective $'@@<s2@@:s1@@:c@@=Z@@\n' -f archive.la -e 's2@@:s1@@:c'
+prints literal $'@@<c@@+A@@\n@@<s1@@:c@@+B@@\n@@<s2@@:s1@@:c@@+C@@\n@@<s2@@:s1@@:c@@=Z@@\n' -f archive.la -l 's2@@:s1@@:c'
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
+
+Module scopes enforce .meta export chains, @@. hiding, @@! optional declarations, @@` stop-propagation, and specialization inference.
+@<Project@/litar@/Tests@/Cases@/scope@=
+test_case scope litar/tests/cases/scope
+prints nested nested-ok -f archive.la -p 'use pub'
+prints infer '[val-base]' -f archive.la -p 'App@@/out'
+prints empty-slot '[-base]' -f archive.la -p 'App@@/empty'
+prints private-own hidden -f archive.la -p 'Outer@@/secret'
+fails required-slot "chunk 'App@@/unset@@:Tpl@@/required' is not defined" -f archive.la -p 'App@@/missing req'
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @
 
 -c/--command runs a shell command under a view containing all files, supports repeatable -m/--map
 for host files and directories, and passes through the command's exit status; the case needs FUSE.
@@ -815,9 +659,9 @@ checks=$((checks + 1))
 if [ "$(cat "$work/out-dir/copied.txt" 2>/dev/null)" != "mapped-in" ]; then
 	miss map-dir-host "host file missing or wrong"
 fi
-prints print-map 'hello world' -f archive.la -m "in.txt=$work/in.txt" -p '@@|show@@,hello.txt@@,in.txt'
+prints print-map 'hello world' -f archive.la -m "in.txt=$work/in.txt" -p '@@|show@@+hello.txt@@+in.txt'
 run -f archive.la -c 'exit 7'
 if [ "$status" -ne 7 ] || [ -s "$work/out" ] || [ -s "$work/err" ]; then
 	miss exit-code "status=$status" "$work/err"
 fi
-@| litar command@:UI@/Command Line@/Test@/run case@+binaries@+test fixtures @
+@| ..@/litar command@:UI@/Command Line@/Test@/run case@+litar/bin@+litar/tests/cases @

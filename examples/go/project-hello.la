@@ -1,4 +1,3 @@
-
 A hello command split into a library package, its test, and a command, as one Go module.
 
 - `mod/go.mod`: the module example.com/hello, in the directory project-hello beside the archive,
@@ -10,15 +9,15 @@ A hello command split into a library package, its test, and a command, as one Go
 
 The package greet lives in the directory greet.
 lib is the label of its source file, test the label of its test file.
-@[greet/greet.go@`go module@=
+@[greet/greet.go@=
 @<lib@:greet@:Language@/Go@/File@/file@>@
 
 Emit the test file for the greet package.
-@[greet/greet_test.go@`go module@=
+@[greet/greet_test.go@=
 @<test@:greet@:Language@/Go@/File@/file@>@
 
 Provide the package doc comment for package greet.
-@<lib@:greet@:Language@/Go@/File@/package comment@=
+@<lib@:greet@:Language@/Go@/File@/Meta@/package comment@=
 // Package greet builds greetings.
 @
 
@@ -45,23 +44,24 @@ func TestGreeting(t *testing.T) {
 @
 
 The command hello takes the name to greet from the flag -name.
-@[cmd/hello/main.go@`go module@=
+@[cmd/hello/main.go@=
 @<hello@:command@:Language@/Go@/File@/file@>@
 
 Provide the package doc comment for command hello.
-@<hello@:command@:Language@/Go@/File@/package comment@=
+@<hello@:command@:Language@/Go@/File@/Meta@/package comment@=
 // Command hello prints a greeting.
 @
 
 Import the greet library package by its module import path.
 @<hello@:command@:Language@/Go@/File@/import paths@+
-"@<greet@:Language@/Go@/Module@/import path@>"
+"@`@<greet@:Language@/Go@/Module@/import path@>"
 @
 
 Print the greeting for the name passed via the -name flag.
 @<hello@:command@:Language@/Go@/File@/main body@=
 fmt.Println(greet.Greeting(command.flags.name))
-@~ Project@/hello@/topics@/output @
+@~ Project@/hello@/topic-output @
+
 Declare the hello command and its -name string flag.
 @<hello@:command@:UI@/Command Line@/invocation syntax@=
 {
@@ -76,54 +76,15 @@ Declare the hello command and its -name string flag.
     ],
 }
 @
-@<File@/greet@=
-{"description": "Source directory of the greet library package."}
-@
-@<File@/greet@/greet.go@=
-{"description": "Library package greet implementing Greeting."}
-@
-@<File@/greet@/greet_test.go@=
-{"description": "Unit tests for the greet package."}
-@
-@<File@/cmd@=
-{"description": "Directory of command binaries in the module."}
-@
-@<File@/cmd@/hello@=
-{"description": "Directory of the hello command binary."}
-@
-@<File@/cmd@/hello@/main.go@=
-{"description": "Main entry point of the hello command."}
-@
-@<File@/mod@=
-{"description": "Mapped directory holding the Go module definition."}
-@
-@<File@/mod@/go.mod@=
-{"description": "Go module manifest for example.com/hello."}
-@
-@<Index@/Project@=
-{"description": "Project-specific index entries."}
-@
-@<Index@/Project@/hello@=
-{"description": "Index entries for the hello project."}
-@
-@<Index@/Project@/hello@/topics@=
-{"description": "Topic markers for the hello project."}
-@
-@<Index@/Project@/hello@/topics@/output@=
-{"description": "Code that writes the program's greeting output."}
-@
-@<Specialization@/command@/hello@=
-{"description": "The hello Go command."}
-@
-@<Specialization@/greet@=
-{"description": "The greet Go library package."}
-@
-@<Specialization@/greet@/lib@=
-{"description": "Library source file of the greet package."}
-@
-@<Specialization@/greet@/test@=
-{"description": "Test source file of the greet package."}
-@
+
+@<Project@/hello@/.meta@=
+{"description": "The hello project.", "exported": true}
+@.
+
+Code that writes the program's greeting output.
+@<Project@/hello@/topics@=
+@? topic-output @
+
 Place the greet package in the greet directory.
 @<greet@:Language@/Go@/Module@/Meta@/package directory@=greet@
 

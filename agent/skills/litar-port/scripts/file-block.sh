@@ -1,9 +1,10 @@
 #!/bin/bash
 # Print litar file blocks that reproduce project files byte for byte.
 #
-# usage: file-block.sh [-C PROJECT] [-s SET]... PATH...
+# usage: file-block.sh [-C PROJECT] [-m MODULE] [-p] PATH...
 #   -C PROJECT  directory the paths are relative to (default: .)
-#   -s SET      add every file to file set SET (repeatable)
+#   -m MODULE   module path prefix for every file (e.g. Project@/app@/Tests)
+#   -p          close blocks with un-exported @. instead of exported @
 #
 # An executable file becomes @( ... ), any other file @[ ... ].
 # Binary files (containing NUL) and files ending in a lone CR are skipped
@@ -11,16 +12,18 @@
 set -u
 
 project=.
-sets=()
-while getopts "C:s:" opt; do
+mod=
+close='@'
+while getopts "C:m:p" opt; do
     case $opt in
         C) project=$OPTARG ;;
-        s) sets+=("$OPTARG") ;;
-        *) echo "usage: $0 [-C PROJECT] [-s SET]... PATH..." >&2; exit 2 ;;
+        m) mod=$OPTARG ;;
+        p) close='@.' ;;
+        *) echo "usage: $0 [-C PROJECT] [-m MODULE] [-p] PATH..." >&2; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
-[ $# -gt 0 ] || { echo "usage: $0 [-C PROJECT] [-s SET]... PATH..." >&2; exit 2; }
+[ $# -gt 0 ] || { echo "usage: $0 [-C PROJECT] [-m MODULE] [-p] PATH..." >&2; exit 2; }
 
 # Double every @ that is not followed by an ASCII letter or a byte >= 128.
 escape() { perl -0777 -pe 's/\@(?![A-Za-z\x80-\xff])/\@\@/g'; }
@@ -39,13 +42,10 @@ for path in "$@"; do
     fi
     open='@['
     [ -x "$file" ] && open='@('
-    printf '%s%s' "$open" "$(printf '%s' "$path" | escape)"
-    for s in "${sets[@]+"${sets[@]}"}"; do
-        printf '@`%s' "$(printf '%s' "$s" | escape)"
-    done
-    # The line break after @= and the one before the closing @ are layout.
-    printf '@=\n'
+    printf '%s' "$open"
+    [ -n "$mod" ] && printf '%s@/' "$mod"
+    printf '%s@=\n' "$(printf '%s' "$path" | escape)"
     escape < "$file"
-    printf '\n@\n'
+    printf '\n%s\n' "$close"
 done
 exit $status

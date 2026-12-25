@@ -386,15 +386,3 @@ Declare the test-light command-line usages, options, and arguments.
     ],
 }
 @
-@<Chunk@/Framework@/Light@/main body@=
-{"description": "Body of the Light framework main function."}
-@
-@<Chunk@/test-light.c@=
-{"description": "C source chunk for the Light test executable."}
-@
-@<Chunk@/test cases@=
-{"description": "Sequential test blocks exercising Light framework features."}
-@
-@<Specialization@/executable@/light-single@/test light@=
-{"description": "Single-file Light executable running the Light test suite."}
-@

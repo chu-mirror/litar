@@ -13,10 +13,11 @@ Naming, placement, block size, items: [style.md](../references/style.md).
 
 Run them; do not rewrite them. They need `LITAR` (the binary) and `LITAR_LIBRARY` (the grounds).
 
-- `scripts/file-block.sh [-C PROJECT] [-s SET]... PATH...` prints one exact file block per path
-  (`@(` for executables, `@[` otherwise), escaping `@` and handling the layout line breaks.
+- `scripts/file-block.sh [-C PROJECT] [-m MODULE] [-p] PATH...` prints one exact file block per path
+  (`@(` for executables, `@[` otherwise; `-m MODULE` prefixes `MODULE@/`, `-p` closes with un-exported `@.`),
+  escaping `@` and handling the layout line breaks.
   It skips binary files and files ending in a lone CR, with a warning.
-- `scripts/port-check.sh [-v] [-o OUT] ARCHIVE PROJECT [PATH...]` evaluates each path and
+- `scripts/port-check.sh [-v] [-m MODULE] [-o OUT] ARCHIVE PROJECT [PATH...]` evaluates each path and
   compares it with `PROJECT/PATH` (default paths: `git ls-files`). `-v` shows diffs;
   `-o OUT` writes the evaluated tree for building.
 - `scripts/measure.py [-n NODE] [-l LIMIT] COMPOSITION_DIR` lists the node's own blocks whose
@@ -42,18 +43,19 @@ of litar: import it from `LITAR_LIBRARY` and read `tree://chunk` of its node Sta
 (`Language@/Go@/File` and `Language@/Go@/Module` hold the Go structures, `Language@/C@/Module`
 the C ones, `Tool` the shared filters, `UI@/Command Line` the command line generators).
 Use `create_composition` with that ground, then `create_node` for the project with `base` = Standard.
-Put the project's own chunks under `Project@/<project>`.
-Take the file sets from the filters of the ground you will use (the Go module filters expect
-`go module` and `go tests`); otherwise group files by role.
+Put the project's own chunks under `Project@/<project>` with `@<Project@/<project>@/.meta@=`
+setting `"exported": true` so root file blocks can reference them.
+Put production files in the root module `/` (or an exported module) and test-only files in
+`Project@/<project>@/Tests` closed with `@.` so production and sync views exclude tests automatically.
 `go.mod` and `go.sum` of a Go project are not ported into the archive: keep them in a directory
-beside the composer file, map it with `map_file` at `mod/` in the file set `go module`,
+beside the composer file, map it with `map_file` at `mod/` (or `<project>/mod/`) with `exported` = `true`,
 record the direct requirements in `Language@/Go@/Module@/requirements`,
 and evaluate `Language@/Go@/Module@/module file report` to let the go command write them.
 
 **2. Stage 1: verbatim.** For each file, or a few at a time:
 
 ```bash
-scripts/file-block.sh -C "$PROJECT" -s sources src/main.c > /tmp/block.la
+scripts/file-block.sh -C "$PROJECT" src/main.c > /tmp/block.la
 ```
 
 Apply the output with `apply_block`. For a large project, ask the user whether the script
@@ -71,8 +73,8 @@ Do not continue until it reports `different 0`, apart from files that stay outsi
 1. Read how the ground builds that kind of file: find its file or module chunk in
    `tree://chunk` of the node Standard, then read `blocks://effective` of it.
 2. Override the file block with a tree that references the ground's structure,
-   for example `@<prog@:executable@:Language@/C@/Module@/module@>` or
-   `@<cmd@:command@:Language@/Go@/File@/file@>`.
+   for example `@<Project@/myapp@/prog@:@/executable@:Language@/C@/Module@/module@>` or
+   `@<Project@/myapp@/cmd@:@/command@:Language@/Go@/File@/file@>`.
 3. Move the code into blocks that extend the ground's sequences (includes, types, functions),
    one well-defined unit per block.
 4. Run `measure.py` and divide the long blocks as the style reference says
@@ -92,10 +94,11 @@ Restructure with `rename` and `operate_files`, not by applying blocks again unde
 
 1. For each block, list what its code defines or uses beyond the block:
    functions, types, global variables, macros, options, configuration keys.
-2. Name the items as the style reference says (Items), reusing the domains in `tree://item`.
+2. Name the items `<kind>-<name>` in their owning module as the style reference says (Items).
 3. Override each block with its items added after the content and any pipeline:
-   `@?` on the defining block, `@~` on every user.
-4. Add an `Index@/…` description for each new domain and each item whose name does not explain it.
+   `@? <kind>-<name>` on the defining block, `@~ .@/<kind>-<name>` (or `@~ Mod@/<kind>-<name>`) on every user.
+4. Ensure each `@?` block has a clear prose comment explaining the item, and add `<Module>@/.meta`
+   descriptions for new modules.
 5. Check: `port-check.sh` still passes, and for a few items `blocks://define` lists
    the definition and `blocks://refer` the definition and all users.
 

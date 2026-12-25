@@ -1,6 +1,6 @@
 # litar authoring style
 
-A digest of the Authoring and Category sections of the design file `litar.md` of the litar project.
+A digest of the Authoring and Category sections of `design/litar.md`.
 
 ## Structure
 
@@ -15,105 +15,79 @@ a **sequence** (a series of same-kind parts: includes, functions) or a
 - An action: verb phrase with concrete verbs (not "perform", "do"), quoting the objects
   operated on: `save the sum of 'number1' and 'number2' to 'number3'`.
   Declare every quoted object before the reference that quotes it.
-  Omit the quotes when many chunks refer to the same objects.
-- Do not use an object declared inside a chunk outside that chunk; declare it in the
-  block whose expansion holds all its uses.
 - Anything else: noun phrase (`main body`, `invocation syntax`).
 
-## Where a chunk goes
-
-Modules form one tree; every chunk may refer to any other.
+## Modules and scope
 
 | Module | Holds |
 | --- | --- |
 | `Tool` | filters shared by all modules |
-| `Language@/<language>@/<level>` | structures of a language: `C@/Module`, `Go@/File`, `Go@/Module`, … |
+| `Language@/<language>@/<level>` | structures of a language: `C@/Module`, `Go@/File`, `Go@/Module`, `Python@/File`, `TypeScript@/File`, … |
 | `UI@/Command Line`, `UI@/Terminal`, `UI@/Graphical` | shared schemas and generators of an interface |
 | `Framework@/<framework>` | something an application chooses to adopt |
 | `Project@/<project>` | a concrete project; its `Build`, `Tests`, `Documents` below it |
 
-- The root module holds only file chunks.
-- A chunk that other modules need not see goes into a submodule named after its subject
-  (`Format`, `Meta`). This only keeps it out of the way; it may still be referred to.
-- Refer to a submodule chunk relatively, `@<.@/Output@/print hello to stdout@>`;
-  inside the submodule, reach the module's own chunks with `..@/`.
-- Nodes are for blocks that contradict each other, not for grouping. A task may use a node
-  while the placement of its blocks is undecided.
+- Describe every module and declare whether nested submodules export their `@` blocks upward
+  with `.meta`:
+  ```
+  @<Project@/myapp@/.meta@=
+  {
+      "description": "My application.",
+      "exported": true
+  }
+  @.
+  ```
+- Put exported production file blocks (`@[myapp/cmd/main.go@= ... @`) in the root module `/`
+  (or an exported module), and test-only files or fixtures in `Project@/<project>@/Tests` closed
+  with `@.` (`@[Project@/myapp@/Tests@/myapp/foo_test.go@= ... @.`) so production and sync views
+  do not see test files.
+- Put specialization labels for a project inside its module (`Project@/<project>@/<label>@:...`)
+  so specialized blocks belong to `Project@/<project>`; remember to prefix root-module labels like
+  `command` with `@/` when they follow a modularized label (`Project@/myapp@/cli@:@/command@:...`).
+- In template chunks, mark sub-slots with `@!` (`@!@<.@/constants@>`) so their existence is
+  exported with the template block; put optional empty defaults (`@<Language@/Go@/File@/constants@=@`)
+  at the top of the archive **before** any specialized blocks (since a later unspecialized `@=`
+  overrides earlier specializations).
+- Use `` @`@<Target@> `` whenever a reference inside a template or specialized block must **not**
+  receive propagated outer specialization labels.
 
 ## Blocks
 
 - Keep the content of a block at or below about 150 tokens (comments and items do not count);
-  divide a bigger tree into chunks.
-- Put a comment before a block that introduces a decision
-  (a buffer size, failure handling, an algorithm choice).
-- Make blocks extending a sequence order-irrelevant. When order matters
-  (an if-else chain), gather those parts into one block, even if it gets long.
-- Generate several forms of one piece of information (help text, parser, manpage)
-  from one declarative chunk through filters instead of keeping copies.
-- Put the build of a project in a node based on the project's, `Project@/<project>@/Build`:
-  mappings to the real directories, build scripts, and what leaves the archive.
-- Indent block bodies in the archive itself according to the target language (tabs in Go,
-  spaces in C/Python/JS), even when a formatting filter (`gofmt`, `clang-format`) reformats
-  the evaluated file. Keep sub-chunks unindented at their own root level and indent their
-  `@<…@>` reference to match the enclosing code.
-
-## Dividing a long block
-
-- Make it an outline: each step becomes a reference on a line of its own,
-  named after its action, with the objects it works on quoted and declared above it.
-- Split a switch with distinct constant cases into a sequence
-  (`cases of 'opt' in 'run'`): start with `@=`, add the rest with `@+`.
-- Leave whole: generated or data blocks, and order-dependent structures.
-- Expansion indents the content of an indented reference. Write a sub-chunk unindented
-  and indent its reference to the level of the code around it.
-- Content with a string or here-document over several lines must not be indented:
-  start the line with its reference.
-- End a tree sub-chunk without an empty line before `@`, or a blank line follows the reference.
-  Sequence blocks without a trailing empty line are joined by one line feed.
+  divide a bigger tree into sub-chunks (closed with `@.` when internal to the module).
+- Put a prose comment before every defining block (`@?`) and before any block that introduces a
+  design decision. Remember to escape literal `@` controls in prose comments as `@@`.
+- Make blocks extending a sequence order-irrelevant; gather order-dependent chains into one block.
+- Indent block bodies according to the target language (tabs in Go, spaces in C/Python/JS);
+  keep sub-chunks unindented at their own root level and indent their `@<…@>` reference.
 
 ## Items
 
-An item is `<owner>@/<kind>@/<name>`.
+Items are single names bound to a module (`<ModulePath>@/<kind>-<name>`):
 
-- **Owner:** the narrowest context in which the name is unambiguous, written as the module path
-  that owns it: `Tool`, `Language@/Go`, `UI@/Command Line`, `Framework@/Light`, `Project@/litar`.
-  Move an item to a wider owner only when a second owner starts using it.
-- **Kind:** a plural noun from a short closed list.
-  Code kinds sit under the language: `Go@/functions`, `Go@/methods`, `Go@/types`, `C@/macros`.
-  Knowledge kinds have no language:
-  `concepts` (one block defines it), `terms` (a word given a narrower meaning),
-  `topics` (a subject of several blocks), `options` (a switch users face).
-  Between a term and a concept, choose `concepts`. Never add a synonym of an existing kind.
-- **Name:** a code item as the language qualifies it (`litar.run`);
-  a knowledge item as a singular phrase, like a chunk name.
-
-```
-Project@/litar@/Go@/functions@/litar.run
-Project@/litar@/concepts@/effective block
-Project@/litar@/options@/--agent
-Framework@/Light@/C@/macros@/LIGHT_TEST
-```
-
-- Mark an item when its context reaches beyond the current block: with `@?` on the block
-  that defines it, and with `@~` on every block that uses it. A topic, and usually a term,
-  has no defining block, so it is only marked with `@~`.
-- Do not mark items local to the block, common-sense items (standard library,
-  well-known libraries), or items quoted in the chunk name.
-- Create an item only when it connects blocks: at least two carry it, or soon will.
-- Write its definition in `Index@/{item path}`; explain it fully in the comment of the
-  block that defines it.
-- A well-defined unit such as a function goes directly into its sequence with an item,
-  not into a chunk of its own:
+- **Defining (`@?`):** `@? <kind>-<name>` defines `<blockMod>@/<kind>-<name>` in the block's own module
+  (no `@/` prefix is written after `@?`).
+- **Referring (`@~`):** `@~ .@/<kind>-<name>` (same module) or `@~ <ModulePath>@/<kind>-<name>`
+  (another module). Every `@~` item must have a visible `@?` defining block in the referring block's scope.
+- **Kind prefix:** singular noun before `-`:
+  - Code items: `function-`, `method-`, `type-`, `class-`, `variable-`, `constant-`, `macro-`
+    (qualified as the language qualifies them, e.g. `function-litar.Main`, `method-litar.World.Chain`,
+    `macro-LIGHT_TEST`).
+  - Knowledge items: `concept-`, `term-`, `topic-`, `option-` (e.g. `concept-effective block`,
+    `option---agent`).
+- Create an item when it connects at least two blocks (or is an exported public entrypoint), and
+  explain it in the prose comment of its `@?` defining block.
 
 ```
-@<Language@/C@/Module@/functions@+
-void hello()
+@<Project@/hello@/main@:Language@/C@/Module@/functions@+
+void hello(void)
 {
     printf("Hello\n");
 }
-@? Project@/hello@/C@/functions@/hello @
+@? function-hello @
 ```
 
 ## Files
 
-- Give each project its own home directory (e.g. `litar/...`, `mtlab/...`) for all of its archive files and mappings.
+- Give each project its own home directory (e.g. `litar/...`, `mtlab/...`) for its archive files
+  and mappings, and select files in filter views by path prefix (`@+litar/cmd@+litar/internal` or `@+/`).

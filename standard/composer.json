@@ -9,8 +9,8 @@
             "mappings": [
                 {
                     "path": ".clang-format",
-                    "fileset": [],
-                    "origin": ".clang-format"
+                    "origin": ".clang-format",
+                    "exported": true
                 }
             ],
             "base": []

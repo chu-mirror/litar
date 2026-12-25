@@ -2,7 +2,9 @@ package litar
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 )
 
@@ -23,8 +25,11 @@ type parser struct {
 }
 
 type qOpt struct {
-	dotOK    bool
-	allowEOF bool
+	dotOK          bool
+	allowEOF       bool
+	inBodyOrFilter bool
+	fileName       bool
+	blockMod       ModulePath
 }
 
 type body struct {
@@ -33,6 +38,12 @@ type body struct {
 	items    []Item
 	defines  []Item
 	endsLine bool
+	exported bool
+}
+
+type moduleMeta struct {
+	Description string `json:"description"`
+	Exported    bool   `json:"exported"`
 }
 
 func (e *ParseError) Error() string {
@@ -60,6 +71,13 @@ func (p *parser) fail(msg string) error {
 		return &ParseError{Msg: msg, Expr: true}
 	}
 	return &ParseError{Msg: msg, File: p.file, Line: p.line()}
+}
+
+func (p *parser) failAt(line int, msg string) error {
+	if p.expr {
+		return &ParseError{Msg: msg, Expr: true}
+	}
+	return &ParseError{Msg: msg, File: p.file, Line: line}
 }
 
 func (p *parser) atControl() (kind byte, n int, ok bool) {
@@ -101,51 +119,126 @@ func (p *parser) readName(allowEOF bool) (Name, byte, int, error) {
 	return Name(decodeAt(trimWS(p.src[start:p.i]))), 0, 0, nil
 }
 
+func (p *parser) parseModSeg(opt qOpt) (rawMod ModulePath, leadingRoot bool, explicitMod bool, name Name, kind byte, n int, err error) {
+	first, k, n1, err := p.readName(opt.allowEOF)
+	if err != nil {
+		return nil, false, false, "", 0, 0, err
+	}
+	if k != '/' || n1 != 2 {
+		if first != "" && !opt.fileName && isRelName(first) {
+			return nil, false, false, "", 0, 0, p.fail("relative module name")
+		}
+		return nil, false, false, first, k, n1, nil
+	}
+	explicitMod = true
+	if first == "" {
+		leadingRoot = true
+	} else {
+		if !opt.dotOK && isRelName(first) {
+			return nil, false, false, "", 0, 0, p.fail("relative module name")
+		}
+		rawMod = append(rawMod, first)
+	}
+	kind, n = k, n1
+	for kind == '/' && n == 2 {
+		p.i += n
+		if opt.allowEOF && p.i >= len(p.src) {
+			return nil, false, false, "", 0, 0, p.fail("empty name")
+		}
+		seg, k2, n2, err := p.readName(opt.allowEOF)
+		if err != nil {
+			return nil, false, false, "", 0, 0, err
+		}
+		if seg == "" {
+			return nil, false, false, "", 0, 0, p.fail("empty name")
+		}
+		if k2 == '/' && n2 == 2 {
+			if !opt.dotOK && isRelName(seg) {
+				return nil, false, false, "", 0, 0, p.fail("relative module name")
+			}
+			rawMod = append(rawMod, seg)
+			kind, n = k2, n2
+			continue
+		}
+		if !opt.fileName && isRelName(seg) {
+			return nil, false, false, "", 0, 0, p.fail("relative module name")
+		}
+		return rawMod, leadingRoot, true, seg, k2, n2, nil
+	}
+	return nil, false, false, "", 0, 0, p.fail("empty name")
+}
+
 func (p *parser) parseQName(opt qOpt) (ChunkRef, byte, int, error) {
-	var labels []Name
-	var module ModulePath
-	moduleStarted := false
-	name, kind, n, err := p.readName(opt.allowEOF)
+	var labels []Label
+	segOpt := opt
+	segOpt.fileName = false
+	rawMod, leadingRoot, explicitMod, name, kind, n, err := p.parseModSeg(segOpt)
 	if err != nil {
 		return ChunkRef{}, 0, 0, err
 	}
-	for n == 2 && (kind == ':' || kind == '/') {
-		switch {
-		case kind == ':' && moduleStarted:
-			return ChunkRef{}, 0, 0, p.fail("label after module name")
-		case name == "" && kind == '/' && !moduleStarted:
-			moduleStarted = true
-		case name == "":
+	for n == 2 && kind == ':' {
+		if name == "" {
 			return ChunkRef{}, 0, 0, p.fail("empty name")
-		case !opt.dotOK && isRelName(name):
-			return ChunkRef{}, 0, 0, p.fail("relative module name")
-		case kind == ':':
-			labels = append(labels, name)
-		default:
-			moduleStarted = true
-			module = append(module, name)
 		}
+		var labelMod ModulePath
+		if explicitMod {
+			labelMod, err = resolveRelModule(opt.blockMod, rawMod, leadingRoot)
+			if err != nil {
+				return ChunkRef{}, 0, 0, p.fail(err.Error())
+			}
+		} else if len(labels) == 0 {
+			if opt.inBodyOrFilter {
+				labelMod = copyModule(opt.blockMod)
+			}
+		} else {
+			labelMod = copyModule(labels[len(labels)-1].Module)
+		}
+		labels = append(labels, Label{
+			Module:      labelMod,
+			ExplicitMod: explicitMod,
+			Name:        name,
+		})
 		p.i += n
-		name, kind, n, err = p.readName(opt.allowEOF)
+		rawMod, leadingRoot, explicitMod, name, kind, n, err = p.parseModSeg(segOpt)
 		if err != nil {
 			return ChunkRef{}, 0, 0, err
 		}
 	}
-	if name != "" && !opt.dotOK && isRelName(name) {
-		return ChunkRef{}, 0, 0, p.fail("relative module name")
+	if name == "" && (len(labels) > 0 || explicitMod) {
+		return ChunkRef{}, 0, 0, p.fail("empty name")
 	}
-	return ChunkRef{Labels: labels, Module: module, Chunk: name}, kind, n, nil
+	var chunkMod ModulePath
+	if explicitMod {
+		chunkMod, err = resolveRelModule(opt.blockMod, rawMod, leadingRoot)
+		if err != nil {
+			return ChunkRef{}, 0, 0, p.fail(err.Error())
+		}
+	}
+	return ChunkRef{
+		Labels:      labels,
+		Module:      chunkMod,
+		ExplicitMod: explicitMod,
+		Chunk:       name,
+	}, kind, n, nil
 }
 
-func (p *parser) parseFilterList(allowEOF bool) ([]Filter, byte, int, error) {
+func (p *parser) parseFilterList(allowEOF bool, inBody bool, blockMod ModulePath) ([]Filter, byte, int, error) {
 	var filters []Filter
 	for {
-		ref, kind, n, err := p.parseQName(qOpt{allowEOF: allowEOF})
+		ref, kind, n, err := p.parseQName(qOpt{
+			allowEOF:       allowEOF,
+			dotOK:          inBody,
+			inBodyOrFilter: inBody,
+			blockMod:       blockMod,
+		})
 		if err != nil {
 			return nil, 0, 0, err
 		}
 		if ref.Chunk == "" {
 			return nil, 0, 0, p.fail("empty name")
+		}
+		if ref.Chunk == ".meta" {
+			return nil, 0, 0, p.fail("'.meta' cannot be referred to")
 		}
 		var view []ViewOp
 		for isViewOp(kind, n) {
@@ -183,33 +276,55 @@ func (p *parser) consumeLayout() {
 	}
 }
 
-func (p *parser) parseInnerRef() (*Ref, error) {
-	ref, kind, n, err := p.parseQName(qOpt{dotOK: true})
+func (p *parser) parseInnerRef(blockMod ModulePath, noPropagate, declare bool) (*Ref, error) {
+	refLine := p.line()
+	ref, kind, n, err := p.parseQName(qOpt{
+		dotOK:          true,
+		inBodyOrFilter: true,
+		blockMod:       blockMod,
+	})
 	if err != nil {
 		return nil, err
 	}
 	var filters []Filter
 	if kind == '|' && n == 2 {
 		p.i += n
-		filters, kind, n, err = p.parseFilterList(false)
+		filters, kind, n, err = p.parseFilterList(false, true, blockMod)
 		if err != nil {
 			return nil, err
 		}
 	}
-	if ref.Chunk == "" && len(filters) == 0 {
+	if ref.Chunk == "" && (len(filters) == 0 || noPropagate || declare) {
 		return nil, p.fail("empty name")
 	}
-	if isEndControl(kind, n) {
+	if ref.Chunk == ".meta" {
+		return nil, p.failAt(refLine, "'.meta' cannot be referred to")
+	}
+	if declare {
+		if len(ref.Labels) == 0 {
+			if !modulesEqual(ref.Module, blockMod) {
+				return nil, p.failAt(refLine, "declared chunk must belong to the block's module")
+			}
+		} else if !modulesEqual(ref.Labels[0].Module, blockMod) {
+			return nil, p.failAt(refLine, "declared chunk's leftmost label must belong to the block's module")
+		}
+	}
+	if _, end := isEndControl(kind, n); end {
 		return nil, p.fail("unterminated block")
 	}
 	if kind != '>' || n != 2 {
 		return nil, p.unexpected(kind, n)
 	}
 	p.i += n
-	return &Ref{ChunkRef: ref, Filters: filters}, nil
+	return &Ref{
+		ChunkRef:    ref,
+		Filters:     filters,
+		NoPropagate: noPropagate,
+		Declare:     declare,
+	}, nil
 }
 
-func (p *parser) parseBody() (body, error) {
+func (p *parser) parseBody(blockMod ModulePath) (body, error) {
 	var b body
 	var text strings.Builder
 	for {
@@ -227,8 +342,9 @@ func (p *parser) parseBody() (body, error) {
 			p.i += 2
 			continue
 		}
-		if isEndControl(kind, n) {
+		if exported, end := isEndControl(kind, n); end {
 			b.endContent(&text)
+			b.exported = exported
 			p.i += n
 			return b, nil
 		}
@@ -236,7 +352,20 @@ func (p *parser) parseBody() (body, error) {
 		case '<':
 			b.flush(&text)
 			p.i += n
-			ref, err := p.parseInnerRef()
+			ref, err := p.parseInnerRef(blockMod, false, false)
+			if err != nil {
+				return body{}, err
+			}
+			b.parts = append(b.parts, Part{Ref: ref})
+		case '`', '!':
+			p.i += n
+			kNext, nNext, okNext := p.atControl()
+			if !okNext || nNext != 2 || kNext != '<' {
+				return body{}, p.unexpected(kind, 2)
+			}
+			b.flush(&text)
+			p.i += nNext
+			ref, err := p.parseInnerRef(blockMod, kind == '`', kind == '!')
 			if err != nil {
 				return body{}, err
 			}
@@ -244,20 +373,21 @@ func (p *parser) parseBody() (body, error) {
 		case '|':
 			b.endContent(&text)
 			p.i += n
-			filters, k2, n2, err := p.parseFilterList(false)
+			filters, k2, n2, err := p.parseFilterList(false, true, blockMod)
 			if err != nil {
 				return body{}, err
 			}
 			b.filters = filters
 			if (k2 == '~' || k2 == '?') && n2 == 2 {
 				p.i += n2
-				b.items, b.defines, err = p.parseItems(k2)
+				b.items, b.defines, b.exported, err = p.parseItems(k2, blockMod)
 				if err != nil {
 					return body{}, err
 				}
 				return b, nil
 			}
-			if isEndControl(k2, n2) {
+			if exported, end := isEndControl(k2, n2); end {
+				b.exported = exported
 				p.i += n2
 				return b, nil
 			}
@@ -266,7 +396,7 @@ func (p *parser) parseBody() (body, error) {
 			b.endContent(&text)
 			p.i += n
 			var err error
-			b.items, b.defines, err = p.parseItems(kind)
+			b.items, b.defines, b.exported, err = p.parseItems(kind, blockMod)
 			if err != nil {
 				return body{}, err
 			}
@@ -302,51 +432,66 @@ func (b *body) endContent(text *strings.Builder) {
 	b.flush(text)
 }
 
-func (p *parser) parseItems(mark byte) ([]Item, []Item, error) {
+func (p *parser) parseItems(mark byte, blockMod ModulePath) ([]Item, []Item, bool, error) {
 	var items, defines []Item
-	var item Item
 	for {
-		name, kind, n, err := p.readName(false)
-		if err != nil {
-			return nil, nil, err
+		var (
+			it   Item
+			kind byte
+			n    int
+			err  error
+		)
+		if mark == '?' {
+			var name Name
+			name, kind, n, err = p.readName(false)
+			if err != nil {
+				return nil, nil, false, err
+			}
+			if name == "" {
+				return nil, nil, false, p.fail("empty name")
+			}
+			if isRelName(name) {
+				return nil, nil, false, p.fail("relative module name")
+			}
+			if kind == '/' && n == 2 {
+				return nil, nil, false, p.fail("cannot specify module when defining an item")
+			}
+			it = Item{Module: copyModule(blockMod), Name: name}
+			defines = append(defines, it)
+		} else {
+			var (
+				rawMod      ModulePath
+				leadingRoot bool
+				explicitMod bool
+				name        Name
+			)
+			rawMod, leadingRoot, explicitMod, name, kind, n, err = p.parseModSeg(qOpt{dotOK: true})
+			if err != nil {
+				return nil, nil, false, err
+			}
+			if name == "" {
+				return nil, nil, false, p.fail("empty name")
+			}
+			var itemMod ModulePath
+			if explicitMod {
+				itemMod, err = resolveRelModule(blockMod, rawMod, leadingRoot)
+				if err != nil {
+					return nil, nil, false, p.fail(err.Error())
+				}
+			}
+			it = Item{Module: itemMod, ExplicitMod: explicitMod, Name: name}
 		}
-		if name == "" {
-			return nil, nil, p.fail("empty name")
-		}
-		item = append(item, name)
-		if kind == '/' && n == 2 {
-			p.i += n
-			continue
-		}
-		end := isEndControl(kind, n)
+		items = append(items, it)
+		exported, end := isEndControl(kind, n)
 		if !end && ((kind != '~' && kind != '?') || n != 2) {
-			return nil, nil, p.unexpected(kind, n)
+			return nil, nil, false, p.unexpected(kind, n)
 		}
 		p.i += n
-		items = append(items, item)
-		if mark == '?' {
-			defines = append(defines, item)
-		}
 		if end {
-			return items, defines, nil
+			return items, defines, exported, nil
 		}
-		item, mark = nil, kind
+		mark = kind
 	}
-}
-
-func (p *parser) takeOp() (Op, error) {
-	kind, n, ok := p.atControl()
-	if !ok || n != 2 || (kind != '=' && kind != '+') {
-		if !ok && p.i >= len(p.src) {
-			return 0, p.fail("unterminated block")
-		}
-		if ok {
-			return 0, p.unexpected(kind, n)
-		}
-		return 0, p.fail("unterminated block")
-	}
-	p.i += n
-	return Op(kind), nil
 }
 
 func (p *parser) parseBlock() (Block, error) {
@@ -360,25 +505,58 @@ func (p *parser) parseBlock() (Block, error) {
 	if ref.Chunk == "" {
 		return Block{}, p.fail("empty name")
 	}
+	if !isFileChunkAllowed(ref) {
+		if len(ref.Labels) > 0 {
+			return Block{}, p.failAt(startLine, "'.meta' cannot be specialized")
+		}
+	}
 	if n != 2 || (kind != '=' && kind != '+') {
 		if n == 0 {
 			return Block{}, p.fail("unterminated block")
 		}
 		return Block{}, p.unexpected(kind, n)
 	}
-	return p.finishBlock(ref, Op(kind), startLine)
+	if ref.Chunk == ".meta" && kind == '+' {
+		return Block{}, p.fail("'.meta' is paired only with @=")
+	}
+	return p.finishBlock(ref, Op(kind), false, startLine)
 }
 
-func (p *parser) finishBlock(ref ChunkRef, op Op, startLine int) (Block, error) {
+func (p *parser) finishBlock(ref ChunkRef, op Op, isFile bool, startLine int) (Block, error) {
 	p.i += 2
 	p.consumeLayout()
-	b, err := p.parseBody()
+	var blockMod ModulePath
+	if len(ref.Labels) > 0 {
+		blockMod = ref.Labels[0].Module
+	} else {
+		blockMod = ref.Module
+	}
+	b, err := p.parseBody(blockMod)
 	if err != nil {
 		return Block{}, err
+	}
+	if !isFile && ref.Chunk == ".meta" {
+		if len(b.filters) > 0 {
+			return Block{}, p.failAt(startLine, "'.meta' cannot have filters")
+		}
+		if len(b.items) > 0 {
+			return Block{}, p.failAt(startLine, "'.meta' cannot carry items")
+		}
+		var sb strings.Builder
+		for _, pt := range b.parts {
+			if pt.Ref != nil {
+				return Block{}, p.failAt(startLine, "'.meta' cannot contain chunk references")
+			}
+			sb.WriteString(pt.Text)
+		}
+		if _, err := parseMetaJSON(sb.String()); err != nil {
+			return Block{}, p.failAt(startLine, fmt.Sprintf("invalid '.meta' JSON: %v", err))
+		}
 	}
 	return Block{
 		Ref:       ref,
 		Op:        op,
+		Exported:  b.exported,
 		Parts:     b.parts,
 		Filters:   b.filters,
 		Items:     b.items,
@@ -392,31 +570,21 @@ func (p *parser) finishBlock(ref ChunkRef, op Op, startLine int) (Block, error) 
 func (p *parser) parseFile(executable bool) (Block, error) {
 	startLine := p.line()
 	p.i += 2
-	path, kind, n, err := p.readName(false)
+	rawMod, _, explicitMod, path, kind, n, err := p.parseModSeg(qOpt{fileName: true})
 	if err != nil {
 		return Block{}, err
-	}
-	if path == "" {
-		return Block{}, p.fail("empty name")
 	}
 	if kind == ':' && n == 2 {
 		return Block{}, p.fail("files cannot be specialized")
 	}
-	if kind == '/' && n == 2 {
-		return Block{}, p.fail("files cannot be modularized")
+	if path == "" {
+		return Block{}, p.fail("empty name")
 	}
-	var sets []Name
-	for kind == '`' && n == 2 {
-		p.i += n
-		setName, k2, n2, err := p.readName(false)
-		if err != nil {
-			return Block{}, err
-		}
-		if setName == "" {
-			return Block{}, p.fail("empty name")
-		}
-		sets = append(sets, setName)
-		kind, n = k2, n2
+	if path == ".meta" {
+		return Block{}, p.fail("files cannot use '.meta'")
+	}
+	if err := validFilePath(string(path)); err != nil {
+		return Block{}, p.fail(err.Error())
 	}
 	if kind == '+' && n == 2 {
 		return Block{}, p.fail("files are paired only with @=")
@@ -427,14 +595,18 @@ func (p *parser) parseFile(executable bool) (Block, error) {
 		}
 		return Block{}, p.unexpected(kind, n)
 	}
-	b, err := p.finishBlock(ChunkRef{Chunk: path}, Op(kind), startLine)
+	ref := ChunkRef{
+		Module:      rawMod,
+		ExplicitMod: explicitMod,
+		Chunk:       path,
+	}
+	b, err := p.finishBlock(ref, Op(kind), true, startLine)
 	if err != nil {
 		return Block{}, err
 	}
 	b.IsFile = true
 	b.Path = path
 	b.Executable = executable
-	b.Sets = sets
 	return b, nil
 }
 
@@ -463,31 +635,53 @@ func (a *Archive) Text() string {
 	return b.String()
 }
 
-func (p *parser) parseNames(relOK bool) ([]Name, error) {
-	var names []Name
-	for {
-		name, kind, n, err := p.readName(true)
-		if err != nil {
-			return nil, err
-		}
-		if name == "" {
-			return nil, p.fail("empty name")
-		}
-		if !relOK && isRelName(name) {
-			return nil, p.fail("relative module name")
-		}
-		names = append(names, name)
-		if n == 0 {
-			return names, nil
-		}
-		if kind != '/' || n != 2 {
-			return nil, p.unexpected(kind, n)
-		}
-		p.i += n
-		if p.i >= len(p.src) {
-			return nil, p.fail("empty name")
+func isFileChunkAllowed(ref ChunkRef) bool {
+	return ref.Chunk != ".meta" || len(ref.Labels) == 0
+}
+
+func parseMetaJSON(text string) (moduleMeta, error) {
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, "{") {
+		return moduleMeta{}, fmt.Errorf("expected a JSON object")
+	}
+	dec := json.NewDecoder(strings.NewReader(trimmed))
+	var raw map[string]json.RawMessage
+	if err := dec.Decode(&raw); err != nil {
+		return moduleMeta{}, err
+	}
+	if raw == nil {
+		return moduleMeta{}, fmt.Errorf("expected a JSON object")
+	}
+	if dec.More() {
+		return moduleMeta{}, fmt.Errorf("trailing data")
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		return moduleMeta{}, fmt.Errorf("trailing data")
+	}
+	var m moduleMeta
+	for k, v := range raw {
+		vt := bytes.TrimSpace(v)
+		switch k {
+		case "description":
+			if bytes.Equal(vt, []byte("null")) {
+				return moduleMeta{}, fmt.Errorf("field 'description' must be a string")
+			}
+			if err := json.Unmarshal(vt, &m.Description); err != nil {
+				return moduleMeta{}, err
+			}
+		case "exported":
+			if bytes.Equal(vt, []byte("null")) {
+				return moduleMeta{}, fmt.Errorf("field 'exported' must be a boolean")
+			}
+			if err := json.Unmarshal(vt, &m.Exported); err != nil {
+				return moduleMeta{}, err
+			}
+		default:
+			return moduleMeta{}, fmt.Errorf("unknown field %q", k)
 		}
 	}
+	return m, nil
 }
 
 func isLetter(b byte) bool {
@@ -498,14 +692,21 @@ func isWS(b byte) bool {
 	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
 }
 
-func isEndControl(kind byte, n int) bool {
+func isEndControl(kind byte, n int) (exported bool, ok bool) {
 	if n == 1 {
-		return true
+		return true, true
 	}
 	if n != 2 {
-		return false
+		return false, false
 	}
-	return kind == ' ' || kind == '\t' || kind == '\n' || kind == '\r'
+	switch kind {
+	case ' ', '\t', '\n', '\r':
+		return true, true
+	case '.':
+		return false, true
+	default:
+		return false, false
+	}
 }
 
 func ctrlText(kind byte, n int) string {
@@ -541,20 +742,14 @@ func decodeAt(b []byte) string {
 }
 
 func isViewOp(kind byte, n int) bool {
-	return n == 2 && (kind == '+' || kind == '-' || kind == ',' || kind == '!')
+	return n == 2 && (kind == '+' || kind == '-')
 }
 
 func viewKind(kind byte) ViewOpKind {
-	switch kind {
-	case '+':
-		return AddSet
-	case '-':
-		return SubSet
-	case ',':
-		return AddFile
-	default:
-		return DelFile
+	if kind == '+' {
+		return ViewAdd
 	}
+	return ViewSub
 }
 
 func ParseArchive(src []byte, file string) (*Archive, error) {
@@ -610,17 +805,19 @@ func parseExpr(s string, allowPipeline bool) (ChunkRef, []Filter, error) {
 			return ChunkRef{}, nil, p.unexpected(kind, n)
 		}
 		p.i += n
-		filters, kind, n, err = p.parseFilterList(true)
+		filters, kind, n, err = p.parseFilterList(true, false, nil)
 		if err != nil {
 			return ChunkRef{}, nil, err
 		}
 	}
-	// Names end only at the end of the expression, where n is zero.
 	if n != 0 {
 		return ChunkRef{}, nil, p.unexpected(kind, n)
 	}
 	if ref.Chunk == "" && len(filters) == 0 {
 		return ChunkRef{}, nil, p.fail("empty name")
+	}
+	if ref.Chunk == ".meta" {
+		return ChunkRef{}, nil, p.fail("'.meta' cannot be referred to")
 	}
 	if p.i != len(p.src) {
 		return ChunkRef{}, nil, p.unexpected(kind, n)
@@ -644,19 +841,59 @@ func ParseChunkRef(s string) (ChunkRef, error) {
 }
 
 func ParseModulePath(s string) (ModulePath, error) {
-	if s == "/" {
+	if s == "/" || s == "@/" {
 		return nil, nil
 	}
 	p := &parser{src: []byte(s), expr: true}
-	names, err := p.parseNames(false)
-	return ModulePath(names), err
+	rawMod, _, _, last, _, n, err := p.parseModSeg(qOpt{allowEOF: true})
+	if err != nil {
+		return nil, err
+	}
+	if n != 0 || p.i != len(p.src) {
+		return nil, p.fail("unexpected control")
+	}
+	if last == "" {
+		return nil, p.fail("empty name")
+	}
+	return append(rawMod, last), nil
 }
 
 func ParseItem(s string) (Item, error) {
 	if s == "" {
-		return nil, &ParseError{Msg: "empty name", Expr: true}
+		return Item{}, &ParseError{Msg: "empty name", Expr: true}
 	}
 	p := &parser{src: []byte(s), expr: true}
-	names, err := p.parseNames(true)
-	return Item(names), err
+	rawMod, _, explicitMod, name, kind, n, err := p.parseModSeg(qOpt{allowEOF: true})
+	if err != nil {
+		return Item{}, err
+	}
+	if n != 0 || p.i != len(p.src) {
+		return Item{}, p.unexpected(kind, n)
+	}
+	if name == "" {
+		return Item{}, p.fail("empty name")
+	}
+	return Item{Module: rawMod, ExplicitMod: explicitMod, Name: name}, nil
+}
+
+func ParseMappingPath(spec string) (mod ModulePath, relPath string, trailingSlash bool, err error) {
+	if spec == "" {
+		return nil, "", false, fmt.Errorf("invalid file path ''")
+	}
+	p := &parser{src: []byte(spec), expr: true}
+	rawMod, _, _, name, kind, n, err := p.parseModSeg(qOpt{allowEOF: true, fileName: true})
+	if err != nil {
+		return nil, "", false, err
+	}
+	if n != 0 || p.i != len(p.src) {
+		return nil, "", false, p.unexpected(kind, n)
+	}
+	rel, hasSlash := strings.CutSuffix(string(name), "/")
+	if rel == ".meta" {
+		return nil, "", false, fmt.Errorf("files cannot use '.meta'")
+	}
+	if err := validFilePath(rel); err != nil {
+		return nil, "", false, err
+	}
+	return rawMod, rel, hasSlash, nil
 }

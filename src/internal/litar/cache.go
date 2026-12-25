@@ -62,7 +62,6 @@ func cachedOutputPath(key string) string {
 	return filepath.Join(filterCacheDir, "filters", key[:2], key)
 }
 
-// readCachedOutput returns the output kept for key, if there is one.
 func readCachedOutput(key string) (string, bool) {
 	data, err := os.ReadFile(cachedOutputPath(key))
 	if err != nil {
@@ -71,7 +70,6 @@ func readCachedOutput(key string) (string, bool) {
 	return string(data), true
 }
 
-// writeCachedOutput keeps out as the output for key.
 func writeCachedOutput(key, out string) {
 	path := cachedOutputPath(key)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {

@@ -1,12 +1,13 @@
 #!/bin/bash
 # Compare files evaluated from a litar archive with the original project.
 #
-# usage: port-check.sh [-v] [-o OUT] ARCHIVE PROJECT [PATH...]
+# usage: port-check.sh [-v] [-m MODULE] [-o OUT] ARCHIVE PROJECT [PATH...]
 #   ARCHIVE   the node's archive; litar finds its composition with -f
 #   PROJECT   the original project directory
 #   PATH      files to check, relative to PROJECT
 #             (default: git ls-files, or every file outside .git)
 #   -v        show a diff for each mismatch
+#   -m MODULE module path prefix when files belong to MODULE
 #   -o OUT    also write every evaluated file under OUT, e.g. to build it
 #
 # Environment: LITAR (default: litar on PATH), LITAR_LIBRARY for grounds.
@@ -14,16 +15,18 @@
 set -u
 
 verbose=0
+mod=
 out=
-while getopts "vo:" opt; do
+while getopts "vm:o:" opt; do
     case $opt in
         v) verbose=1 ;;
+        m) mod=$OPTARG ;;
         o) out=$OPTARG ;;
-        *) echo "usage: $0 [-v] [-o OUT] ARCHIVE PROJECT [PATH...]" >&2; exit 2 ;;
+        *) echo "usage: $0 [-v] [-m MODULE] [-o OUT] ARCHIVE PROJECT [PATH...]" >&2; exit 2 ;;
     esac
 done
 shift $((OPTIND - 1))
-[ $# -ge 2 ] || { echo "usage: $0 [-v] [-o OUT] ARCHIVE PROJECT [PATH...]" >&2; exit 2; }
+[ $# -ge 2 ] || { echo "usage: $0 [-v] [-m MODULE] [-o OUT] ARCHIVE PROJECT [PATH...]" >&2; exit 2; }
 archive=$1
 project=$2
 shift 2
@@ -46,6 +49,7 @@ bad=0
 for path in "${paths[@]}"; do
     # A name stops at the next control, so @ in a path must be escaped.
     name=$(printf '%s' "$path" | perl -pe 's/\@(?![A-Za-z\x80-\xff])/\@\@/g')
+    [ -n "$mod" ] && name="${mod}@/${name}"
     got=$tmp/got
     if ! "$litar" -f "$archive" -p "$name" >"$got" 2>"$tmp/err"; then
         echo "FAIL     $path: $(head -n1 "$tmp/err")"

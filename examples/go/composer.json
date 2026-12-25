@@ -18,10 +18,8 @@
             "mappings": [
                 {
                     "path": "mod/",
-                    "fileset": [
-                        "go module"
-                    ],
-                    "origin": "project-hello"
+                    "origin": "project-hello",
+                    "exported": true
                 }
             ],
             "base": [

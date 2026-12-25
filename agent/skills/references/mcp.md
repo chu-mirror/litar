@@ -22,8 +22,8 @@ Every object is addressed by its `ref`, ten hex digits hashed from its kind and 
 | --- | --- |
 | `list://composition` | imported compositions |
 | `tree://node/{c}` | node tree (`readOnly: true` on ground nodes) |
-| `tree://chunk/{c}/{n}` | module and exported chunk/file tree (`kind`, `exported`, module descriptions from `.meta`; omits unexported chunks and `.meta`) |
-| `tree://item/{c}/{n}` | items carried by blocks organized under their module branches |
+| `tree://chunk/{c}/{n}` | module and exported chunk/file tree (`kind`, `exported`, `fromGround`, `readOnly`, module descriptions from `.meta`; omits unexported chunks and `.meta`) |
+| `tree://item/{c}/{n}` | items carried by blocks organized under their module branches (with `@?` defining comment summaries) |
 | `tree://file/{c}/{n}` | files and mapped directories by directory (mapped directories are whole entries) |
 | `tree://specialization/{c}/{n}` | resolved label paths used in the node; `a` → `b` is `b@:a` |
 | `blocks://node/{c}/{n}` | the node's own blocks |
@@ -35,7 +35,7 @@ Every object is addressed by its `ref`, ten hex digits hashed from its kind and 
 | `blocks://refer/{c}/{n}/{item}` | non-overridden blocks carrying (`@?` or `@~`) that item (`-r`) |
 | `blocks://define/{c}/{n}/{item}` | non-overridden blocks defining that item (`@?`) |
 | `blocks://specialization/{c}/{n}/{spec}` | non-overridden blocks whose resolved header chain equals that label path |
-| `scope://{c}/{n}/{module}` | module `.meta`, direct submodules, owned mappings, visible files (`@+/`), visible chunks, and visible items |
+| `scope://{c}/{n}/{module}` | module `.meta`, block counts, direct submodules (with counts and ground provenance), owned mappings, own chunks (including private `@.` chunks), own specialization units, defined items (with summaries), and visible files/chunks/items |
 | `specializations://{c}/{n}/{chunk}` | chunk metadata and resolved specialization chains (including unexported chunks) |
 | `file://{c}/{n}/{file}` | evaluated file bytes (accepts legacy file refs, modularized archive file chunk refs, and mapping refs) |
 

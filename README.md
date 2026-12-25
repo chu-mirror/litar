@@ -84,14 +84,21 @@ A filter that reads anything else, such as the network or the clock, must not re
 `litar-web` runs `litar -a` and serves a page over its MCP resources and tools,
 so the page can do what an agent can:
 
-- browse the nodes, and the scope-aware module/chunk tree (hiding unexported chunks in the tree,
-  dimming entries outside the active scope, and clicking any module—including root `/`—to view all
-  of its direct blocks, optional submodules toggle, owned mappings, metadata, and visible scope);
+- start from a node **Overview** dashboard showing the node lineage (`Standard → Litar → Litar Build`),
+  any `overview` prose chunk, cards for the composition's own architecture modules with block and item
+  counts, key concepts and entrypoints, and grouped output files (with raw `Own blocks` on a second tab);
+- switch the sidebar across four lenses (**Modules**, **Files**, **Items** with concept/type/function
+  filters, and **Units** for specialization label paths), separating the current composition from
+  read-only ground modules, dimming entries outside the active scope, and clicking any module—including
+  root `/`—to view its submodules, owned specialization units and chunks (including private `@.`
+  sub-chunks), defined concepts and items with summaries, mappings, direct or subtree blocks, and visible scope;
 - read a chunk or archive file under a label path: its effective and applied blocks, the blocks
   that use it, and its evaluated result or file content. A reference in a block is a server-resolved
-  link (working for unexported chunks too), and opens the blocks of its chunk in place; a reference
-  that no block defines is marked. A block lists the items it defines, underlined, and the items it
-  uses; an item lists the blocks defining it apart from the blocks referring to it;
+  link (working for unexported chunks too), and unfolds its effective blocks inline (`▸`); a block
+  header with callers unfolds dependent blocks inline (`◂ used by N`); a reference that no block
+  defines is marked. A block lists the items it defines, underlined, and the items it uses (with hover
+  summaries from each item's defining comment); an item lists the blocks defining it apart from the
+  blocks referring to it;
 - edit: add, change, move, and delete blocks (read-only ground blocks are disabled); edit module
   `.meta` descriptions and exported flags; map/unmap host files; rename and delete chunks, modules,
   items, and files; describe nodes and the composition; create and delete nodes;

@@ -81,13 +81,11 @@ func run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(opts.Map) > 0 && mode != "command" && mode != "print" {
 		return fail("cannot use -m, --map with %s", mode)
 	}
-
 	archive := opts.File
 	sawFile := archive != ""
 	if mode != "agent" && !sawFile {
 		return fail("missing -f, --file")
 	}
-
 	var scopeMod ModulePath
 	if opts.Scope != "" {
 		var err error

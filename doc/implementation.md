@@ -145,8 +145,8 @@ Usage: litar [-a] [-f ARCHIVE] [-s MODULE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERE
 | --- | --- | --- |
 | `list://composition` | `application/json` | imported compositions |
 | `tree://node/{composition}` | `application/json` | node tree of the composition (`readOnly: true` on ground nodes) |
-| `tree://chunk/{composition}/{node}` | `application/json` | module and exported chunk/file tree (`kind`, `exported`, descriptions from `.meta`; omits unexported chunks and `.meta`) |
-| `tree://item/{composition}/{node}` | `application/json` | item tree by module (items carried by blocks under their module branches; module descriptions from `.meta`) |
+| `tree://chunk/{composition}/{node}` | `application/json` | module and exported chunk/file tree (`kind`, `exported`, `fromGround`, `readOnly`, descriptions from `.meta`; omits unexported chunks and `.meta`) |
+| `tree://item/{composition}/{node}` | `application/json` | item tree by module (items carried by blocks under their module branches; module descriptions from `.meta` and leaf summaries from `@?` defining block comments) |
 | `tree://file/{composition}/{node}` | `application/json` | file tree by directory (mapped directories appear as whole entries without walking host subdirectories) |
 | `tree://specialization/{composition}/{node}` | `application/json` | resolved specialization label paths from general to specific |
 | `blocks://node/{composition}/{node}` | `application/json` | the node's own blocks (`Own`) |
@@ -158,12 +158,13 @@ Usage: litar [-a] [-f ARCHIVE] [-s MODULE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERE
 | `blocks://refer/{composition}/{node}/{item}` | `application/json` | non-overridden blocks carrying that item (`-r`) |
 | `blocks://define/{composition}/{node}/{item}` | `application/json` | non-overridden blocks defining that item (`@?`) |
 | `blocks://specialization/{composition}/{node}/{labels}` | `application/json` | non-overridden blocks whose resolved header chain equals that label path |
-| `scope://{composition}/{node}/{module}` | `application/json` | module `.meta` (`description`, `exported`), direct submodules, owned mappings, visible files (`@+/`), visible chunks, and visible items |
+| `scope://{composition}/{node}/{module}` | `application/json` | module `.meta` (`description`, `exported`), block counts, direct submodules (with ground provenance and subtree block/item counts), mappings, own chunks (including private `@.` chunks), own specialization units, defined items (with summaries), and visible files/chunks/items |
 | `specializations://{composition}/{node}/{chunk}` | `application/json` | chunk metadata (`kind`, `exported`, `module`) and resolved specialization chains (including unexported chunks) |
 | `file://{composition}/{node}/{path}` | `text/plain` or `application/octet-stream` | evaluated bytes of that file (accepts legacy file refs, modularized archive file chunk refs, and mapping refs) |
 
 Every `blocks://*` entry includes server-resolved metadata (`module`, `exported`, `readOnly`,
-`header`, `refs`, `items`) derived from `nodeAnalysis`. Internal ref lookups (`chunkByRef`,
+`header` with dependent block count `usedBy`, `refs`, and `items` with defining comment `description`)
+derived from `nodeAnalysis`. Internal ref lookups (`chunkByRef`,
 `rename`, `delete_chunk`, `blocks://*`, `specializations://`) use a full analyzed catalog so
 unexported chunks remain navigable, expandable, renameable, and deletable even though
 `tree://chunk` omits them server-side.
@@ -203,6 +204,8 @@ Every archive mutation compacts the edited node's `Own` blocks:
   `Language@/Go@/File`, `Language@/Go@/Package`, `Language@/Go@/Module`, `Language@/Python@/File`,
   `Language@/Python@/Project`, `Language@/TypeScript@/File`, `Language@/TypeScript@/Project`,
   `UI@/Command Line`, `Framework@/Light`, and `Framework@/Zephyr`.
-- `litar`: grounds on `standard` and defines `Litar` (`litar.la`) and `Litar Build` (`build.la`).
+- `litar`: grounds on `standard` and defines `Litar` (`litar.la`) and `Litar Build` (`build.la`),
+  organizing `Project@/litar` into `overview`, `concepts`, and submodules `Syntax`, `Composition`,
+  `Evaluation`, `Rewrite`, `CLI`, `MCP`, `Web`, `Tests`, and `Build`.
 - `examples/c`: `Program Hello` and `Test Light`.
 - `examples/go`: `Program Hello` and `Project Hello`.

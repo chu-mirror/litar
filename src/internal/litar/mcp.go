@@ -121,6 +121,7 @@ type treeJSON struct {
 	Ref         string     `json:"ref"`
 	Kind        string     `json:"kind,omitempty"`
 	Exported    bool       `json:"exported,omitempty"`
+	FromGround  bool       `json:"fromGround,omitempty"`
 	ReadOnly    bool       `json:"readOnly,omitempty"`
 	SubTrees    []treeJSON `json:"sub-trees"`
 	Leaf        bool       `json:"-"`
@@ -186,6 +187,7 @@ type blockHeaderJSON struct {
 	Labels []string `json:"labels,omitempty"`
 	Full   string   `json:"full"`
 	IsFile bool     `json:"isFile,omitempty"`
+	UsedBy int      `json:"usedBy,omitempty"`
 }
 
 type blockRefJSON struct {
@@ -200,11 +202,12 @@ type blockRefJSON struct {
 }
 
 type blockItemJSON struct {
-	Name    string `json:"name"`
-	Module  string `json:"module"`
-	Full    string `json:"full"`
-	Ref     string `json:"ref"`
-	Defines bool   `json:"defines,omitempty"`
+	Name        string `json:"name"`
+	Module      string `json:"module"`
+	Full        string `json:"full"`
+	Ref         string `json:"ref"`
+	Defines     bool   `json:"defines,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 type blockJSON struct {
@@ -226,6 +229,10 @@ type scopeModuleJSON struct {
 	Ref         string `json:"ref"`
 	Description string `json:"description,omitempty"`
 	Exported    bool   `json:"exported,omitempty"`
+	FromGround  bool   `json:"fromGround,omitempty"`
+	ReadOnly    bool   `json:"readOnly,omitempty"`
+	BlockCount  int    `json:"blockCount,omitempty"`
+	ItemCount   int    `json:"itemCount,omitempty"`
 }
 
 type scopeMappingJSON struct {
@@ -254,26 +261,33 @@ type scopeChunkJSON struct {
 	Module   string `json:"module"`
 	Full     string `json:"full"`
 	Ref      string `json:"ref"`
+	Kind     string `json:"kind,omitempty"`
 	Exported bool   `json:"exported,omitempty"`
 }
 
 type scopeItemJSON struct {
-	Name   string `json:"name"`
-	Module string `json:"module"`
-	Full   string `json:"full"`
-	Ref    string `json:"ref"`
+	Name        string `json:"name"`
+	Module      string `json:"module"`
+	Full        string `json:"full"`
+	Ref         string `json:"ref"`
+	Description string `json:"description,omitempty"`
 }
 
 type scopeJSON struct {
-	Module        string             `json:"module"`
-	Ref           string             `json:"ref"`
-	Description   string             `json:"description"`
-	Exported      bool               `json:"exported"`
-	Submodules    []scopeModuleJSON  `json:"submodules"`
-	Mappings      []scopeMappingJSON `json:"mappings"`
-	VisibleFiles  []scopeFileJSON    `json:"visibleFiles"`
-	VisibleChunks []scopeChunkJSON   `json:"visibleChunks"`
-	VisibleItems  []scopeItemJSON    `json:"visibleItems"`
+	Module            string             `json:"module"`
+	Ref               string             `json:"ref"`
+	Description       string             `json:"description"`
+	Exported          bool               `json:"exported"`
+	BlockCount        int                `json:"blockCount,omitempty"`
+	SubtreeBlockCount int                `json:"subtreeBlockCount,omitempty"`
+	Submodules        []scopeModuleJSON  `json:"submodules"`
+	Mappings          []scopeMappingJSON `json:"mappings"`
+	OwnChunks         []scopeChunkJSON   `json:"ownChunks,omitempty"`
+	OwnSpecs          []specEntryJSON    `json:"ownSpecs,omitempty"`
+	DefinedItems      []scopeItemJSON    `json:"definedItems,omitempty"`
+	VisibleFiles      []scopeFileJSON    `json:"visibleFiles"`
+	VisibleChunks     []scopeChunkJSON   `json:"visibleChunks"`
+	VisibleItems      []scopeItemJSON    `json:"visibleItems"`
 }
 
 type specEntryJSON struct {
@@ -593,7 +607,7 @@ func (a *agent) render(uri string) (text, mime string, blob []byte, err error) {
 		}
 		return string(raw), mime, nil, nil
 	case strings.HasPrefix(uri, "tree://chunk/"):
-		return a.renderTree(uri, "tree://chunk/", chunkTree)
+		return a.renderChunkTree(uri)
 	case strings.HasPrefix(uri, "tree://item/"):
 		return a.renderTree(uri, "tree://item/", itemTree)
 	case strings.HasPrefix(uri, "tree://file/"):
@@ -1054,6 +1068,30 @@ func (a *agent) searchBlocks(ctx context.Context, _ *mcp.CallToolRequest, in sea
 		return toolErr(err)
 	}
 	return toolText(string(raw))
+}
+
+func (a *agent) renderChunkTree(uri string) (string, string, []byte, error) {
+	w, refs, err := a.refParts(strings.TrimPrefix(uri, "tree://chunk/"), 2)
+	if err != nil {
+		return "", "", nil, err
+	}
+	n, err := nodeByRef(w, refs[1])
+	if err != nil {
+		return "", "", nil, err
+	}
+	chain, maps, err := w.chainAndMappings(n)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if _, err := describeModules(chain); err != nil {
+		return "", "", nil, err
+	}
+	tree := buildChunkTreeWithGround(analyzeNode(chain, maps), false, groundBlockCount(w, n))
+	raw, err := json.Marshal(tree)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return string(raw), mimeOf(uri), nil, nil
 }
 
 func newAgent() *agent {
@@ -1535,6 +1573,8 @@ func blockListFromIndices(w *World, node *Node, na *nodeAnalysis, idxs []int) []
 		}
 	}
 	catalogSet := catalogBaseSet(na)
+	itemDescs := itemDescMap(na)
+	usedByCache := map[string]int{}
 	out := make([]blockJSON, len(idxs))
 	for i, idx := range idxs {
 		b := na.chain[idx]
@@ -1552,6 +1592,14 @@ func blockListFromIndices(w *World, node *Node, na *nodeAnalysis, idxs []int) []
 		}
 		if b.isMeta() {
 			hdr.Chunk = ""
+		} else if !b.IsFile {
+			ck := canonicalChunkKey(hChain, b.Ref.base())
+			cnt, ok := usedByCache[ck]
+			if !ok {
+				cnt = len(na.dependentBlockIndices(ChunkRef{Labels: hChain, Module: b.Ref.Module, Chunk: b.Ref.Chunk}))
+				usedByCache[ck] = cnt
+			}
+			hdr.UsedBy = cnt
 		}
 		s := na.scopeFor(b.Module())
 		resolveUse := func(raw ChunkRef, pre resolvedChunk, isFilter, declare, noProp bool) blockRefJSON {
@@ -1607,11 +1655,12 @@ func blockListFromIndices(w *World, node *Node, na *nodeAnalysis, idxs []int) []
 			items = make([]blockItemJSON, len(b.Items))
 			for j, it := range b.Items {
 				items[j] = blockItemJSON{
-					Name:    string(it.Name),
-					Module:  formatModule(it.Module),
-					Full:    formatItem(it),
-					Ref:     itemRefOf(it),
-					Defines: carries(b.Defines, it),
+					Name:        string(it.Name),
+					Module:      formatModule(it.Module),
+					Full:        formatItem(it),
+					Ref:         itemRefOf(it),
+					Defines:     carries(b.Defines, it),
+					Description: itemDescs[it.key()],
 				}
 			}
 		}
@@ -1855,91 +1904,7 @@ func catalogBaseSet(na *nodeAnalysis) map[string]bool {
 }
 
 func buildChunkTree(na *nodeAnalysis, includeUnexported bool) treeJSON {
-	root := newNest()
-	expMap := na.chunkExportedMap()
-	leafKind := map[string]string{}
-	addMod := func(mod ModulePath) *nest {
-		cur := root
-		for _, part := range mod {
-			cur = cur.addSub(string(part))
-		}
-		return cur
-	}
-	addLeaf := func(base BaseChunk, kind string) {
-		if base.Chunk == "" || base.Chunk == ".meta" {
-			return
-		}
-		bk := base.key()
-		if !includeUnexported && !expMap[bk] {
-			return
-		}
-		cur := addMod(base.Module)
-		cur.addLeaf(string(base.Chunk))
-		if kind == "file" || leafKind[bk] == "" {
-			leafKind[bk] = kind
-		}
-	}
-	for i, b := range na.chain {
-		if na.isOverridden(i) {
-			continue
-		}
-		addMod(b.Module())
-		addMod(b.Ref.Module)
-		if b.isMeta() {
-			continue
-		}
-		if b.IsFile {
-			addLeaf(b.Ref.base(), "file")
-		} else {
-			addLeaf(b.Ref.base(), "chunk")
-		}
-		for _, pt := range b.Parts {
-			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 {
-				db := pt.Ref.base()
-				if !na.isFileBase(db) {
-					addLeaf(db, "chunk")
-				}
-			}
-		}
-	}
-	for _, m := range na.mappings {
-		addMod(m.Module)
-	}
-
-	var build func(n *nest, name string, path ModulePath) treeJSON
-	build = func(n *nest, name string, path ModulePath) treeJSON {
-		t := treeJSON{
-			Name:        name,
-			Description: modDescOf(na.meta, path),
-			Kind:        "module",
-			Exported:    na.modExp[moduleKey(path)],
-			SubTrees:    emptySub(),
-		}
-		for _, e := range n.order {
-			if e.module {
-				sub := append(copyModule(path), Name(e.name))
-				t.SubTrees = append(t.SubTrees, build(n.subs[e.name], e.name, sub))
-			} else {
-				bc := BaseChunk{Module: path, Chunk: Name(e.name)}
-				bk := bc.key()
-				k := leafKind[bk]
-				if k == "" {
-					k = "chunk"
-				}
-				t.SubTrees = append(t.SubTrees, treeJSON{
-					Name:     e.name,
-					Kind:     k,
-					Exported: expMap[bk],
-					SubTrees: emptySub(),
-					Leaf:     true,
-				})
-			}
-		}
-		return t
-	}
-	tree := build(root, "/", nil)
-	assignRefs(&tree, "module", "chunk", false)
-	return tree
+	return buildChunkTreeWithGround(na, includeUnexported, 0)
 }
 
 func chunkCatalog(na *nodeAnalysis) treeJSON {
@@ -1953,6 +1918,9 @@ func chunkTreeFromAnalysis(na *nodeAnalysis) treeJSON {
 func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scopeJSON {
 	s := na.scopeFor(mod)
 	expMap := na.chunkExportedMap()
+	groundBlocks := groundBlockCount(w, node)
+	modFromGround, modReadOnly, _, _ := moduleGroundInfo(na, groundBlocks)
+	itemDescs := itemDescMap(na)
 
 	mapOwner := map[string]string{}
 	if w != nil && node != nil {
@@ -1966,6 +1934,24 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 				for _, m := range n.Mappings {
 					mapOwner[mappingKey(m.Module, m.RelPath)] = nRef
 				}
+			}
+		}
+	}
+
+	subItemCount := map[string]int{}
+	seenDefItem := map[string]bool{}
+	for i, b := range na.chain {
+		if na.isOverridden(i) {
+			continue
+		}
+		for _, def := range b.Defines {
+			dk := def.key()
+			if seenDefItem[dk] {
+				continue
+			}
+			seenDefItem[dk] = true
+			for k := 1; k <= len(def.Module); k++ {
+				subItemCount[moduleKey(def.Module[:k])]++
 			}
 		}
 	}
@@ -2001,6 +1987,10 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 			Ref:         moduleRefOf(subPath),
 			Description: na.meta[mk].Description,
 			Exported:    na.modExp[mk],
+			FromGround:  modFromGround[mk],
+			ReadOnly:    modReadOnly[mk],
+			BlockCount:  len(na.moduleBlockIndices(subPath, true)),
+			ItemCount:   subItemCount[mk],
 		}
 	}
 
@@ -2028,6 +2018,83 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 	}
 	slices.SortFunc(mappings, func(a, b scopeMappingJSON) int {
 		return cmp.Compare(a.Path, b.Path)
+	})
+
+	ownChunkMap := map[string]BaseChunk{}
+	ownChunkKind := map[string]string{}
+	for i, b := range na.chain {
+		if na.isOverridden(i) || b.isMeta() {
+			continue
+		}
+		if b.IsFile {
+			if modulesEqual(b.Ref.Module, mod) {
+				bc := b.Ref.base()
+				ownChunkMap[bc.key()] = bc
+				ownChunkKind[bc.key()] = "file"
+			}
+			continue
+		}
+		if len(b.Ref.Labels) == 0 && modulesEqual(b.Ref.Module, mod) {
+			bc := b.Ref.base()
+			ownChunkMap[bc.key()] = bc
+			if ownChunkKind[bc.key()] == "" {
+				ownChunkKind[bc.key()] = "chunk"
+			}
+		}
+		for _, pt := range b.Parts {
+			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 && modulesEqual(pt.Ref.Module, mod) {
+				bc := pt.Ref.base()
+				if !na.isFileBase(bc) {
+					ownChunkMap[bc.key()] = bc
+					if ownChunkKind[bc.key()] == "" {
+						ownChunkKind[bc.key()] = "chunk"
+					}
+				}
+			}
+		}
+	}
+	ownBCs := make([]BaseChunk, 0, len(ownChunkMap))
+	for _, bc := range ownChunkMap {
+		ownBCs = append(ownBCs, bc)
+	}
+	slices.SortFunc(ownBCs, compareBaseChunks)
+	ownChunks := make([]scopeChunkJSON, len(ownBCs))
+	for i, bc := range ownBCs {
+		k := ownChunkKind[bc.key()]
+		if k == "" {
+			k = "chunk"
+		}
+		ownChunks[i] = scopeChunkJSON{
+			Name:     string(bc.Chunk),
+			Module:   formatModule(bc.Module),
+			Full:     bc.String(),
+			Ref:      chunkRefOfBase(bc.Module, bc.Chunk),
+			Kind:     k,
+			Exported: expMap[bc.key()],
+		}
+	}
+	seenSpecs := map[string]bool{}
+	var ownSpecs []specEntryJSON
+	for _, ch := range na.specializationChains(nil) {
+		if len(ch) == 0 || !modulesEqual(ch[0].Module, mod) {
+			continue
+		}
+		r := labelsRefOf(ch)
+		if seenSpecs[r] {
+			continue
+		}
+		seenSpecs[r] = true
+		ownSpecs = append(ownSpecs, specEntryJSON{
+			Labels: labelStrings(ch),
+			Text:   formatLabelChain(ch),
+			Ref:    r,
+		})
+	}
+	slices.SortFunc(ownSpecs, func(a, b specEntryJSON) int {
+		if c := cmp.Compare(len(a.Labels), len(b.Labels)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Text, b.Text)
 	})
 
 	sfiles := append([]scopeFile(nil), s.files...)
@@ -2070,31 +2137,57 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 	}
 
 	its := make([]Item, 0, len(s.definedItems))
+	var ownIts []Item
 	for _, it := range s.definedItems {
 		its = append(its, it)
+		if modulesEqual(it.Module, mod) {
+			ownIts = append(ownIts, it)
+		}
 	}
 	slices.SortFunc(its, compareItems)
 	visibleItems := make([]scopeItemJSON, len(its))
 	for i, it := range its {
 		visibleItems[i] = scopeItemJSON{
-			Name:   string(it.Name),
-			Module: formatModule(it.Module),
-			Full:   formatItem(it),
-			Ref:    itemRefOf(it),
+			Name:        string(it.Name),
+			Module:      formatModule(it.Module),
+			Full:        formatItem(it),
+			Ref:         itemRefOf(it),
+			Description: itemDescs[it.key()],
+		}
+	}
+	slices.SortFunc(ownIts, func(a, b Item) int {
+		if c := cmp.Compare(itemKindRank(a.Name), itemKindRank(b.Name)); c != 0 {
+			return c
+		}
+		return compareItems(a, b)
+	})
+	definedItems := make([]scopeItemJSON, len(ownIts))
+	for i, it := range ownIts {
+		definedItems[i] = scopeItemJSON{
+			Name:        string(it.Name),
+			Module:      formatModule(it.Module),
+			Full:        formatItem(it),
+			Ref:         itemRefOf(it),
+			Description: itemDescs[it.key()],
 		}
 	}
 
 	mk := moduleKey(mod)
 	return scopeJSON{
-		Module:        formatModule(mod),
-		Ref:           moduleRefOf(mod),
-		Description:   na.meta[mk].Description,
-		Exported:      na.modExp[mk],
-		Submodules:    submodules,
-		Mappings:      mappings,
-		VisibleFiles:  visibleFiles,
-		VisibleChunks: visibleChunks,
-		VisibleItems:  visibleItems,
+		Module:            formatModule(mod),
+		Ref:               moduleRefOf(mod),
+		Description:       na.meta[mk].Description,
+		Exported:          na.modExp[mk],
+		BlockCount:        len(na.moduleBlockIndices(mod, false)),
+		SubtreeBlockCount: len(na.moduleBlockIndices(mod, true)),
+		Submodules:        submodules,
+		Mappings:          mappings,
+		OwnChunks:         ownChunks,
+		OwnSpecs:          ownSpecs,
+		DefinedItems:      definedItems,
+		VisibleFiles:      visibleFiles,
+		VisibleChunks:     visibleChunks,
+		VisibleItems:      visibleItems,
 	}
 }
 
@@ -2178,6 +2271,8 @@ func fileTreeWith(blocks []Block, mappings []Mapping) treeJSON {
 }
 
 func itemTreeWith(blocks []Block, meta map[string]moduleMeta) treeJSON {
+	na := analyzeNode(blocks, nil)
+	itemDescs := itemDescMap(na)
 	root := newNest()
 	for _, b := range blocks {
 		for _, it := range b.Items {
@@ -2190,7 +2285,9 @@ func itemTreeWith(blocks []Block, meta map[string]moduleMeta) treeJSON {
 	}
 	tree := root.treeWith("/", modDescOf(meta, nil), nil,
 		func(path []Name) string { return modDescOf(meta, path) },
-		nil,
+		func(path []Name, name string) string {
+			return itemDescs[Item{Module: ModulePath(path), Name: Name(name)}.key()]
+		},
 	)
 	assignRefs(&tree, "domain", "item", false)
 	return tree
@@ -2242,4 +2339,256 @@ func specializationTreeFromAnalysis(na *nodeAnalysis, only *ChunkRef) treeJSON {
 
 func specializationTreeWith(blocks []Block, only *ChunkRef) treeJSON {
 	return specializationTreeFromAnalysis(analyzeNode(blocks, nil), only)
+}
+
+func groundBlockCount(w *World, node *Node) int {
+	if w == nil || node == nil || w.localAt <= 0 {
+		return 0
+	}
+	ground := map[string]bool{}
+	for i := 0; i < w.localAt && i < len(w.Nodes); i++ {
+		ground[w.Nodes[i].pathString()] = true
+	}
+	rev, err := w.ancestry(node.pathString())
+	if err != nil {
+		return 0
+	}
+	total := 0
+	for k := len(rev) - 1; k >= 0; k-- {
+		if ground[rev[k].pathString()] {
+			total += len(rev[k].Own)
+		}
+	}
+	return total
+}
+
+func firstParagraph(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	var lines []string
+	for _, line := range strings.Split(s, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			if len(lines) > 0 {
+				break
+			}
+			continue
+		}
+		lines = append(lines, trimmed)
+	}
+	return strings.Join(lines, " ")
+}
+
+func itemDescMap(na *nodeAnalysis) map[string]string {
+	out := map[string]string{}
+	for i, b := range na.chain {
+		if na.isOverridden(i) || len(b.Defines) == 0 {
+			continue
+		}
+		desc := firstParagraph(b.Comment)
+		if desc == "" {
+			continue
+		}
+		for _, it := range b.Defines {
+			k := it.key()
+			if out[k] == "" {
+				out[k] = desc
+			}
+		}
+	}
+	return out
+}
+
+func moduleGroundInfo(na *nodeAnalysis, groundBlocks int) (modFromGround, modReadOnly, leafFromGround, leafReadOnly map[string]bool) {
+	modFromGround = map[string]bool{}
+	modReadOnly = map[string]bool{}
+	leafFromGround = map[string]bool{}
+	leafReadOnly = map[string]bool{}
+	if groundBlocks <= 0 {
+		return
+	}
+	modHasGround := map[string]bool{}
+	modHasLocal := map[string]bool{}
+	modHasLocalBase := map[string]bool{}
+	metaFromGround := map[string]bool{}
+	metaFromLocal := map[string]bool{}
+	leafHasGround := map[string]bool{}
+	leafHasLocal := map[string]bool{}
+	markModPrefixes := func(m ModulePath, isGround bool) {
+		for k := 1; k <= len(m); k++ {
+			mk := moduleKey(m[:k])
+			if isGround {
+				modHasGround[mk] = true
+			} else {
+				modHasLocal[mk] = true
+			}
+		}
+	}
+	for i, b := range na.chain {
+		if na.isOverridden(i) {
+			continue
+		}
+		isG := i < groundBlocks
+		if b.isMeta() {
+			mk := moduleKey(b.Ref.Module)
+			if isG {
+				metaFromGround[mk] = true
+			} else {
+				metaFromLocal[mk] = true
+			}
+			markModPrefixes(b.Ref.Module, isG)
+			continue
+		}
+		markModPrefixes(b.Module(), isG)
+		bk := b.Ref.base().key()
+		if isG {
+			markModPrefixes(b.Ref.Module, true)
+			leafHasGround[bk] = true
+		} else if len(b.Ref.Labels) == 0 || modulesEqual(b.Module(), b.Ref.Module) {
+			leafHasLocal[bk] = true
+			if len(b.Ref.Labels) == 0 {
+				for k := 1; k <= len(b.Ref.Module); k++ {
+					modHasLocalBase[moduleKey(b.Ref.Module[:k])] = true
+				}
+			}
+		}
+		for _, pt := range b.Parts {
+			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 {
+				dk := pt.Ref.base().key()
+				if isG {
+					leafHasGround[dk] = true
+				} else {
+					leafHasLocal[dk] = true
+				}
+			}
+		}
+	}
+	for _, m := range na.mappings {
+		markModPrefixes(m.Module, m.ReadOnly)
+	}
+	for mk := range modHasGround {
+		if !modHasLocal[mk] {
+			modReadOnly[mk] = true
+		}
+		if metaFromGround[mk] || (!metaFromLocal[mk] && !modHasLocalBase[mk]) {
+			modFromGround[mk] = true
+		}
+	}
+	for bk := range leafHasGround {
+		leafFromGround[bk] = true
+		if !leafHasLocal[bk] {
+			leafReadOnly[bk] = true
+		}
+	}
+	return
+}
+
+func itemKindRank(name Name) int {
+	s := string(name)
+	switch {
+	case strings.HasPrefix(s, "concept-"):
+		return 0
+	case strings.HasPrefix(s, "topic-"):
+		return 1
+	case strings.HasPrefix(s, "option-"), strings.HasPrefix(s, "term-"):
+		return 2
+	default:
+		return 3
+	}
+}
+
+func buildChunkTreeWithGround(na *nodeAnalysis, includeUnexported bool, groundBlocks int) treeJSON {
+	root := newNest()
+	expMap := na.chunkExportedMap()
+	modFromGround, modReadOnly, leafFromGround, leafReadOnly := moduleGroundInfo(na, groundBlocks)
+	leafKind := map[string]string{}
+	addMod := func(mod ModulePath) *nest {
+		cur := root
+		for _, part := range mod {
+			cur = cur.addSub(string(part))
+		}
+		return cur
+	}
+	addLeaf := func(base BaseChunk, kind string) {
+		if base.Chunk == "" || base.Chunk == ".meta" {
+			return
+		}
+		bk := base.key()
+		if !includeUnexported && !expMap[bk] {
+			return
+		}
+		cur := addMod(base.Module)
+		cur.addLeaf(string(base.Chunk))
+		if kind == "file" || leafKind[bk] == "" {
+			leafKind[bk] = kind
+		}
+	}
+	for i, b := range na.chain {
+		if na.isOverridden(i) {
+			continue
+		}
+		addMod(b.Module())
+		addMod(b.Ref.Module)
+		if b.isMeta() {
+			continue
+		}
+		if b.IsFile {
+			addLeaf(b.Ref.base(), "file")
+		} else {
+			addLeaf(b.Ref.base(), "chunk")
+		}
+		for _, pt := range b.Parts {
+			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 {
+				db := pt.Ref.base()
+				if !na.isFileBase(db) {
+					addLeaf(db, "chunk")
+				}
+			}
+		}
+	}
+	for _, m := range na.mappings {
+		addMod(m.Module)
+	}
+
+	var build func(n *nest, name string, path ModulePath) treeJSON
+	build = func(n *nest, name string, path ModulePath) treeJSON {
+		mk := moduleKey(path)
+		t := treeJSON{
+			Name:        name,
+			Description: modDescOf(na.meta, path),
+			Kind:        "module",
+			Exported:    na.modExp[mk],
+			FromGround:  len(path) > 0 && modFromGround[mk],
+			ReadOnly:    len(path) > 0 && modReadOnly[mk],
+			SubTrees:    emptySub(),
+		}
+		for _, e := range n.order {
+			if e.module {
+				sub := append(copyModule(path), Name(e.name))
+				t.SubTrees = append(t.SubTrees, build(n.subs[e.name], e.name, sub))
+			} else {
+				bc := BaseChunk{Module: path, Chunk: Name(e.name)}
+				bk := bc.key()
+				k := leafKind[bk]
+				if k == "" {
+					k = "chunk"
+				}
+				t.SubTrees = append(t.SubTrees, treeJSON{
+					Name:       e.name,
+					Kind:       k,
+					Exported:   expMap[bk],
+					FromGround: leafFromGround[bk],
+					ReadOnly:   leafReadOnly[bk],
+					SubTrees:   emptySub(),
+					Leaf:       true,
+				})
+			}
+		}
+		return t
+	}
+	tree := build(root, "/", nil)
+	assignRefs(&tree, "module", "chunk", false)
+	return tree
 }

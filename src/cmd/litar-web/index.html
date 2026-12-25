@@ -170,6 +170,57 @@ pre.numbered { counter-reset: n; padding-left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { #side { transition: none; } }
 
+#lens-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; padding: 8px 8px 0; }
+#lens-bar button { padding: 3px 4px; font-size: 12px; color: var(--graphite); background: transparent; border-color: transparent; }
+#lens-bar button:hover { background: var(--woad-wash); color: var(--woad); }
+#lens-bar button.on { background: var(--leaf); border-color: var(--rule); color: var(--woad); font-weight: 600; }
+#kind-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 8px 0; }
+#kind-bar:empty { display: none; padding: 0; }
+#kind-bar button { padding: 1px 7px; font-size: 11px; color: var(--graphite); border-radius: 999px; }
+#kind-bar button.on { border-color: var(--woad); background: var(--woad-wash); color: var(--woad); font-weight: 600; }
+.tree .ground-sep { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--rule); }
+.tree .ground-head { font-size: 12px; font-weight: 600; color: var(--graphite); text-transform: uppercase; letter-spacing: .04em; }
+.tree .row .kind-tag { font-size: 10px; padding: 0 4px; border-radius: 3px; color: var(--graphite); border: 1px solid var(--rule); flex: none; }
+.tree .row .kind-tag.know { color: var(--verdigris); border-color: var(--verdigris); }
+
+.lineage { display: flex; flex-wrap: wrap; gap: 8px; align-items: stretch; margin: 12px 0 24px; }
+.lineage .step { display: flex; align-items: center; gap: 8px; }
+.lineage .arrow { color: var(--graphite); font-size: 15px; user-select: none; }
+.lineage a.node-pill { display: block; padding: 8px 12px; border: 1px solid var(--rule); border-radius: 6px; background: var(--leaf); color: var(--ink); max-width: 280px; }
+.lineage a.node-pill:hover { border-color: var(--woad); text-decoration: none; }
+.lineage a.node-pill.on { border-color: var(--woad); background: var(--woad-wash); }
+.lineage a.node-pill .n-title { font-weight: 600; color: var(--woad); display: flex; gap: 6px; align-items: center; }
+.lineage a.node-pill .n-desc { font-size: 12px; color: var(--graphite); margin-top: 2px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+.intro-card { background: var(--leaf); border: 1px solid var(--rule); border-left: 3px solid var(--woad); border-radius: 6px; padding: 16px 20px; margin: 12px 0 24px; }
+.intro-card .intro-sec { margin: 0 0 14px; }
+.intro-card .intro-sec:last-child { margin-bottom: 0; }
+.intro-card .intro-lead { font: 15px/1.55 var(--serif); font-weight: 600; color: var(--ink); margin: 0 0 4px; }
+.intro-card .intro-body { font: 14px/1.6 var(--sans); color: var(--ink); white-space: pre-line; margin: 0 0 6px; max-width: 78ch; }
+.intro-card .items { margin: 4px 0 0; }
+
+.mod-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin: 12px 0 24px; }
+.mod-card { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; background: var(--leaf); border: 1px solid var(--rule); border-radius: 6px; }
+.mod-card:hover { border-color: var(--woad); }
+.mod-card .mc-head { display: flex; gap: 6px; align-items: baseline; }
+.mod-card .mc-head a { font-weight: 650; font-size: 15px; }
+.mod-card .mc-desc { font: 13.5px/1.5 var(--serif); color: var(--graphite); margin: 0; flex: 1; }
+.mod-card .mc-foot { font-size: 12px; color: var(--graphite); display: flex; gap: 10px; }
+
+.item-list { list-style: none; margin: 8px 0 18px; padding: 0; display: grid; gap: 6px; }
+.item-list li { display: grid; grid-template-columns: minmax(180px, auto) 1fr; gap: 6px 14px; align-items: baseline; padding: 7px 11px; background: var(--leaf); border: 1px solid var(--rule); border-radius: 6px; }
+.item-list li a { color: var(--verdigris); font-weight: 500; overflow-wrap: anywhere; }
+.item-list li .it-desc { font: 13.5px/1.45 var(--serif); color: var(--graphite); }
+.unit-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 16px; }
+.unit-chips a { display: inline-flex; gap: 5px; align-items: center; padding: 3px 9px; background: var(--leaf); border: 1px solid var(--rule); border-radius: 4px; font-size: 13px; color: var(--ink); }
+.unit-chips a:hover { border-color: var(--woad); color: var(--woad); text-decoration: none; }
+.unit-chips a.priv { border-style: dashed; color: var(--graphite); }
+
+.fold-back { border: 1px solid var(--rule); background: transparent; border-radius: 4px; padding: 0 7px; font-size: 12px; color: var(--woad); }
+.fold-back:hover { background: var(--woad-wash); border-color: var(--woad); }
+.items a.know { font-weight: 600; }
+@media (max-width: 640px) { .item-list li { grid-template-columns: 1fr; } }
+
 </style>
 </head>
 <body>
@@ -186,6 +237,8 @@ pre.numbered { counter-reset: n; padding-left: 0; }
 </header>
 <aside id="side">
   <div id="scope-bar"></div>
+  <div id="lens-bar" role="tablist" aria-label="Navigator lens"></div>
+  <div id="kind-bar"></div>
   <input id="filter" type="search" placeholder="Filter modules &amp; chunks…" aria-label="Filter the tree">
   <div id="tree"></div>
   <div id="grip" title="Drag to resize"></div>
@@ -297,18 +350,18 @@ function index(t) {
   if (t && t.ref) {
     ix.mod.set('', t.ref);
     ix.modExp.set('', Boolean(t.exported));
-    ix.byRef.set(t.ref, {path: [], branch: true, kind: t.kind || 'module', exported: Boolean(t.exported), description: t.description || ''});
-    ix.modules.push({path: [], name: '/', ref: t.ref, exported: Boolean(t.exported)});
+    ix.byRef.set(t.ref, {path: [], branch: true, kind: t.kind || 'module', exported: Boolean(t.exported), fromGround: Boolean(t.fromGround), readOnly: Boolean(t.readOnly), description: t.description || ''});
+    ix.modules.push({path: [], name: '/', ref: t.ref, exported: Boolean(t.exported), fromGround: Boolean(t.fromGround)});
   }
   (function walk(node, path) {
     for (const s of subs(node)) {
       const p = [...path, s.name];
       const branch = s.kind ? s.kind === 'module' : subs(s).length > 0;
       (branch ? ix.mod : ix.at).set(key(p), s.ref);
-      ix.byRef.set(s.ref, {path: p, branch, kind: s.kind || (branch ? 'module' : 'chunk'), exported: Boolean(s.exported), description: s.description || ''});
+      ix.byRef.set(s.ref, {path: p, branch, kind: s.kind || (branch ? 'module' : 'chunk'), exported: Boolean(s.exported), fromGround: Boolean(s.fromGround), readOnly: Boolean(s.readOnly), description: s.description || ''});
       if (branch) {
         ix.modExp.set(key(p), Boolean(s.exported));
-        ix.modules.push({path: p, name: p.join(ctl('/')), ref: s.ref, exported: Boolean(s.exported)});
+        ix.modules.push({path: p, name: p.join(ctl('/')), ref: s.ref, exported: Boolean(s.exported), fromGround: Boolean(s.fromGround)});
         walk(s, p);
       }
     }
@@ -359,22 +412,57 @@ function flatten(t, path, depth) {
 }
 
 
-const side = {open: new Set([''])};
+const side = {open: new Set(['']), lens: 'modules', itemKind: 'all', groundOpen: false, autoOpenedNode: null};
+const itemKinds = [
+  ['all', 'All'],
+  ['know', 'Concepts'],
+  ['type', 'Types'],
+  ['func', 'Funcs'],
+];
+const isKnowledgeItem = name => /^(concept|topic|option|term)-/.test(name || '');
+function matchesItemKind(name, kind) {
+  if (kind === 'all') return true;
+  if (kind === 'know') return isKnowledgeItem(name);
+  if (kind === 'type') return /^(type|class)-/.test(name || '');
+  if (kind === 'func') return /^(function|method)-/.test(name || '');
+  return true;
+}
 function selectInTree(ref, modPath) {
   state.sel = ref;
   state.scope = [...modPath];
   side.open.add('');
   for (let k = 1; k <= modPath.length; k++) side.open.add(key(modPath.slice(0, k)));
 }
+function autoExpandPrimary(chunkTreeData) {
+  if (side.autoOpenedNode === state.n) return;
+  side.autoOpenedNode = state.n;
+  side.open.add('');
+  const localMods = subs(chunkTreeData).filter(s => s.kind === 'module' && !s.fromGround);
+  if (localMods.length === 1) {
+    const top = localMods[0];
+    side.open.add(key([top.name]));
+    const innerMods = subs(top).filter(s => s.kind === 'module' && !s.fromGround);
+    if (innerMods.length === 1) side.open.add(key([top.name, innerMods[0].name]));
+  }
+}
+const lensPlaceholders = {
+  modules: 'Filter modules & chunks…',
+  files: 'Filter files…',
+  items: 'Filter items…',
+  units: 'Filter label units…',
+};
 async function showSide() {
   let chunkTreeData;
   try {
     chunkTreeData = await tree('chunk');
   } catch (e) {
     $('scope-bar').replaceChildren();
+    $('lens-bar').replaceChildren();
+    $('kind-bar').replaceChildren();
     $('tree').replaceChildren(h('p', {class: 'error'}, e.message));
     return;
   }
+  autoExpandPrimary(chunkTreeData);
   const ix = index(chunkTreeData);
   if (state.scope.length && !ix.mod.has(key(state.scope))) state.scope = [];
   const scopeRef = ix.mod.get(key(state.scope)) || chunkTreeData.ref;
@@ -384,17 +472,70 @@ async function showSide() {
     h('a', {class: 'scope-val', href: here('module', scopeRef), title: 'Active scope ' + scopeLabel}, scopeLabel),
     state.scope.length ? button('/', () => { location.hash = here('module', chunkTreeData.ref); }) : null,
   );
+  $('lens-bar').replaceChildren(...[['modules', 'Modules'], ['files', 'Files'], ['items', 'Items'], ['units', 'Units']].map(([id, lbl]) =>
+    h('button', {
+      type: 'button', role: 'tab', 'aria-selected': side.lens === id ? 'true' : 'false',
+      class: side.lens === id ? 'on' : '',
+      onclick: () => { side.lens = id; showSide(); },
+    }, lbl)));
+  $('filter').placeholder = lensPlaceholders[side.lens] || 'Filter…';
+  if (side.lens === 'items') {
+    $('kind-bar').replaceChildren(...itemKinds.map(([id, lbl]) =>
+      h('button', {
+        type: 'button', class: side.itemKind === id ? 'on' : '',
+        onclick: () => { side.itemKind = id; showSide(); },
+      }, lbl)));
+  } else {
+    $('kind-bar').replaceChildren();
+  }
   const q = $('filter').value.trim().toLowerCase();
-  const rootEl = renderRootNode(chunkTreeData, ix, q);
-  $('tree').replaceChildren(rootEl || note('Nothing here.'));
+  let treeEl = null;
+  try {
+    if (side.lens === 'modules') treeEl = renderRootNode(chunkTreeData, ix, q);
+    else if (side.lens === 'files') treeEl = renderFilesLens(await tree('file'), ix, q);
+    else if (side.lens === 'items') treeEl = renderItemsLens(await tree('item'), ix, q);
+    else if (side.lens === 'units') treeEl = renderUnitsLens(await tree('specialization'), ix, q);
+  } catch (e) {
+    treeEl = h('p', {class: 'error'}, e.message);
+  }
+  $('tree').replaceChildren(treeEl || note('Nothing here.'));
   const sel = $('tree').querySelector('.sel');
   if (sel && sel.scrollIntoView) sel.scrollIntoView({block: 'nearest'});
 }
 
+function containsSelected(node) {
+  if (!state.sel) return false;
+  if (node.ref === state.sel) return true;
+  return subs(node).some(containsSelected);
+}
+function groundFolder(groundRows, q, hasSel) {
+  if (!groundRows.length) return null;
+  const open = Boolean(q) || hasSel || side.groundOpen;
+  const chev = h('button', {
+    type: 'button', class: 'chev', 'aria-label': open ? 'Collapse' : 'Expand',
+    onclick: () => { side.groundOpen = !side.groundOpen; showSide(); },
+  }, open ? '▾' : '▸');
+  const row = h('div', {
+    class: 'row ground-head',
+    title: 'Modules inherited from the read-only ground composition',
+    onclick: e => { if (e.target !== chev) { side.groundOpen = !side.groundOpen; showSide(); } },
+  }, chev, h('span', {}, 'Ground (' + groundRows.length + ')'));
+  return h('li', {class: 'ground-sep'}, row, open ? h('ul', {class: 'tree'}, groundRows) : null);
+}
 function renderRootNode(t, ix, q) {
-  const kids = renderSubList(t, [], ix, q, !q);
+  const isMod = s => s.kind === 'module';
+  const order = (a, b) => (isMod(b) - isMod(a)) || a.name.localeCompare(b.name);
+  const allKids = [...subs(t)].sort(order);
+  const localKids = allKids.filter(s => !s.fromGround);
+  const groundKids = allKids.filter(s => s.fromGround);
+  const localRows = renderChildRows(localKids, [], ix, q, false);
+  const groundRows = renderChildRows(groundKids, [], ix, q, false);
+  const hasGroundSel = groundKids.some(containsSelected);
+  const combined = [...localRows];
+  const gFolder = groundFolder(groundRows, q, hasGroundSel);
+  if (gFolder) combined.push(gFolder);
   const open = Boolean(q) || side.open.has('');
-  const hasKids = Boolean(kids);
+  const hasKids = combined.length > 0;
   const chev = h('button', {
     type: 'button',
     class: 'chev' + (hasKids ? '' : ' empty'),
@@ -408,15 +549,15 @@ function renderRootNode(t, ix, q) {
     class: 'row mod-row' + (t.ref === state.sel ? ' sel' : ''),
     title: t.description || 'Root module /',
   }, chev, h('a', {href: here('module', t.ref)}, '/'));
-  return h('ul', {class: 'tree'}, h('li', {}, row, open && kids ? kids : null));
+  return h('ul', {class: 'tree'}, h('li', {}, row, open && hasKids ? h('ul', {class: 'tree'}, combined) : null));
 }
 
-function renderSubList(t, path, ix, q, shown) {
+function renderChildRows(list, path, ix, q, shown) {
   const ro = Boolean(currentNode().readOnly);
   const rows = [];
   const isMod = s => s.kind === 'module';
   const order = (a, b) => (isMod(b) - isMod(a)) || a.name.localeCompare(b.name);
-  for (const s of [...subs(t)].sort(order)) {
+  for (const s of [...list].sort(order)) {
     const p = [...path, s.name];
     const mod = isMod(s);
     const hit = shown || !q || (s.name + '\n' + (s.description || '')).toLowerCase().includes(q);
@@ -424,7 +565,7 @@ function renderSubList(t, path, ix, q, shown) {
     if (!hit && !kids) continue;
     const itemMod = mod ? p : path;
     const inSc = inScopeMod(itemMod, state.scope, ix.modExp);
-    const pen = ro ? null : h('button', {
+    const pen = (ro || s.readOnly) ? null : h('button', {
       type: 'button', class: 'pen', title: s.kind === 'file' ? 'Move' : 'Rename', 'aria-label': 'Rename',
       onclick: e => {
         e.preventDefault();
@@ -464,7 +605,148 @@ function renderSubList(t, path, ix, q, shown) {
       rows.push(h('li', {}, row));
     }
   }
+  return rows;
+}
+
+function renderSubList(t, path, ix, q, shown) {
+  const rows = renderChildRows(subs(t), path, ix, q, shown);
   return rows.length ? h('ul', {class: 'tree'}, rows) : null;
+}
+
+function renderFilesLens(fileTreeData, chunkIx, q) {
+  const walk = (node, dirPath, shown) => {
+    const rows = [];
+    const sorted = [...subs(node)].sort((a, b) => ((subs(b).length > 0) - (subs(a).length > 0)) || a.name.localeCompare(b.name));
+    for (const s of sorted) {
+      const fullPath = dirPath ? dirPath + '/' + s.name : s.name;
+      const isDir = subs(s).length > 0;
+      const hit = shown || !q || fullPath.toLowerCase().includes(q);
+      const kids = isDir ? walk(s, fullPath, hit) : null;
+      if (!hit && !kids) continue;
+      if (isDir) {
+        const id = 'f:' + fullPath;
+        const open = Boolean(q) || side.open.has(id) || !dirPath;
+        const chev = h('button', {
+          type: 'button', class: 'chev', 'aria-label': open ? 'Collapse' : 'Expand',
+          onclick: () => {
+            if (open) side.open.delete(id); else side.open.add(id);
+            showSide();
+          },
+        }, open ? '▾' : '▸');
+        rows.push(h('li', {}, h('div', {class: 'row mod-row', title: fullPath + '/'}, chev, h('span', {}, s.name + '/')), open && kids ? kids : null));
+      } else {
+        const chunkRef = chunkIx.at.get(key([fullPath]));
+        const href = chunkRef ? here('chunk', chunkRef) : here('file', s.ref, fullPath);
+        const sel = (chunkRef && chunkRef === state.sel) || s.ref === state.sel;
+        rows.push(h('li', {}, h('div', {class: 'row' + (sel ? ' sel' : ''), title: fullPath},
+          h('span', {class: 'chev empty'}, '·'),
+          h('a', {class: 'file', href}, s.name))));
+      }
+    }
+    return rows.length ? h('ul', {class: 'tree'}, rows) : null;
+  };
+  return walk(fileTreeData, '', false);
+}
+
+function renderItemsLens(itemTreeData, chunkIx, q) {
+  const isGroundTop = name => {
+    const ref = chunkIx.mod.get(key([name]));
+    return Boolean(ref && chunkIx.byRef.get(ref) && chunkIx.byRef.get(ref).fromGround);
+  };
+  const walk = (list, path, shown) => {
+    const rows = [];
+    const isBranch = s => subs(s).length > 0;
+    const sorted = [...list].sort((a, b) => {
+      const bd = isBranch(b) - isBranch(a);
+      if (bd) return bd;
+      if (!isBranch(a)) {
+        const kd = isKnowledgeItem(b.name) - isKnowledgeItem(a.name);
+        if (kd) return kd;
+      }
+      return a.name.localeCompare(b.name);
+    });
+    for (const s of sorted) {
+      const p = [...path, s.name];
+      const branch = isBranch(s);
+      if (!branch && !matchesItemKind(s.name, side.itemKind)) continue;
+      const hay = (s.name + '\n' + (s.description || '')).toLowerCase();
+      const hit = shown || !q || hay.includes(q);
+      const kids = branch ? walk(subs(s), p, hit) : null;
+      if (!hit && (!kids || !kids.length)) continue;
+      if (branch) {
+        if (!kids || !kids.length) continue;
+        const id = 'i:' + key(p);
+        const open = Boolean(q) || side.itemKind !== 'all' || side.open.has(id) || p.length <= 2;
+        const chev = h('button', {
+          type: 'button', class: 'chev', 'aria-label': open ? 'Collapse' : 'Expand',
+          onclick: () => {
+            if (open) side.open.delete(id); else side.open.add(id);
+            showSide();
+          },
+        }, open ? '▾' : '▸');
+        rows.push(h('li', {}, h('div', {class: 'row mod-row', title: s.description || p.join(ctl('/'))}, chev, h('span', {}, s.name)), open ? h('ul', {class: 'tree'}, kids) : null));
+      } else {
+        const know = isKnowledgeItem(s.name);
+        const kindWord = s.name.includes('-') ? s.name.slice(0, s.name.indexOf('-')) : '';
+        rows.push(h('li', {}, h('div', {class: 'row' + (s.ref === state.sel ? ' sel' : ''), title: s.description ? p.join(ctl('/')) + ' — ' + s.description : p.join(ctl('/'))},
+          h('span', {class: 'chev empty'}, '·'),
+          h('a', {href: here('item', s.ref)}, s.name),
+          kindWord ? h('span', {class: 'kind-tag' + (know ? ' know' : '')}, kindWord) : null)));
+      }
+    }
+    return rows;
+  };
+  const topSubs = subs(itemTreeData);
+  const localTop = topSubs.filter(s => subs(s).length > 0 && !isGroundTop(s.name));
+  const groundTop = topSubs.filter(s => subs(s).length === 0 || isGroundTop(s.name));
+  const localRows = walk(localTop, [], false);
+  const groundRows = walk(groundTop, [], false);
+  const all = [...localRows];
+  const gFolder = groundFolder(groundRows, q, false);
+  if (gFolder) all.push(gFolder);
+  return all.length ? h('ul', {class: 'tree'}, all) : null;
+}
+
+function renderUnitsLens(specTreeData, chunkIx, q) {
+  const isLocalLabel = name => {
+    if (!name.includes(ctl('/'))) return false;
+    const top = name.split(ctl('/'))[0];
+    const ref = chunkIx.mod.get(key([top]));
+    return !(ref && chunkIx.byRef.get(ref) && chunkIx.byRef.get(ref).fromGround);
+  };
+  const subtreeHasLocal = node => isLocalLabel(node.name) || subs(node).some(subtreeHasLocal);
+  const walk = (list, path, shown) => {
+    const rows = [];
+    for (const s of [...list].sort((a, b) => a.name.localeCompare(b.name))) {
+      const p = [...path, s.name];
+      const hit = shown || !q || s.name.toLowerCase().includes(q);
+      const kids = walk(subs(s), p, hit);
+      if (!hit && !kids.length) continue;
+      const id = 'u:' + key(p);
+      const open = Boolean(q) || side.open.has(id) || subtreeHasLocal(s);
+      const hasKids = kids.length > 0;
+      const chev = h('button', {
+        type: 'button', class: 'chev' + (hasKids ? '' : ' empty'), 'aria-label': open ? 'Collapse' : 'Expand',
+        onclick: () => {
+          if (open) side.open.delete(id); else side.open.add(id);
+          showSide();
+        },
+      }, open ? '▾' : '▸');
+      const short = s.name.includes(ctl('/')) ? s.name.split(ctl('/')).slice(-2).join(' / ') : s.name;
+      rows.push(h('li', {}, h('div', {class: 'row' + (hasKids ? ' mod-row' : '') + (s.ref === state.sel ? ' sel' : ''), title: p.slice().reverse().join(ctl(':'))},
+        chev, h('a', {href: here('label', s.ref)}, short)), open && hasKids ? h('ul', {class: 'tree'}, kids) : null));
+    }
+    return rows;
+  };
+  const topSubs = subs(specTreeData);
+  const localTop = topSubs.filter(subtreeHasLocal);
+  const groundTop = topSubs.filter(s => !subtreeHasLocal(s));
+  const localRows = walk(localTop, [], false);
+  const groundRows = walk(groundTop, [], false);
+  const all = [...localRows];
+  const gFolder = groundFolder(groundRows, q, false);
+  if (gFolder) all.push(gFolder);
+  return all.length ? h('ul', {class: 'tree'}, all) : null;
 }
 
 const quote = s => /^[\w.\/-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\\''") + "'";
@@ -741,12 +1023,13 @@ function codeLines(j, b, cursor, ctx) {
 function itemSentences(items, ctx) {
   const mine = it => Boolean(ctx.itemRef && it.ref === ctx.itemRef);
   const link = it => {
-    const cls = [mine(it) ? 'on' : '', it.defines ? 'def' : ''].join(' ').trim();
-    return h('a', {class: cls, href: it.ref ? here('item', it.ref) : null, title: it.full}, it.name);
+    const cls = [mine(it) ? 'on' : '', it.defines ? 'def' : '', isKnowledgeItem(it.name) ? 'know' : ''].join(' ').trim();
+    const tip = it.description ? it.full + ' — ' + it.description : it.full;
+    return h('a', {class: cls, href: it.ref ? here('item', it.ref) : null, title: tip}, it.name);
   };
   const sentence = (verb, list) => {
     if (list.length === 0) return null;
-    const sorted = [...list].sort((a, b) => mine(b) - mine(a));
+    const sorted = [...list].sort((a, b) => mine(b) - mine(a) || (isKnowledgeItem(b.name) - isKnowledgeItem(a.name)));
     const names = (from, to) => sorted.slice(from, to).flatMap((it, k) => [from + k > 0 ? ', ' : '', link(it)]);
     const out = h('span', {}, verb + ' ', names(0, 8));
     if (sorted.length > 8) {
@@ -772,6 +1055,24 @@ function headName(j, b) {
 
 const prose = text => text.split(/\n[ \t]*\n/).map(p =>
   h('p', {}, /^([ \t]+\S|[ \t]*([-*]|\d+[.)])[ \t])/m.test(p) ? p : p.replace(/[ \t]*\n[ \t]*/g, ' ')));
+async function toggleUsedBy(btn, hdrEl, j, ctx) {
+  if (btn.nest) {
+    btn.nest.remove();
+    btn.nest = null;
+    btn.textContent = '◂ used by ' + j.header.usedBy;
+    return;
+  }
+  btn.textContent = '▾ used by ' + j.header.usedBy;
+  btn.nest = h('div', {class: 'nested'}, note('Loading callers…'));
+  hdrEl.after(btn.nest);
+  try {
+    btn.nest.replaceChildren(
+      h('p', {class: 'note'}, 'Blocks depending on ' + j.header.full + ':'),
+      blockList(await blocks('depend', j.header.chunk, j.header.spec), {...ctx, labels: null, itemRef: null}));
+  } catch (e) {
+    btn.nest.replaceChildren(h('p', {class: 'error'}, e.message));
+  }
+}
 function blockCard(j, ctx) {
   const card = h('article', {class: 'block'}), owner = j.node || state.n;
   let b;
@@ -783,15 +1084,19 @@ function blockCard(j, ctx) {
       ? h('div', {class: 'pipe'}, b.filters.map(f => filterSpan(j, b, f, (j.refs && cursor.i < j.refs.length) ? j.refs[cursor.i++] : null, ctx)))
       : null;
     const isPrivate = j.exported === false || (b && !b.exported);
+    const hdrEl = h('header', {},
+      b ? headName(j, b) : null,
+      b && b.op ? h('span', {class: 'op', title: b.op === '=' ? 'Sets the chunk' : 'Extends the chunk'}, b.op === '=' ? '≡' : '+≡') : null,
+      b && b.exec ? h('span', {class: 'set', title: 'An executable file'}, 'executable') : null,
+      isPrivate ? h('span', {class: 'set', title: 'Un-exported block (' + ctl('.') + ')'}, 'private') : null,
+      j.node ? h('a', {class: 'owner', href: '#/' + state.c + '/' + j.node, title: 'The node this block belongs to'}, 'from ' + nodeName(j.node)) : null,
+      b && !b.file && j.header && j.header.chunk && j.header.usedBy > 0
+        ? h('button', {type: 'button', class: 'fold-back', title: 'Show blocks that include or depend on this chunk', onclick: e => toggleUsedBy(e.currentTarget, hdrEl, j, ctx)}, '◂ used by ' + j.header.usedBy)
+        : null,
+      blockTools(card, j, b, owner, render));
     card.replaceChildren(...[
       j.comment ? h('div', {class: 'comment'}, prose(j.comment)) : null,
-      h('header', {},
-        b ? headName(j, b) : null,
-        b && b.op ? h('span', {class: 'op', title: b.op === '=' ? 'Sets the chunk' : 'Extends the chunk'}, b.op === '=' ? '≡' : '+≡') : null,
-        b && b.exec ? h('span', {class: 'set', title: 'An executable file'}, 'executable') : null,
-        isPrivate ? h('span', {class: 'set', title: 'Un-exported block (@.)'}, 'private') : null,
-        j.node ? h('a', {class: 'owner', href: '#/' + state.c + '/' + j.node, title: 'The node this block belongs to'}, 'from ' + nodeName(j.node)) : null,
-        blockTools(card, j, b, owner, render)),
+      hdrEl,
       bodyEl,
       pipeEl,
       j.items && j.items.length ? itemSentences(j.items, ctx) : null,
@@ -911,6 +1216,35 @@ async function mapFileInModule(modPath) {
   await act('map_file', {path: fullPath, origin: v.origin.trim(), exported: Boolean(v.exported)});
 }
 
+
+function fmtCounts(blocks, items) {
+  const parts = [];
+  if (blocks) parts.push(blocks + (blocks === 1 ? ' block' : ' blocks'));
+  if (items) parts.push(items + (items === 1 ? ' item' : ' items'));
+  return parts.join(' · ');
+}
+function renderDefinedItemsSection(items) {
+  if (!items || !items.length) return [];
+  const host = h('ul', {class: 'item-list'});
+  let expanded = false;
+  const limit = 10;
+  const fillItems = () => {
+    const shown = expanded ? items : items.slice(0, limit);
+    host.replaceChildren(...shown.map(it =>
+      h('li', {},
+        h('a', {href: here('item', it.ref), class: isKnowledgeItem(it.name) ? 'know' : '', title: it.full}, it.name),
+        h('span', {class: 'it-desc'}, it.description || ''))));
+  };
+  fillItems();
+  const toggle = items.length > limit
+    ? button('Show all ' + items.length + ' items', e => {
+        expanded = !expanded;
+        e.currentTarget.textContent = expanded ? 'Show fewer' : 'Show all ' + items.length + ' items';
+        fillItems();
+      })
+    : null;
+  return [h('h2', {}, 'Defined concepts & items (' + items.length + ')'), host, toggle];
+}
 async function moduleView(modRef, tab = 'blocks') {
   let sc;
   try {
@@ -927,17 +1261,46 @@ async function moduleView(modRef, tab = 'blocks') {
   if (modPath.length > 0) {
     badges.push(h('span', {class: 'badge' + (sc.exported ? ' exp' : '')}, sc.exported ? 'exported' : 'internal'));
   }
+  if (sc.subtreeBlockCount) {
+    badges.push(h('span', {class: 'badge'}, sc.subtreeBlockCount + (sc.subtreeBlockCount === 1 ? ' block' : ' blocks')));
+  }
   if (ro) badges.push(h('span', {class: 'badge ro'}, 'read-only'));
   const headerPrefix = modPath.length ? ctl('<') + modPath.join(ctl('/')) + ctl('/') + 'chunk' + ctl('=') : ctl('<') + 'chunk' + ctl('=');
   const body = h('div', {}, note('Loading…'));
 
   const subSection = sc.submodules && sc.submodules.length
-    ? [h('h2', {}, 'Submodules'), h('ul', {class: 'list-grid'}, sc.submodules.map(sub =>
-        h('li', {},
+    ? [h('h2', {}, 'Submodules'), h('ul', {class: 'list-grid'}, sc.submodules.map(sub => {
+        const counts = fmtCounts(sub.blockCount, sub.itemCount);
+        return h('li', {},
           h('a', {href: here('module', sub.ref)}, sub.name),
           sub.exported ? h('span', {class: 'badge exp'}, 'exported') : null,
-          sub.description ? h('span', {class: 'meta'}, sub.description) : null)))]
+          sub.fromGround ? h('span', {class: 'badge ro'}, 'ground') : null,
+          sub.description ? h('span', {class: 'meta'}, sub.description) : null,
+          counts ? h('span', {class: 'spacer meta'}, counts) : null);
+      }))]
     : [];
+
+  const unitsSection = (sc.ownSpecs && sc.ownSpecs.length) || (sc.ownChunks && sc.ownChunks.length)
+    ? [h('h2', {}, 'Units & chunks in this module'),
+       sc.ownSpecs && sc.ownSpecs.length
+         ? h('div', {class: 'unit-chips'},
+             h('span', {class: 'note'}, 'Units:'),
+             sc.ownSpecs.map(sp => {
+               const short = sp.labels && sp.labels.length ? sp.labels[0].split(ctl('/')).pop() : sp.text;
+               return h('a', {href: here('label', sp.ref), title: sp.text}, short);
+             }))
+         : null,
+       sc.ownChunks && sc.ownChunks.length
+         ? h('div', {class: 'unit-chips'},
+             h('span', {class: 'note'}, 'Chunks:'),
+             sc.ownChunks.map(ch =>
+               h('a', {href: here('chunk', ch.ref), class: ch.exported ? '' : 'priv', title: ch.full + (ch.exported ? '' : ' (private)')},
+                 ch.kind === 'file' ? h('span', {class: 'file'}, ch.name) : ch.name,
+                 !ch.exported ? h('span', {class: 'note'}, 'private') : null)))
+         : null]
+    : [];
+
+  const definedSection = renderDefinedItemsSection(sc.definedItems);
 
   const mapSection = (sc.mappings && sc.mappings.length) || !ro
     ? [h('h2', {}, 'Mappings', ' ', !ro ? button('Map file', () => mapFileInModule(modPath)) : null),
@@ -974,6 +1337,8 @@ async function moduleView(modRef, tab = 'blocks') {
       button('Evaluate in scope', () => { location.hash = here('eval') + '?scope=' + encodeURIComponent(sc.module); }),
       button('Search in scope', () => { location.hash = here('search') + '?scope=' + encodeURIComponent(sc.module); })),
     subSection,
+    unitsSection,
+    definedSection,
     mapSection,
     tabBar({blocks: 'Blocks', scope: 'Scope'}, tab, t => here('module', modRef, t)),
     body);
@@ -1068,12 +1433,15 @@ function renderScopeTab(sc) {
   frag.append(h('h2', {}, 'Visible items (' + (sc.visibleItems ? sc.visibleItems.length : 0) + ')'));
   if (sc.visibleItems && sc.visibleItems.length) {
     frag.append(h('ul', {class: 'list-grid'}, sc.visibleItems.map(it =>
-      h('li', {}, h('a', {href: here('item', it.ref)}, it.full)))));
+      h('li', {},
+        h('a', {href: here('item', it.ref), title: it.description || it.full}, it.full),
+        it.description ? h('span', {class: 'meta'}, it.description) : null))));
   } else {
     frag.append(note('No items visible in this scope.'));
   }
   return frag;
 }
+
 
 async function chunkView(chunkRef, specOrTab, tabArg) {
   let info;
@@ -1193,6 +1561,7 @@ async function fileView(fileRef, label) {
   });
 }
 
+
 async function itemView(itemRef) {
   const itemTreeData = await tree('item');
   const itemIx = index(itemTreeData);
@@ -1232,6 +1601,7 @@ async function labelView(specRef) {
     h('h2', {}, 'Blocks written under exactly this label path'), body);
   await fill(body, async () => blockList(await blocks('specialization', specRef), {specIx, labels}));
 }
+
 
 async function searchView(text = '', params) {
   const chunkIx = index(await tree('chunk'));
@@ -1292,12 +1662,41 @@ async function evalView(expression = '', params) {
   if (expression) await run();
 }
 
-async function nodeView() {
+
+function renderLineageStrip() {
+  if (!state.flat.length) return null;
+  return h('div', {class: 'lineage'}, state.flat.map((n, idx) =>
+    h('div', {class: 'step'},
+      idx > 0 ? h('span', {class: 'arrow'}, '→') : null,
+      h('a', {href: '#/' + state.c + '/' + n.ref, class: 'node-pill' + (n.ref === state.n ? ' on' : '')},
+        h('div', {class: 'n-title'}, n.name, n.readOnly ? h('span', {class: 'badge ro'}, 'ground') : null),
+        n.description ? h('div', {class: 'n-desc'}, n.description) : null))));
+}
+function renderIntroCard(ovChunk, ovBlocks) {
+  if (!ovBlocks || !ovBlocks.length) return null;
+  const sections = ovBlocks.map(j => {
+    let b = null;
+    try { b = parseBlock(j.text); } catch (e) {}
+    const bodyText = b && b.body
+      ? b.body.map(s => typeof s === 'string' ? s : '').join('').replace(/^\r?\n/, '').replace(/\r?\n$/, '')
+      : '';
+    return h('div', {class: 'intro-sec'},
+      j.comment ? h('p', {class: 'intro-lead'}, j.comment) : null,
+      bodyText ? h('div', {class: 'intro-body'}, bodyText) : null,
+      j.items && j.items.length ? itemSentences(j.items, {itemRef: null}) : null);
+  });
+  return [
+    h('h2', {}, 'Overview ', h('a', {href: here('chunk', ovChunk.ref), style: 'font-size: 13px; font-weight: 400; margin-left: 8px;'}, 'Open overview chunk')),
+    h('div', {class: 'intro-card'}, sections),
+  ];
+}
+async function nodeView(tab = 'overview') {
   const me = currentNode(), ro = Boolean(me.readOnly), roHint = ro ? 'Ground node is read-only' : '';
   const comp = state.compositions.find(c => c.ref === state.c), body = h('div', {}, note('Loading…'));
+  if (!['overview', 'blocks'].includes(tab)) tab = 'overview';
   const specIx = await specIndex().catch(() => null);
-  const chunkIx = index(await tree('chunk'));
-  const rootRef = chunkIx.mod.get('');
+  const chunkTreeData = await tree('chunk');
+  const rootRef = chunkTreeData.ref;
   show(title('Node', me.path || [], [], me.description, ro ? h('span', {class: 'badge ro'}, 'ground (read-only)') : null),
     h('div', {class: 'actions'},
       actionBtn('New block', () => newBlock(body, ''), 'primary', ro, roHint),
@@ -1312,17 +1711,116 @@ async function nodeView() {
         if (await sure('Delete the node ' + me.name + ', every node based on it, and their archive files?'))
           act('delete_node', {}, () => { location.hash = '#/' + state.c; });
       }, 'danger', ro, roHint)),
-    h('h2', {}, 'Composition'),
-    h('p', {class: 'desc'}, comp.name, h('br'), comp.description || 'No description.'),
-    h('div', {class: 'actions'},
+    tabBar({overview: 'Overview', blocks: 'Own blocks'}, tab, t => t === 'overview' ? here() : here('node', t)),
+    body);
+
+  if (tab === 'blocks') {
+    const blocksHost = h('div', {}, note('Loading…'));
+    body.replaceChildren(
+      h('h2', {}, 'Composition'),
+      h('p', {class: 'desc'}, comp.name, h('br'), comp.description || 'No description.'),
+      h('div', {class: 'actions'},
+        button('Describe', async () => {
+          const v = await ask('Describe the composition', [{name: 'd', label: 'Description', value: comp.description, multiline: true}]);
+          if (v) act('describe', {node: undefined, description: v.d.trim()});
+        }),
+        button('Import a composition', importComposition),
+        h('a', {href: here('tools', 'create_composition')}, 'New composition')),
+      h('h2', {}, 'Own blocks'),
+      blocksHost);
+    await fill(blocksHost, async () => blockList(await blocks('node'), {specIx, labels: null}));
+    return;
+  }
+
+  await fill(body, async () => {
+    const rootScope = await json(uri('scope', state.c, state.n, rootRef));
+    let focusScope = rootScope;
+    const localTop = (rootScope.submodules || []).filter(m => ro || !m.fromGround);
+    if (localTop.length === 1 && localTop[0].name === 'Project') {
+      const projScope = await json(uri('scope', state.c, state.n, localTop[0].ref));
+      const projSubs = (projScope.submodules || []).filter(m => ro || !m.fromGround);
+      if (projSubs.length === 1) {
+        focusScope = await json(uri('scope', state.c, state.n, projSubs[0].ref));
+      } else {
+        focusScope = projScope;
+      }
+    } else if (localTop.length === 1) {
+      focusScope = await json(uri('scope', state.c, state.n, localTop[0].ref));
+    }
+
+    const parts = [renderLineageStrip()];
+
+    const ovChunk = (focusScope.ownChunks || []).find(c => c.name === 'overview')
+      || (rootScope.ownChunks || []).find(c => c.name === 'overview');
+    if (ovChunk && specIx) {
+      const ovBlocks = await blocks('effective', ovChunk.ref, specIx.specRoot).catch(() => null);
+      const card = renderIntroCard(ovChunk, ovBlocks);
+      if (card) parts.push(...card);
+    }
+
+    const archMods = (focusScope.submodules || []).filter(m => ro || !m.fromGround);
+    if (archMods.length) {
+      const focusHeading = focusScope.module !== '/'
+        ? ['Architecture — ', h('a', {href: here('module', focusScope.ref)}, focusScope.module.split(ctl('/')).join(' / '))]
+        : ['Modules'];
+      parts.push(h('h2', {}, ...focusHeading));
+      if (focusScope.description && focusScope.module !== '/') {
+        parts.push(h('p', {class: 'desc'}, focusScope.description));
+      }
+      parts.push(h('div', {class: 'mod-grid'}, archMods.map(sub => {
+        const counts = fmtCounts(sub.blockCount, sub.itemCount);
+        return h('div', {class: 'mod-card'},
+          h('div', {class: 'mc-head'},
+            h('a', {href: here('module', sub.ref)}, sub.name),
+            h('span', {class: 'badge' + (sub.exported ? ' exp' : '')}, sub.exported ? 'exported' : 'internal')),
+          h('p', {class: 'mc-desc'}, sub.description || 'No description.'),
+          counts ? h('div', {class: 'mc-foot'}, counts) : null);
+      })));
+    }
+
+    const allVisItems = focusScope.visibleItems || [];
+    const highlights = allVisItems.filter(it => isKnowledgeItem(it.name) || /^function-.*\.Main$/.test(it.name));
+    if (highlights.length) {
+      highlights.sort((a, b) => (isKnowledgeItem(b.name) - isKnowledgeItem(a.name)) || a.name.localeCompare(b.name));
+      parts.push(h('h2', {}, 'Key concepts & entrypoints'));
+      parts.push(h('ul', {class: 'item-list'}, highlights.map(it =>
+        h('li', {},
+          h('a', {href: here('item', it.ref), class: isKnowledgeItem(it.name) ? 'know' : '', title: it.full}, it.name),
+          h('span', {class: 'it-desc'}, it.description || it.module)))));
+    }
+
+    const files = (rootScope.visibleFiles || []).filter(f => ro || !f.readOnly);
+    if (files.length) {
+      const cmds = files.filter(f => f.executable || /(^|\/)cmd\//.test(f.path));
+      const rest = files.filter(f => !cmds.includes(f));
+      const renderFileRow = f => h('li', {},
+        f.kind === 'archive'
+          ? h('a', {class: 'file', href: here('chunk', f.ref)}, f.path)
+          : (f.dir ? h('span', {class: 'file'}, f.path + '/') : h('a', {class: 'file', href: here('file', f.ref, f.path)}, f.path)),
+        f.executable ? h('span', {class: 'badge exp'}, 'executable') : null,
+        f.kind === 'mapping' ? h('span', {class: 'badge'}, 'mapping') : null);
+      parts.push(h('h2', {}, 'Outputs & files (' + files.length + ')'));
+      if (cmds.length) {
+        parts.push(h('p', {class: 'note'}, 'Commands & executables'));
+        parts.push(h('ul', {class: 'list-grid'}, cmds.map(renderFileRow)));
+      }
+      if (rest.length) {
+        if (cmds.length) parts.push(h('p', {class: 'note'}, 'Packages & assets'));
+        parts.push(h('ul', {class: 'list-grid'}, rest.map(renderFileRow)));
+      }
+    }
+
+    parts.push(h('h2', {}, 'Composition'));
+    parts.push(h('p', {class: 'desc'}, comp.name, h('br'), comp.description || 'No description.'));
+    parts.push(h('div', {class: 'actions'},
       button('Describe', async () => {
         const v = await ask('Describe the composition', [{name: 'd', label: 'Description', value: comp.description, multiline: true}]);
         if (v) act('describe', {node: undefined, description: v.d.trim()});
       }),
       button('Import a composition', importComposition),
-      h('a', {href: here('tools', 'create_composition')}, 'New composition')),
-    h('h2', {}, 'Own blocks'), body);
-  await fill(body, async () => blockList(await blocks('node'), {specIx, labels: null}));
+      h('a', {href: here('tools', 'create_composition')}, 'New composition')));
+    return parts;
+  });
 }
 
 async function newNode() {
@@ -1389,7 +1887,7 @@ async function toolsView(name, hint) {
 }
 
 
-const views = {module: moduleView, chunk: chunkView, file: fileView, item: itemView, label: labelView, search: searchView, eval: evalView, tools: toolsView};
+const views = {node: nodeView, module: moduleView, chunk: chunkView, file: fileView, item: itemView, label: labelView, search: searchView, eval: evalView, tools: toolsView};
 let lastHash = null, routing = Promise.resolve();
 function route() {
   return routing = routing.then(showLocation, showLocation);
@@ -1434,7 +1932,7 @@ function showBar(view) {
     h('option', {value: n.ref, selected: n.ref === state.n, title: n.description},
       '  '.repeat(n.depth) + n.name + (n.readOnly ? ' (ground)' : ''))));
   $('pages').replaceChildren(...[['', 'Node'], ['eval', 'Evaluate'], ['tools', 'Tools']].map(([v, name]) =>
-    h('a', {href: v ? here(v) : here(), class: view === v ? 'on' : ''}, name)));
+    h('a', {href: v ? here(v) : here(), class: (view === v || (v === '' && view === 'node')) ? 'on' : ''}, name)));
 }
 $('composition').addEventListener('change', e => { location.hash = '#/' + e.target.value; });
 $('node').addEventListener('change', e => {

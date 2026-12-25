@@ -642,14 +642,6 @@ func (n *readOnlyNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.A
 	return errno
 }
 
-func (n *readOnlyNode) Statx(ctx context.Context, f fs.FileHandle, flags uint32, mask uint32, out *fuse.StatxOut) syscall.Errno {
-	errno := n.LoopbackNode.Statx(ctx, f, flags, mask, out)
-	if errno == 0 {
-		out.Mode &^= 0o222
-	}
-	return errno
-}
-
 func (n *readOnlyNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	ino, errno := n.LoopbackNode.Lookup(ctx, name, out)
 	if errno == 0 {

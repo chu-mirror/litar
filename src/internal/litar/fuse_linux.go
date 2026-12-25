@@ -3,6 +3,7 @@
 package litar
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strings"
@@ -11,6 +12,14 @@ import (
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 )
+
+func (n *readOnlyNode) Statx(ctx context.Context, f fs.FileHandle, flags uint32, mask uint32, out *fuse.StatxOut) syscall.Errno {
+	errno := n.LoopbackNode.Statx(ctx, f, flags, mask, out)
+	if errno == 0 {
+		out.Mode &^= 0o222
+	}
+	return errno
+}
 
 func mountFUSE(dir string, newRoot func() fs.InodeEmbedder, opts *fs.Options) (*fuse.Server, bool, error) {
 	opts.DirectMount = true

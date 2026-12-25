@@ -7065,17 +7065,6 @@ func (n *readOnlyNode) Getattr(ctx context.Context, f fs.FileHandle, out *fuse.A
 @~ .@/type-litar.readOnlyNode @
 
 @<Project@/litar@/Evaluation@/fuse@:Project@/litar@/litar@:Language@/Go@/File@/methods@+
-func (n *readOnlyNode) Statx(ctx context.Context, f fs.FileHandle, flags uint32, mask uint32, out *fuse.StatxOut) syscall.Errno {
-	errno := n.LoopbackNode.Statx(ctx, f, flags, mask, out)
-	if errno == 0 {
-		out.Mode &^= 0o222
-	}
-	return errno
-}
-
-@~ .@/type-litar.readOnlyNode @
-
-@<Project@/litar@/Evaluation@/fuse@:Project@/litar@/litar@:Language@/Go@/File@/methods@+
 func (n *readOnlyNode) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
 	ino, errno := n.LoopbackNode.Lookup(ctx, name, out)
 	if errno == 0 {
@@ -8175,6 +8164,7 @@ func fuseSocketPath(baseDir string) string {
 @
 
 @<Project@/litar@/Evaluation@/fuse linux@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
+"context"
 "os"
 "os/exec"
 "strings"
@@ -8183,6 +8173,18 @@ func fuseSocketPath(baseDir string) string {
 "github.com/hanwen/go-fuse/v2/fs"
 "github.com/hanwen/go-fuse/v2/fuse"
 @
+
+go-fuse defines LoopbackNode.Statx only on Linux; strip write bits there too so statx agrees with Getattr.
+@<Project@/litar@/Evaluation@/fuse linux@:Project@/litar@/litar@:Language@/Go@/File@/methods@+
+func (n *readOnlyNode) Statx(ctx context.Context, f fs.FileHandle, flags uint32, mask uint32, out *fuse.StatxOut) syscall.Errno {
+	errno := n.LoopbackNode.Statx(ctx, f, flags, mask, out)
+	if errno == 0 {
+		out.Mode &^= 0o222
+	}
+	return errno
+}
+
+@~ .@/type-litar.readOnlyNode @
 
 @<Project@/litar@/Evaluation@/fuse linux@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
 func mountFUSE(dir string, newRoot func() fs.InodeEmbedder, opts *fs.Options) (*fuse.Server, bool, error) {

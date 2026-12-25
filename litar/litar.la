@@ -41,1514 +41,6 @@ Each file of the package carries its own label, its base name,
 and a test file the base name of the file it tests followed by test.
 @<Project@/litar@/litar@:Language@/Go@/File@/Meta@/package name@=litar@
 
-The command litar is a command of the Go file structure:
-the flag package parses its invocation syntax, and the main body hands the flags to litar.Main.
-@[litar/cmd/litar/main.go@=
-@<Project@/litar@/CLI@/litar command@:@/command@:Language@/Go@/File@/file@>
-@
-
-It runs litar -a and reads everything through that MCP server,
-so the browser sees the same resources and tools as an agent,
-and the command line of litar stays as the design defines it.
-@[litar/cmd/litar-web/main.go@=
-@<Project@/litar@/Web@/litar-web@:@/command@:Language@/Go@/File@/file@>
-@
-
-The page is embedded beside the program, so the command is one file to install.
-@[litar/cmd/litar-web/index.html@=
-@<Project@/litar@/Web@/page@>
-
-@
-
-The page is one HTML file with its style and script inline,
-so litar-web embeds a single file and needs no other assets.
-The script is plain JavaScript without a build step; its chunks are in the order they load.
-@<Project@/litar@/Web@/page@=
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>litar</title>
-<style>
-@<.@/style rules@>
-</style>
-</head>
-<body>
-@<.@/page layout@>
-<script>
-'use strict';
-
-@<.@/elements@>
-
-@<.@/resource access@>
-
-@<.@/dialogs@>
-
-@<.@/trees@>
-
-@<.@/navigator@>
-
-@<.@/block syntax@>
-
-@<.@/block rendering@>
-
-@<.@/block actions@>
-
-@<.@/view helpers@>
-
-@<.@/module view@>
-
-@<.@/chunk view@>
-
-@<.@/item and label views@>
-
-@<.@/search and evaluate views@>
-
-@<.@/overview view@>
-
-@<.@/tool forms@>
-
-@<.@/routing@>
-</script>
-</body>
-</html>
-@
-
-A bar for where you are, a navigator for the module/chunk tree of the node, and one column of content.
-@<Project@/litar@/Web@/page layout@=
-<header id="bar">
-  <button id="menu" type="button" title="Show or hide the navigator" aria-label="Navigator">☰</button>
-  <a id="brand" href="#/">litar</a>
-  <select id="composition" title="Composition" aria-label="Composition"></select>
-  <select id="node" title="Node" aria-label="Node"></select>
-  <form id="search" role="search">
-    <input name="q" type="search" placeholder="Search blocks…" autocomplete="off" aria-label="Search blocks">
-  </form>
-  <nav id="pages"></nav>
-  <button id="reload" type="button" title="Load the compositions again from disk">⟳ Reload</button>
-</header>
-<aside id="side">
-  <div id="scope-bar"></div>
-  <div id="lens-bar" role="tablist" aria-label="Navigator lens"></div>
-  <div id="kind-bar"></div>
-  <input id="filter" type="search" placeholder="Filter modules &amp; chunks…" aria-label="Filter the tree">
-  <div id="tree"></div>
-  <div id="grip" title="Drag to resize"></div>
-</aside>
-<main id="main"><div id="content"></div></main>
-<div id="toasts" aria-live="polite"></div>
-@
-
-@<Project@/litar@/Web@/style rules@+
-:root {
-  color-scheme: light dark;
-  --paper: #f6f8fa; --chrome: #edf0f3; --leaf: #ffffff; --ink: #1b1f2a; --graphite: #5e6673; --rule: #dce0e6;
-  --woad: #2b4c9b; --woad-wash: #e4eaf6; --verdigris: #16705c; --danger: #b3261e; --side: 300px;
-  --serif: "Latin Modern Roman", "CMU Serif", "Sitka Text", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
-  --mono: "Latin Modern Mono", "CMU Typewriter Text", "Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
-  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #15181d; --chrome: #1b1f25; --leaf: #1f242b; --ink: #e3e6eb; --graphite: #959da9; --rule: #2c323c;
-    --woad: #9db4f0; --woad-wash: #232c44; --verdigris: #7fd1b9; --danger: #f2a099;
-  }
-}
-* { box-sizing: border-box; }
-html, body { height: 100%; }
-body { margin: 0; font: 14px/1.5 var(--sans); color: var(--ink); background: var(--paper);
-  display: grid; grid-template: auto minmax(0, 1fr) / var(--side) minmax(0, 1fr); }
-a { color: var(--woad); text-decoration: none; }
-a[href]:hover { text-decoration: underline; text-underline-offset: 2px; }
-button, input, select, textarea { font: inherit; color: inherit; }
-button { border: 1px solid var(--rule); background: var(--leaf); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
-button:hover:not(:disabled) { border-color: var(--woad); }
-button:disabled { opacity: .45; cursor: not-allowed; }
-button.primary { background: var(--woad); border-color: var(--woad); color: var(--paper); }
-button.danger { color: var(--danger); }
-input, select, textarea { border: 1px solid var(--rule); background: var(--leaf); border-radius: 4px; padding: 4px 8px; min-width: 0; }
-textarea { width: 100%; font: 13px/1.5 var(--mono); tab-size: 4; resize: vertical; }
-:focus-visible { outline: 2px solid var(--woad); outline-offset: 2px; }
-.note { color: var(--graphite); }
-.error { color: var(--danger); }
-
-@
-
-@<Project@/litar@/Web@/style rules@+
-#bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
-  background: var(--chrome); border-bottom: 1px solid var(--rule); }
-#brand { font-weight: 650; font-size: 16px; color: var(--ink); }
-#bar select { max-width: 24ch; text-overflow: ellipsis; }
-#search { flex: 1 1 160px; display: flex; }
-#search input { width: 100%; max-width: 420px; }
-#pages { display: flex; gap: 4px; }
-#pages a { padding: 3px 10px; border-radius: 4px; color: var(--graphite); }
-#pages a.on, #pages a:hover { background: var(--woad-wash); color: var(--woad); text-decoration: none; }
-#menu { display: none; }
-#side { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--chrome); border-right: 1px solid var(--rule); }
-#scope-bar { display: flex; gap: 6px; align-items: center; padding: 8px 10px 0; font-size: 12px; color: var(--graphite); }
-#scope-bar .scope-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); }
-#scope-bar button { padding: 1px 6px; font-size: 11px; }
-#filter { margin: 8px; }
-#tree { flex: 1; overflow: auto; padding: 0 8px 16px; }
-#grip { position: absolute; top: 0; right: -3px; width: 6px; height: 100%; cursor: col-resize; }
-#main { overflow: auto; min-width: 0; }
-#content { max-width: 1040px; margin: 0 auto; padding: 28px 32px 72px; }
-
-@
-
-@<Project@/litar@/Web@/style rules@+
-ul.tree { list-style: none; margin: 0; padding: 0; }
-ul.tree ul.tree { margin-left: 9px; padding-left: 8px; border-left: 1px solid var(--rule); }
-.tree .row { display: flex; gap: 4px; align-items: baseline; padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
-.tree .row.mod-row { font-weight: 600; }
-.tree .row.out-scope { opacity: .48; }
-.tree .chev { border: 0; background: none; padding: 0; width: 1.1em; flex: none; color: var(--graphite); text-align: center; cursor: pointer; }
-.tree .chev.empty { visibility: hidden; pointer-events: none; }
-.tree .row > a { flex: 1; min-width: 0; color: var(--ink); }
-.tree .row > a.file { font-family: var(--mono); font-size: 12.5px; }
-.tree .row:hover { background: var(--woad-wash); }
-.tree .row.sel { background: var(--woad-wash); opacity: 1; }
-.tree .row.sel > a { color: var(--woad); font-weight: 600; }
-.tree .tag { font-size: 10px; font-weight: 500; padding: 0 4px; border-radius: 3px; border: 1px solid var(--rule); color: var(--verdigris); flex: none; }
-.tree .pen { visibility: hidden; border: 0; background: none; padding: 0 2px; color: var(--graphite); }
-.tree .row:hover .pen, .tree .pen:focus-visible { visibility: visible; }
-.badge { display: inline-block; font-size: 12px; font-weight: 500; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--rule); color: var(--graphite); vertical-align: middle; margin-left: 8px; }
-.badge.exp { border-color: var(--verdigris); color: var(--verdigris); }
-.badge.ro { border-color: var(--graphite); color: var(--graphite); }
-.list-grid { list-style: none; margin: 8px 0 16px; padding: 0; display: grid; gap: 6px; }
-.list-grid li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 6px 10px; background: var(--leaf); border: 1px solid var(--rule); border-radius: 6px; }
-.list-grid li .meta { color: var(--graphite); font-size: 13px; }
-.list-grid li .spacer { margin-left: auto; display: flex; gap: 6px; align-items: center; }
-.chip-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0 18px; }
-.chip-bar button.on { border-color: var(--woad); background: var(--woad-wash); color: var(--woad); font-weight: 600; }
-.chip-bar input[type="search"] { flex: 1 1 180px; max-width: 280px; }
-.chip-bar label.toggle { display: inline-flex; gap: 6px; align-items: center; margin: 0 0 0 auto; font-size: 13px; color: var(--graphite); cursor: pointer; }
-.chip-bar label.toggle input { width: auto; }
-label.check { display: flex; gap: 8px; align-items: center; }
-label.check input { width: auto; }
-
-@
-
-@<Project@/litar@/Web@/style rules@+
-h1 { font-size: 21px; line-height: 1.3; font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
-h1 .kind { color: var(--graphite); font-weight: 400; }
-.mod { color: var(--graphite); font-weight: 400; }
-h2 { font-size: 16px; font-weight: 600; margin: 40px 0 20px; padding-top: 12px; border-top: 1px solid var(--rule); }
-.desc { font: 15px/1.6 var(--serif); color: var(--graphite); margin: 0 0 12px; max-width: 72ch; overflow-wrap: anywhere; }
-.actions, .buttons, .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0; }
-.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--rule); margin: 16px 0 24px; }
-.tabs a { padding: 6px 12px; color: var(--graphite); border-bottom: 2px solid transparent; margin-bottom: -1px; }
-.tabs a:hover { text-decoration: none; color: var(--ink); }
-.tabs a.on { color: var(--ink); border-color: var(--woad); font-weight: 600; }
-.chunk, .ref > a, .filter > a { font-family: var(--serif); font-style: italic; }
-.chunk::before, .ref > a::before, .filter > a::before { content: '⟨'; font-style: normal; color: var(--graphite); padding-right: .08em; }
-.chunk::after, .ref > a::after, .filter > a::after { content: '⟩'; font-style: normal; color: var(--graphite); padding-left: .08em; }
-.file { font-family: var(--mono); font-size: .92em; }
-.lab { font-style: normal; color: var(--graphite); }
-.lab::after { content: ':\00a0'; }
-.chips .lab { border: 1px solid var(--rule); border-radius: 4px; padding: 0 8px; font-size: 13px; color: var(--ink); }
-.chips .lab::after { content: none; }
-.chips .lab.on { border-color: var(--woad); background: var(--woad-wash); color: var(--woad); }
-.set, .owner { color: var(--graphite); font-size: 13px; }
-
-@
-
-@<Project@/litar@/Web@/style rules@+
-.block { margin: 0 0 36px; }
-.block > .comment { font: 15.5px/1.6 var(--serif); max-width: 72ch; margin: 0 0 10px; overflow-wrap: anywhere; }
-.comment p { margin: 0 0 .5em; white-space: pre-line; }
-.comment p:last-child { margin-bottom: 0; }
-.block > header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0 0 4px; }
-.block .title { color: var(--ink); font-size: 16px; overflow-wrap: anywhere; min-width: 0; }
-.block .title.file { font-size: 14px; font-weight: 600; }
-.block .op { font: 17px/1 var(--serif); color: var(--graphite); flex: none; }
-.block .tools { margin-left: auto; display: flex; gap: 4px; opacity: 0; }
-.block:hover > header .tools, .block:focus-within > header .tools { opacity: 1; }
-.tools button, .tools select { padding: 0 8px; font-size: 12px; }
-.code { font: 13px/1.6 var(--mono); padding: 4px 0 4px 16px; border-left: 2px solid var(--rule); tab-size: 4; }
-.block:focus-within > .code { border-left-color: var(--woad); }
-.line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.6em; }
-.code > .line:last-child:empty { display: none; }
-.ref { font: italic 1.08em/1 var(--serif); color: var(--woad); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
-.ref > a, .filter > a { color: var(--woad); }
-a.missing { color: var(--graphite); text-decoration: underline dashed; text-underline-offset: 3px; cursor: help; }
-.fold { border: 0; background: none; padding: 0 2px; font: 12px/1 var(--sans); color: var(--woad); }
-.nested { margin: 8px 0 12px; padding: 14px 0 2px 16px; border-left: 2px dotted var(--woad); font: 14px/1.5 var(--sans); }
-.nested .block { margin-bottom: 24px; }
-.pipe, .items { margin: 6px 0 0 18px; font-size: 13px; color: var(--graphite); overflow-wrap: anywhere; }
-.pipe::before { content: 'filtered by'; }
-.filter { color: var(--graphite); }
-.view { font: 12px var(--mono); color: var(--graphite); }
-.items a { color: var(--verdigris); }
-.items a.def { text-decoration: underline; text-underline-offset: 3px; }
-.items a.on { font-weight: 700; }
-.items .more { border: 0; background: none; padding: 0; font-size: 13px; color: var(--verdigris); }
-@media (hover: none) { .block .tools { opacity: 1; } .tree .pen { visibility: visible; } }
-
-@
-
-@<Project@/litar@/Web@/style rules@+
-.editor { padding: 4px 0 0; }
-.veil { position: fixed; inset: 0; background: rgb(0 0 0 / .4); display: grid; place-items: center; padding: 16px; z-index: 10; }
-.dialog { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 20px; width: min(520px, 100%); box-shadow: 0 16px 48px rgb(0 0 0 / .25); }
-.dialog h2 { margin: 0 0 12px; overflow-wrap: anywhere; }
-label { display: block; margin: 10px 0; }
-label > span { display: block; font-weight: 600; margin-bottom: 2px; }
-label input, label textarea { width: 100%; }
-label small { color: var(--graphite); font-weight: 400; }
-pre.out { font: 13px/1.6 var(--mono); background: var(--leaf); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px;
-  white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; margin: 12px 0; }
-pre.numbered { counter-reset: n; padding-left: 0; }
-.numbered .line { position: relative; padding-left: 4.5em; }
-.numbered .line::before { counter-increment: n; content: counter(n); position: absolute; left: 0; width: 3.5em; text-align: right; color: var(--graphite); }
-#toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; z-index: 20; max-width: min(480px, 90vw); }
-.toast { background: var(--ink); color: var(--paper); padding: 8px 12px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.toast.bad { background: var(--danger); }
-.split { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; }
-.split nav a { display: block; padding: 3px 8px; border-radius: 4px; color: var(--ink); overflow-wrap: anywhere; }
-.split nav a.on { background: var(--woad-wash); color: var(--woad); font-weight: 600; }
-
-@
-
-@<Project@/litar@/Web@/style rules@+
-@media (max-width: 820px) {
-  body { grid-template-columns: minmax(0, 1fr); }
-  #menu { display: block; }
-  #grip { display: none; }
-  #side { position: fixed; z-index: 5; top: 0; bottom: 0; left: 0; width: min(320px, 85vw); transform: translateX(-100%); transition: transform .15s; }
-  body.nav #side { transform: none; box-shadow: 0 0 40px rgb(0 0 0 / .3); }
-  #content { padding: 20px 14px 48px; }
-  .split { grid-template-columns: minmax(0, 1fr); }
-}
-@media (prefers-reduced-motion: reduce) { #side { transition: none; } }
-
-@
-
-The script never writes the control character of litar literally: AT stands for it,
-so the text of the page needs no escaping in an archive.
-Elements are built as DOM nodes, never as HTML text, so names and contents need no escaping either.
-@<Project@/litar@/Web@/elements@+
-const AT = '\x40';
-const ctl = c => AT + c;
-const $ = id => document.getElementById(id);
-function h(tag, attrs, ...kids) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
-    if (v === false || v === null || v === undefined) continue;
-    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
-    else if (k === 'class') e.className = v;
-    else if (k in e) e[k] = v;
-    else e.setAttribute(k, v);
-  }
-  e.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
-  return e;
-}
-const button = (text, onclick, cls) => h('button', {type: 'button', class: cls || '', onclick}, text);
-const note = text => h('p', {class: 'note'}, text);
-const show = (...kids) => $('content').replaceChildren(...kids.flat(Infinity).filter(Boolean));
-function toast(text, bad) {
-  const t = h('div', {class: 'toast' + (bad ? ' bad' : '')}, text);
-  $('toasts').append(t);
-  setTimeout(() => t.remove(), bad ? 8000 : 2500);
-}
-
-@
-
-Resources are read once and kept until something changes: every tool that edits
-goes through act, which drops all of them and shows the page again.
-A failed read is not kept, so the next visit tries again.
-@<Project@/litar@/Web@/resource access@+
-const state = {c: null, n: null, compositions: [], flat: [], sel: null, scope: [], tools: null};
-const cache = new Map();
-async function answer(response) {
-  const text = await response.text();
-  if (!response.ok) throw new Error(text.trim() || response.statusText);
-  return text;
-}
-const resourceURL = uri => '/api/resource?uri=' + encodeURIComponent(uri);
-const resource = uri => fetch(resourceURL(uri)).then(answer);
-const tool = (name, args) => fetch('/api/tool', {
-  method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, arguments: args}),
-}).then(answer);
-function json(uri) {
-  if (!cache.has(uri)) {
-    const read = resource(uri).then(JSON.parse);
-    read.catch(() => cache.delete(uri));
-    cache.set(uri, read);
-  }
-  return cache.get(uri);
-}
-const uri = (scheme, ...parts) => scheme + '://' + parts.join('/');
-const tree = kind => json(uri('tree', kind, state.c, state.n));
-const blocks = (kind, ...refs) => json(uri('blocks', kind, state.c, state.n, ...refs));
-const here = (...parts) => '#/' + [state.c, state.n || '-', ...parts].map(encodeURIComponent).join('/');
-const currentNode = () => state.flat.find(n => n.ref === state.n) || {};
-const isNodeReadOnly = ref => Boolean((state.flat.find(n => n.ref === ref) || {}).readOnly);
-const formatScope = mod => mod && mod.length ? mod.join(ctl('/')) : '/';
-const parseScopeStr = s => (!s || s === '/') ? [] : s.split(ctl('/'));
-
-@
-
-@<Project@/litar@/Web@/resource access@+
-// act calls an editing tool on the current node, unless args name another; done receives its answer.
-async function act(name, args, done) {
-  try {
-    const out = await tool(name, {composition: state.c, node: state.n, ...args});
-    cache.clear();
-    await (done ? done(out) : route());
-  } catch (e) {
-    toast(e.message, true);
-  }
-}
-
-@
-
-One dialog serves every question: without fields it is a confirmation.
-It answers the values by field name, or null when cancelled.
-@<Project@/litar@/Web@/dialogs@+
-function ask(title, fields, ok = 'Save') {
-  return new Promise(done => {
-    const inputs = fields.map(f => {
-      if (f.checkbox) {
-        const input = h('input', {type: 'checkbox', name: f.name});
-        input.checked = Boolean(f.value);
-        return input;
-      }
-      const input = h(f.multiline ? 'textarea' : 'input', {name: f.name, rows: 4, spellcheck: false, placeholder: f.placeholder || ''});
-      input.value = f.value || '';
-      return input;
-    });
-    const close = value => { veil.remove(); done(value); };
-    const form = h('form', {class: 'dialog', onsubmit: e => {
-      e.preventDefault();
-      close(Object.fromEntries(fields.map((f, k) => [f.name, f.checkbox ? inputs[k].checked : inputs[k].value])));
-    }}, h('h2', {}, title),
-      fields.map((f, k) => f.checkbox
-        ? h('label', {class: 'check'}, inputs[k], h('span', {}, f.label), f.hint ? h('small', {}, f.hint) : null)
-        : h('label', {}, h('span', {}, f.label), inputs[k], f.hint ? h('small', {}, f.hint) : null)),
-      h('div', {class: 'buttons'}, h('button', {class: 'primary'}, ok), button('Cancel', () => close(null))));
-    const veil = h('div', {class: 'veil', onkeydown: e => { if (e.key === 'Escape') close(null); }}, form);
-    document.body.append(veil);
-    (inputs[0] || form.querySelector('button')).focus();
-  });
-}
-const sure = (question, ok = 'Delete') => ask(question, [], ok);
-
-@
-
-A tree is indexed by path and ref, keeping modules apart from leaves and tracking module export flags.
-@<Project@/litar@/Web@/trees@+
-const subs = t => t['sub-trees'] || [];
-const key = names => names.join('\0');
-function index(t) {
-  const ix = {at: new Map(), mod: new Map(), byRef: new Map(), modExp: new Map(), modules: []};
-  if (t && t.ref) {
-    ix.mod.set('', t.ref);
-    ix.modExp.set('', Boolean(t.exported));
-    ix.byRef.set(t.ref, {path: [], branch: true, kind: t.kind || 'module', exported: Boolean(t.exported), fromGround: Boolean(t.fromGround), readOnly: Boolean(t.readOnly), description: t.description || ''});
-    ix.modules.push({path: [], name: '/', ref: t.ref, exported: Boolean(t.exported), fromGround: Boolean(t.fromGround)});
-  }
-  (function walk(node, path) {
-    for (const s of subs(node)) {
-      const p = [...path, s.name];
-      const branch = s.kind ? s.kind === 'module' : subs(s).length > 0;
-      (branch ? ix.mod : ix.at).set(key(p), s.ref);
-      ix.byRef.set(s.ref, {path: p, branch, kind: s.kind || (branch ? 'module' : 'chunk'), exported: Boolean(s.exported), fromGround: Boolean(s.fromGround), readOnly: Boolean(s.readOnly), description: s.description || ''});
-      if (branch) {
-        ix.modExp.set(key(p), Boolean(s.exported));
-        ix.modules.push({path: p, name: p.join(ctl('/')), ref: s.ref, exported: Boolean(s.exported), fromGround: Boolean(s.fromGround)});
-        walk(s, p);
-      }
-    }
-  })(t, []);
-  ix.modules.sort((a, b) => a.path.length === 0 ? -1 : b.path.length === 0 ? 1 : a.name.localeCompare(b.name));
-  return ix;
-}
-function inScopeMod(itemMod, targetMod, modExp) {
-  let lcp = 0;
-  while (lcp < targetMod.length && lcp < itemMod.length && targetMod[lcp] === itemMod[lcp]) lcp++;
-  if (itemMod.length <= targetMod.length && lcp === itemMod.length) return true;
-  for (let d = lcp + 2; d <= itemMod.length; d++) {
-    if (!modExp.get(key(itemMod.slice(0, d)))) return false;
-  }
-  return true;
-}
-async function specIndex() {
-  const spec = await tree('specialization');
-  return {spec: index(spec), specRoot: spec.ref};
-}
-
-@
-
-@<Project@/litar@/Web@/trees@+
-function resolveLabels(specIx, labels) {
-  if (!specIx || labels.length === 0) return labels;
-  const k = key([...labels].reverse());
-  if (specIx.spec.at.has(k) || specIx.spec.mod.has(k)) return labels;
-  let match = null;
-  for (const [, entry] of specIx.spec.byRef) {
-    if (entry.path.length === 0) continue;
-    const rev = [...entry.path].reverse();
-    if (rev.length > labels.length && labels.every((l, idx) => rev[idx] === l)) {
-      if (match && key(match) !== key(rev)) return labels;
-      match = rev;
-    }
-  }
-  return match || labels;
-}
-function findSpec(specIx, labels, fallback) {
-  if (!specIx) return fallback || '';
-  const resolved = resolveLabels(specIx, labels);
-  if (resolved.length === 0) return specIx.specRoot;
-  const k = key([...resolved].reverse());
-  return specIx.spec.at.get(k) || specIx.spec.mod.get(k) || fallback || specIx.specRoot;
-}
-function flatten(t, path, depth) {
-  const p = [...path, t.name];
-  state.flat.push({ref: t.ref, name: t.name, description: t.description || '', readOnly: Boolean(t.readOnly), path: p, depth});
-  for (const s of subs(t)) flatten(s, p, depth + 1);
-}
-
-@
-
-Sidebar state, auto-expansion of the primary project module, and the four-lens navigator switcher (Modules, Files, Items, Units).
-@<Project@/litar@/Web@/navigator@+
-const side = {open: new Set(['']), lens: 'modules', itemKind: 'all', groundOpen: false, autoOpenedNode: null};
-const itemKinds = [
-  ['all', 'All'],
-  ['know', 'Concepts'],
-  ['type', 'Types'],
-  ['func', 'Funcs'],
-];
-const isKnowledgeItem = name => /^(concept|topic|option|term)-/.test(name || '');
-function matchesItemKind(name, kind) {
-  if (kind === 'all') return true;
-  if (kind === 'know') return isKnowledgeItem(name);
-  if (kind === 'type') return /^(type|class)-/.test(name || '');
-  if (kind === 'func') return /^(function|method)-/.test(name || '');
-  return true;
-}
-function selectInTree(ref, modPath) {
-  state.sel = ref;
-  state.scope = [...modPath];
-  side.open.add('');
-  for (let k = 1; k <= modPath.length; k++) side.open.add(key(modPath.slice(0, k)));
-}
-function autoExpandPrimary(chunkTreeData) {
-  if (side.autoOpenedNode === state.n) return;
-  side.autoOpenedNode = state.n;
-  side.open.add('');
-  const localMods = subs(chunkTreeData).filter(s => s.kind === 'module' && !s.fromGround);
-  if (localMods.length === 1) {
-    const top = localMods[0];
-    side.open.add(key([top.name]));
-    const innerMods = subs(top).filter(s => s.kind === 'module' && !s.fromGround);
-    if (innerMods.length === 1) side.open.add(key([top.name, innerMods[0].name]));
-  }
-}
-const lensPlaceholders = {
-  modules: 'Filter modules & chunks…',
-  files: 'Filter files…',
-  items: 'Filter items…',
-  units: 'Filter label units…',
-};
-async function showSide() {
-  let chunkTreeData;
-  try {
-    chunkTreeData = await tree('chunk');
-  } catch (e) {
-    $('scope-bar').replaceChildren();
-    $('lens-bar').replaceChildren();
-    $('kind-bar').replaceChildren();
-    $('tree').replaceChildren(h('p', {class: 'error'}, e.message));
-    return;
-  }
-  autoExpandPrimary(chunkTreeData);
-  const ix = index(chunkTreeData);
-  if (state.scope.length && !ix.mod.has(key(state.scope))) state.scope = [];
-  const scopeRef = ix.mod.get(key(state.scope)) || chunkTreeData.ref;
-  const scopeLabel = formatScope(state.scope);
-  $('scope-bar').replaceChildren(
-    h('span', {}, 'Scope:'),
-    h('a', {class: 'scope-val', href: here('module', scopeRef), title: 'Active scope ' + scopeLabel}, scopeLabel),
-    state.scope.length ? button('/', () => { location.hash = here('module', chunkTreeData.ref); }) : null,
-  );
-  $('lens-bar').replaceChildren(...[['modules', 'Modules'], ['files', 'Files'], ['items', 'Items'], ['units', 'Units']].map(([id, lbl]) =>
-    h('button', {
-      type: 'button', role: 'tab', 'aria-selected': side.lens === id ? 'true' : 'false',
-      class: side.lens === id ? 'on' : '',
-      onclick: () => { side.lens = id; showSide(); },
-    }, lbl)));
-  $('filter').placeholder = lensPlaceholders[side.lens] || 'Filter…';
-  if (side.lens === 'items') {
-    $('kind-bar').replaceChildren(...itemKinds.map(([id, lbl]) =>
-      h('button', {
-        type: 'button', class: side.itemKind === id ? 'on' : '',
-        onclick: () => { side.itemKind = id; showSide(); },
-      }, lbl)));
-  } else {
-    $('kind-bar').replaceChildren();
-  }
-  const q = $('filter').value.trim().toLowerCase();
-  let treeEl = null;
-  try {
-    if (side.lens === 'modules') treeEl = renderRootNode(chunkTreeData, ix, q);
-    else if (side.lens === 'files') treeEl = renderFilesLens(await tree('file'), ix, q);
-    else if (side.lens === 'items') treeEl = renderItemsLens(await tree('item'), ix, q);
-    else if (side.lens === 'units') treeEl = renderUnitsLens(await tree('specialization'), ix, q);
-  } catch (e) {
-    treeEl = h('p', {class: 'error'}, e.message);
-  }
-  $('tree').replaceChildren(treeEl || note('Nothing here.'));
-  const sel = $('tree').querySelector('.sel');
-  if (sel && sel.scrollIntoView) sel.scrollIntoView({block: 'nearest'});
-}
-
-@
-
-Tree renderers for each navigator lens, separating project entries from read-only ground modules.
-@<Project@/litar@/Web@/navigator@+
-function containsSelected(node) {
-  if (!state.sel) return false;
-  if (node.ref === state.sel) return true;
-  return subs(node).some(containsSelected);
-}
-function groundFolder(groundRows, q, hasSel) {
-  if (!groundRows.length) return null;
-  const open = Boolean(q) || hasSel || side.groundOpen;
-  const chev = h('button', {
-    type: 'button', class: 'chev', 'aria-label': open ? 'Collapse' : 'Expand',
-    onclick: () => { side.groundOpen = !side.groundOpen; showSide(); },
-  }, open ? '▾' : '▸');
-  const row = h('div', {
-    class: 'row ground-head',
-    title: 'Modules inherited from the read-only ground composition',
-    onclick: e => { if (e.target !== chev) { side.groundOpen = !side.groundOpen; showSide(); } },
-  }, chev, h('span', {}, 'Ground (' + groundRows.length + ')'));
-  return h('li', {class: 'ground-sep'}, row, open ? h('ul', {class: 'tree'}, groundRows) : null);
-}
-function renderRootNode(t, ix, q) {
-  const isMod = s => s.kind === 'module';
-  const order = (a, b) => (isMod(b) - isMod(a)) || a.name.localeCompare(b.name);
-  const allKids = [...subs(t)].sort(order);
-  const localKids = allKids.filter(s => !s.fromGround);
-  const groundKids = allKids.filter(s => s.fromGround);
-  const localRows = renderChildRows(localKids, [], ix, q, false);
-  const groundRows = renderChildRows(groundKids, [], ix, q, false);
-  const hasGroundSel = groundKids.some(containsSelected);
-  const combined = [...localRows];
-  const gFolder = groundFolder(groundRows, q, hasGroundSel);
-  if (gFolder) combined.push(gFolder);
-  const open = Boolean(q) || side.open.has('');
-  const hasKids = combined.length > 0;
-  const chev = h('button', {
-    type: 'button',
-    class: 'chev' + (hasKids ? '' : ' empty'),
-    'aria-label': open ? 'Collapse' : 'Expand',
-    onclick: () => {
-      if (open) side.open.delete(''); else side.open.add('');
-      showSide();
-    },
-  }, open ? '▾' : '▸');
-  const row = h('div', {
-    class: 'row mod-row' + (t.ref === state.sel ? ' sel' : ''),
-    title: t.description || 'Root module /',
-  }, chev, h('a', {href: here('module', t.ref)}, '/'));
-  return h('ul', {class: 'tree'}, h('li', {}, row, open && hasKids ? h('ul', {class: 'tree'}, combined) : null));
-}
-
-function renderChildRows(list, path, ix, q, shown) {
-  const ro = Boolean(currentNode().readOnly);
-  const rows = [];
-  const isMod = s => s.kind === 'module';
-  const order = (a, b) => (isMod(b) - isMod(a)) || a.name.localeCompare(b.name);
-  for (const s of [...list].sort(order)) {
-    const p = [...path, s.name];
-    const mod = isMod(s);
-    const hit = shown || !q || (s.name + '\n' + (s.description || '')).toLowerCase().includes(q);
-    const kids = mod ? renderSubList(s, p, ix, q, hit) : null;
-    if (!hit && !kids) continue;
-    const itemMod = mod ? p : path;
-    const inSc = inScopeMod(itemMod, state.scope, ix.modExp);
-    const pen = (ro || s.readOnly) ? null : h('button', {
-      type: 'button', class: 'pen', title: s.kind === 'file' ? 'Move' : 'Rename', 'aria-label': 'Rename',
-      onclick: e => {
-        e.preventDefault();
-        renameEntry(s.kind === 'file' ? 'file' : 'chunk', s.ref, p, mod);
-      },
-    }, '✎');
-    if (mod) {
-      const id = key(p);
-      const open = Boolean(q) || side.open.has(id);
-      const hasKids = Boolean(kids);
-      const chev = h('button', {
-        type: 'button',
-        class: 'chev' + (hasKids ? '' : ' empty'),
-        'aria-label': open ? 'Collapse' : 'Expand',
-        onclick: () => {
-          if (open) side.open.delete(id); else side.open.add(id);
-          showSide();
-        },
-      }, open ? '▾' : '▸');
-      const row = h('div', {
-        class: 'row mod-row' + (s.ref === state.sel ? ' sel' : '') + (inSc ? '' : ' out-scope'),
-        title: s.description || p.join(ctl('/')),
-      },
-        chev,
-        h('a', {href: here('module', s.ref)}, s.name),
-        s.exported ? h('span', {class: 'tag', title: 'Exported module (.meta exported: true)'}, 'exp') : null,
-        pen);
-      rows.push(h('li', {}, row, open && kids ? kids : null));
-    } else {
-      const row = h('div', {
-        class: 'row' + (s.ref === state.sel ? ' sel' : '') + (inSc ? '' : ' out-scope'),
-        title: s.description || p.join(ctl('/')),
-      },
-        h('span', {class: 'chev empty'}, '·'),
-        h('a', {class: s.kind === 'file' ? 'file' : '', href: here('chunk', s.ref)}, s.name),
-        pen);
-      rows.push(h('li', {}, row));
-    }
-  }
-  return rows;
-}
-
-function renderSubList(t, path, ix, q, shown) {
-  const rows = renderChildRows(subs(t), path, ix, q, shown);
-  return rows.length ? h('ul', {class: 'tree'}, rows) : null;
-}
-
-function renderFilesLens(fileTreeData, chunkIx, q) {
-  const walk = (node, dirPath, shown) => {
-    const rows = [];
-    const sorted = [...subs(node)].sort((a, b) => ((subs(b).length > 0) - (subs(a).length > 0)) || a.name.localeCompare(b.name));
-    for (const s of sorted) {
-      const fullPath = dirPath ? dirPath + '/' + s.name : s.name;
-      const isDir = subs(s).length > 0;
-      const hit = shown || !q || fullPath.toLowerCase().includes(q);
-      const kids = isDir ? walk(s, fullPath, hit) : null;
-      if (!hit && !kids) continue;
-      if (isDir) {
-        const id = 'f:' + fullPath;
-        const open = Boolean(q) || side.open.has(id) || !dirPath;
-        const chev = h('button', {
-          type: 'button', class: 'chev', 'aria-label': open ? 'Collapse' : 'Expand',
-          onclick: () => {
-            if (open) side.open.delete(id); else side.open.add(id);
-            showSide();
-          },
-        }, open ? '▾' : '▸');
-        rows.push(h('li', {}, h('div', {class: 'row mod-row', title: fullPath + '/'}, chev, h('span', {}, s.name + '/')), open && kids ? kids : null));
-      } else {
-        const chunkRef = chunkIx.at.get(key([fullPath]));
-        const href = chunkRef ? here('chunk', chunkRef) : here('file', s.ref, fullPath);
-        const sel = (chunkRef && chunkRef === state.sel) || s.ref === state.sel;
-        rows.push(h('li', {}, h('div', {class: 'row' + (sel ? ' sel' : ''), title: fullPath},
-          h('span', {class: 'chev empty'}, '·'),
-          h('a', {class: 'file', href}, s.name))));
-      }
-    }
-    return rows.length ? h('ul', {class: 'tree'}, rows) : null;
-  };
-  return walk(fileTreeData, '', false);
-}
-
-function renderItemsLens(itemTreeData, chunkIx, q) {
-  const isGroundTop = name => {
-    const ref = chunkIx.mod.get(key([name]));
-    return Boolean(ref && chunkIx.byRef.get(ref) && chunkIx.byRef.get(ref).fromGround);
-  };
-  const walk = (list, path, shown) => {
-    const rows = [];
-    const isBranch = s => subs(s).length > 0;
-    const sorted = [...list].sort((a, b) => {
-      const bd = isBranch(b) - isBranch(a);
-      if (bd) return bd;
-      if (!isBranch(a)) {
-        const kd = isKnowledgeItem(b.name) - isKnowledgeItem(a.name);
-        if (kd) return kd;
-      }
-      return a.name.localeCompare(b.name);
-    });
-    for (const s of sorted) {
-      const p = [...path, s.name];
-      const branch = isBranch(s);
-      if (!branch && !matchesItemKind(s.name, side.itemKind)) continue;
-      const hay = (s.name + '\n' + (s.description || '')).toLowerCase();
-      const hit = shown || !q || hay.includes(q);
-      const kids = branch ? walk(subs(s), p, hit) : null;
-      if (!hit && (!kids || !kids.length)) continue;
-      if (branch) {
-        if (!kids || !kids.length) continue;
-        const id = 'i:' + key(p);
-        const open = Boolean(q) || side.itemKind !== 'all' || side.open.has(id) || p.length <= 2;
-        const chev = h('button', {
-          type: 'button', class: 'chev', 'aria-label': open ? 'Collapse' : 'Expand',
-          onclick: () => {
-            if (open) side.open.delete(id); else side.open.add(id);
-            showSide();
-          },
-        }, open ? '▾' : '▸');
-        rows.push(h('li', {}, h('div', {class: 'row mod-row', title: s.description || p.join(ctl('/'))}, chev, h('span', {}, s.name)), open ? h('ul', {class: 'tree'}, kids) : null));
-      } else {
-        const know = isKnowledgeItem(s.name);
-        const kindWord = s.name.includes('-') ? s.name.slice(0, s.name.indexOf('-')) : '';
-        rows.push(h('li', {}, h('div', {class: 'row' + (s.ref === state.sel ? ' sel' : ''), title: s.description ? p.join(ctl('/')) + ' — ' + s.description : p.join(ctl('/'))},
-          h('span', {class: 'chev empty'}, '·'),
-          h('a', {href: here('item', s.ref)}, s.name),
-          kindWord ? h('span', {class: 'kind-tag' + (know ? ' know' : '')}, kindWord) : null)));
-      }
-    }
-    return rows;
-  };
-  const topSubs = subs(itemTreeData);
-  const localTop = topSubs.filter(s => subs(s).length > 0 && !isGroundTop(s.name));
-  const groundTop = topSubs.filter(s => subs(s).length === 0 || isGroundTop(s.name));
-  const localRows = walk(localTop, [], false);
-  const groundRows = walk(groundTop, [], false);
-  const all = [...localRows];
-  const gFolder = groundFolder(groundRows, q, false);
-  if (gFolder) all.push(gFolder);
-  return all.length ? h('ul', {class: 'tree'}, all) : null;
-}
-
-function renderUnitsLens(specTreeData, chunkIx, q) {
-  const isLocalLabel = name => {
-    if (!name.includes(ctl('/'))) return false;
-    const top = name.split(ctl('/'))[0];
-    const ref = chunkIx.mod.get(key([top]));
-    return !(ref && chunkIx.byRef.get(ref) && chunkIx.byRef.get(ref).fromGround);
-  };
-  const subtreeHasLocal = node => isLocalLabel(node.name) || subs(node).some(subtreeHasLocal);
-  const walk = (list, path, shown) => {
-    const rows = [];
-    for (const s of [...list].sort((a, b) => a.name.localeCompare(b.name))) {
-      const p = [...path, s.name];
-      const hit = shown || !q || s.name.toLowerCase().includes(q);
-      const kids = walk(subs(s), p, hit);
-      if (!hit && !kids.length) continue;
-      const id = 'u:' + key(p);
-      const open = Boolean(q) || side.open.has(id) || subtreeHasLocal(s);
-      const hasKids = kids.length > 0;
-      const chev = h('button', {
-        type: 'button', class: 'chev' + (hasKids ? '' : ' empty'), 'aria-label': open ? 'Collapse' : 'Expand',
-        onclick: () => {
-          if (open) side.open.delete(id); else side.open.add(id);
-          showSide();
-        },
-      }, open ? '▾' : '▸');
-      const short = s.name.includes(ctl('/')) ? s.name.split(ctl('/')).slice(-2).join(' / ') : s.name;
-      rows.push(h('li', {}, h('div', {class: 'row' + (hasKids ? ' mod-row' : '') + (s.ref === state.sel ? ' sel' : ''), title: p.slice().reverse().join(ctl(':'))},
-        chev, h('a', {href: here('label', s.ref)}, short)), open && hasKids ? h('ul', {class: 'tree'}, kids) : null));
-    }
-    return rows;
-  };
-  const topSubs = subs(specTreeData);
-  const localTop = topSubs.filter(subtreeHasLocal);
-  const groundTop = topSubs.filter(s => !subtreeHasLocal(s));
-  const localRows = walk(localTop, [], false);
-  const groundRows = walk(groundTop, [], false);
-  const all = [...localRows];
-  const gFolder = groundFolder(groundRows, q, false);
-  if (gFolder) all.push(gFolder);
-  return all.length ? h('ul', {class: 'tree'}, all) : null;
-}
-
-@
-
-@<Project@/litar@/Web@/navigator@+
-const quote = s => /^[\w.\/-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\\''") + "'";
-async function renameEntry(kind, ref, path, branch) {
-  const file = kind === 'file', old = file ? path[path.length - 1] : path.join(ctl('/'));
-  const oldSpec = file ? (path.length > 1 ? path.slice(0, -1).join(ctl('/')) + ctl('/') + old : old) : old;
-  const v = await ask(file ? 'Move ' + oldSpec : 'Rename ' + old, [{name: 'to', label: 'New path', value: oldSpec,
-    hint: file ? 'A [module' + ctl('/') + ']path in the node.' : 'Names separated by ' + ctl('/') + '; references, filters, and descriptions follow.'}], file ? 'Move' : 'Rename');
-  if (!v || v.to.trim() === oldSpec) return;
-  const to = v.to.trim();
-  const [rawHash] = location.hash.replace(/^#\/?/, '').split('?');
-  const curParts = rawHash.split('/').filter(Boolean).map(decodeURIComponent);
-  const viewing = state.sel === ref || (curParts[2] === (branch ? 'module' : kind === 'item' ? 'item' : 'chunk') && curParts[3] === ref);
-  const follow = async () => {
-    if (kind === 'item') {
-      const names = (to.startsWith(ctl('/')) ? to.slice(2) : to).split(ctl('/')).map(s => s.trim());
-      const ix = index(await tree('item'));
-      const next = branch ? ix.mod.get(key(names)) : ix.at.get(key(names));
-      if (next && viewing) location.hash = here('item', next);
-      else await route();
-      return;
-    }
-    const ix = index(await tree('chunk'));
-    if (file) {
-      let targetMod, targetRel;
-      if (to.includes(ctl('/'))) {
-        const parts = (to.startsWith(ctl('/')) ? to.slice(2) : to).split(ctl('/')).map(s => s.trim());
-        targetMod = parts.slice(0, -1);
-        targetRel = parts[parts.length - 1];
-      } else {
-        targetMod = path.slice(0, -1);
-        targetRel = to;
-      }
-      if (targetRel.endsWith('/')) targetRel = targetRel.replace(/\/+$/, '') + '/' + old.split('/').pop();
-      let next = ix.at.get(key([...targetMod, targetRel]));
-      const modRef = ix.mod.get(key(targetMod));
-      if (!next && modRef) {
-        const sc = await json(uri('scope', state.c, state.n, modRef)).catch(() => null);
-        const targetModStr = formatScope(targetMod);
-        const found = sc && (sc.visibleFiles || []).find(f => f.kind === 'archive' && f.path === targetRel && f.module === targetModStr);
-        if (found) next = found.ref;
-      }
-      if (viewing && next) location.hash = here('chunk', next);
-      else if (viewing && modRef) location.hash = here('module', modRef);
-      else await route();
-      return;
-    }
-    const names = (to.startsWith(ctl('/')) ? to.slice(2) : to).split(ctl('/')).map(s => s.trim());
-    let next = branch ? ix.mod.get(key(names)) : ix.at.get(key(names));
-    const modPath = branch ? names : names.slice(0, -1);
-    const modRef = ix.mod.get(key(modPath));
-    if (!next && !branch && modRef) {
-      const sc = await json(uri('scope', state.c, state.n, modRef)).catch(() => null);
-      const targetModStr = formatScope(modPath);
-      const found = sc && (sc.visibleChunks || []).find(c => c.name === names[names.length - 1] && c.module === targetModStr);
-      if (found) next = found.ref;
-    }
-    if (viewing && next) location.hash = here(branch ? 'module' : 'chunk', next);
-    else if (viewing && modRef) location.hash = here('module', modRef);
-    else await route();
-  };
-  if (file) await act('operate_files', {command: 'mv ' + quote(oldSpec) + ' ' + quote(to)}, follow);
-  else await act('rename', {object: ref, to}, follow);
-}
-
-@
-
-The control character before a letter is text, twice it is itself, and before a blank,
-a dot, or the end of the text it closes the expression; anything else is a control.
-@<Project@/litar@/Web@/block syntax@+
-function scan(text) {
-  const out = [];
-  let buf = '';
-  const flush = () => { if (buf !== '') out.push({text: buf}); buf = ''; };
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i], d = text[i + 1];
-    if (c !== AT || (d !== undefined && (/[A-Za-z]/.test(d) || d.charCodeAt(0) >= 128))) { buf += c; continue; }
-    if (d === AT) { buf += AT; i++; continue; }
-    flush();
-    if (d === undefined || /\s/.test(d) || d === '.') { out.push({ctl: d === '.' ? '.' : ''}); return out; }
-    out.push({ctl: d});
-    i++;
-  }
-  flush();
-  return out;
-}
-const asLabel = l => {
-  if (typeof l !== 'string') return {mod: l.mod || [], name: l.name};
-  const parts = l.split(ctl('/'));
-  return {mod: parts.slice(0, -1), name: parts[parts.length - 1]};
-};
-const fmtLabel = l => {
-  const x = asLabel(l);
-  return (x.mod.length ? x.mod.join(ctl('/')) + ctl('/') : '') + x.name;
-};
-const qualify = (labels, path) => labels.map(asLabel).map((l, idx, arr) => {
-  if (idx === 0) return fmtLabel(l) + ctl(':');
-  const prev = arr[idx - 1];
-  if (key(l.mod) === key(prev.mod)) return l.name + ctl(':');
-  return (l.mod.length ? l.mod.join(ctl('/')) : '') + ctl('/') + l.name + ctl(':');
-}).join('') + path.join(ctl('/'));
-// resolveMod resolves a module path written inside a block of module base.
-function resolveMod(base, rawMod, leadingRoot) {
-  const out = (!leadingRoot && (rawMod[0] === '.' || rawMod[0] === '..')) ? [...base] : [];
-  for (const name of rawMod) {
-    if (name === '..') out.pop();
-    else if (name !== '.') out.push(name);
-  }
-  return out;
-}
-
-@
-
-@<Project@/litar@/Web@/block syntax@+
-function parseBlock(text) {
-  const toks = scan(text);
-  let i = 0;
-  const b = {file: false, exec: false, exported: true, labels: [], path: [], blockMod: [], op: '', body: [], filters: [], items: []};
-  const at = () => toks[i] ? toks[i].ctl : undefined;
-  const isEnd = c => c === '' || c === '.';
-  const name = () => (toks[i] && toks[i].text !== undefined ? toks[i++].text : '').trim();
-  const readModSeg = () => {
-    const first = name();
-    if (at() !== '/') return {rawMod: [], leadingRoot: false, explicitMod: false, name: first};
-    const leadingRoot = first === '';
-    const rawMod = leadingRoot ? [] : [first];
-    while (at() === '/') {
-      i++;
-      const seg = name();
-      if (at() === '/') rawMod.push(seg);
-      else return {rawMod, leadingRoot, explicitMod: true, name: seg};
-    }
-    return {rawMod, leadingRoot, explicitMod: true, name: ''};
-  };
-  const readQName = (inBody, blockMod) => {
-    const labels = [];
-    let seg = readModSeg();
-    while (at() === ':') {
-      let mod = [];
-      if (seg.explicitMod) mod = resolveMod(blockMod, seg.rawMod, seg.leadingRoot);
-      else if (labels.length === 0) mod = inBody ? [...blockMod] : [];
-      else mod = [...labels[labels.length - 1].mod];
-      labels.push({mod, name: seg.name, text: (mod.length ? mod.join(ctl('/')) + ctl('/') : '') + seg.name});
-      i++;
-      seg = readModSeg();
-    }
-    const chunkMod = seg.explicitMod ? resolveMod(blockMod, seg.rawMod, seg.leadingRoot) : [];
-    const path = seg.name ? [...chunkMod, seg.name] : [];
-    return {labels, path};
-  };
-  const operand = (blockMod) => {
-    const q = readQName(true, blockMod);
-    const r = {labels: q.labels, path: q.path, view: [], filters: []};
-    while (at() === '+' || at() === '-') {
-      const op = at();
-      i++;
-      r.view.push({op, name: name()});
-    }
-    return r;
-  };
-  const open = toks[i++];
-  b.file = Boolean(open) && open.ctl !== '<';
-  b.exec = Boolean(open) && open.ctl === '(';
-  if (b.file) {
-    const seg = readModSeg();
-    b.blockMod = seg.explicitMod ? seg.rawMod : [];
-    b.path = [...b.blockMod, seg.name];
-  } else {
-    const q = readQName(false, []);
-    b.labels = q.labels;
-    b.path = q.path;
-    b.blockMod = q.labels.length ? q.labels[0].mod : q.path.slice(0, -1);
-  }
-  const opCtl = at();
-  if (opCtl === '=' || opCtl === '+') { b.op = opCtl; i++; }
-  else return b;
-  for (let tail = false; ;) {
-    const t = toks[i++];
-    if (!t || isEnd(t.ctl)) { if (t && t.ctl === '.') b.exported = false; break; }
-    if (t.text !== undefined) { if (!tail) b.body.push(t.text); }
-    else if (!tail && (t.ctl === '<' || ((t.ctl === '`' || t.ctl === '!') && at() === '<'))) {
-      const noPropagate = t.ctl === '`', declare = t.ctl === '!';
-      if (t.ctl !== '<') i++;
-      const r = operand(b.blockMod);
-      r.noPropagate = noPropagate;
-      r.declare = declare;
-      while (at() === '|') { i++; r.filters.push(operand(b.blockMod)); }
-      if (at() === '>') i++;
-      b.body.push(r);
-    } else if (t.ctl === '|') { tail = true; b.filters.push(operand(b.blockMod)); }
-    else if (t.ctl === '~' || t.ctl === '?') {
-      tail = true;
-      const seg = readModSeg();
-      const mod = t.ctl === '?' ? [...b.blockMod] : (seg.explicitMod ? resolveMod(b.blockMod, seg.rawMod, seg.leadingRoot) : []);
-      const item = [...mod, seg.name];
-      item.defines = t.ctl === '?';
-      b.items.push(item);
-    } else if (!tail) b.body.push(ctl(t.ctl));
-  }
-  return b;
-}
-
-@
-
-References, filters, headers, and items use server-resolved metadata from blockJSON
-so links and inline expansion work for both exported and unexported chunks.
-@<Project@/litar@/Web@/block rendering@+
-function labelStrs(labels) {
-  return (labels || []).map(l => typeof l === 'string' ? l : l.text);
-}
-function targetFor(j, b, r, srv, ctx, isFilter) {
-  const baseLabels = srv ? (srv.labels || []) : labelStrs(r.labels);
-  let labels = baseLabels;
-  let spec = srv ? srv.spec : (ctx.specIx ? ctx.specIx.specRoot : '');
-  if (!isFilter && !r.noPropagate && !b.file && ctx.labels) {
-    const hdr = (j.header && j.header.labels) ? j.header.labels : labelStrs(b.labels);
-    const outer = ctx.labels;
-    const rem = outer.length >= hdr.length ? outer.slice(0, outer.length - hdr.length) : [];
-    if (rem.length > 0) {
-      labels = [...rem, ...baseLabels];
-      spec = findSpec(ctx.specIx, labels, spec);
-    }
-  }
-  const full = srv && labels === baseLabels ? srv.full : qualify(labels, r.path);
-  return {labels, path: r.path, chunk: srv ? srv.chunk : '', spec, full};
-}
-const nameParts = (labels, names) => [
-  labelStrs(labels).map(l => h('span', {class: 'lab'}, l)),
-  names.length > 1 ? h('span', {class: 'mod'}, names.slice(0, -1).join(' / ') + ' / ') : null,
-  names[names.length - 1] || '',
-];
-function chunkLink(r, t) {
-  const marker = r.declare ? '!' : r.noPropagate ? '`' : '';
-  return t.chunk
-    ? h('a', {href: here('chunk', t.chunk, t.spec), title: t.full}, marker, nameParts(r.labels, r.path))
-    : h('a', {class: 'missing', title: 'No block defines ' + t.full}, marker, nameParts(r.labels, r.path));
-}
-const viewOps = {'+': 'adds a file or directory path to the view', '-': 'subtracts a file or directory path from the view'};
-const filterSpan = (j, b, f, srv, ctx) => h('span', {class: 'filter'}, ' | ', chunkLink(f, targetFor(j, b, f, srv, ctx, true)),
-  f.view.map(v => [' ', h('span', {class: 'view', title: viewOps[v.op]}, v.op + v.name)]));
-
-@
-
-@<Project@/litar@/Web@/block rendering@+
-function refSpan(j, b, r, cursor, ctx, line) {
-  const span = h('span', {class: 'ref'});
-  const nextRef = () => (j.refs && cursor.i < j.refs.length) ? j.refs[cursor.i++] : null;
-  if (r.path.length === 0) {
-    return h('span', {class: 'ref'}, r.filters.map(f => filterSpan(j, b, f, nextRef(), ctx)));
-  }
-  const t = targetFor(j, b, r, nextRef(), ctx, false);
-  if (t.chunk) span.append(h('button', {type: 'button', class: 'fold', title: 'Show the blocks of this chunk here', onclick: e => expand(e.currentTarget, line(), t, ctx)}, '▸'));
-  span.append(chunkLink(r, t), ...r.filters.map(f => filterSpan(j, b, f, nextRef(), ctx)));
-  return span;
-}
-async function expand(fold, line, t, ctx) {
-  if (fold.nest) {
-    fold.nest.remove();
-    fold.nest = null;
-    fold.textContent = '▸';
-    return;
-  }
-  fold.textContent = '▾';
-  fold.nest = h('div', {class: 'nested'}, note('Loading…'));
-  line.after(fold.nest);
-  try {
-    fold.nest.replaceChildren(blockList(await blocks('effective', t.chunk, t.spec), {...ctx, labels: t.labels, itemRef: null}));
-  } catch (e) {
-    fold.nest.replaceChildren(h('p', {class: 'error'}, e.message));
-  }
-}
-
-@
-
-@<Project@/litar@/Web@/block rendering@+
-function codeLines(j, b, cursor, ctx) {
-  let line = h('div', {class: 'line'});
-  const code = h('div', {class: 'code'}, line), segs = [...b.body], last = segs.length - 1;
-  if (typeof segs[0] === 'string') segs[0] = segs[0].replace(/^\r?\n/, '');
-  if (typeof segs[last] === 'string') segs[last] = segs[last].replace(/\r?\n$/, '');
-  for (const s of segs) {
-    if (typeof s !== 'string') { const mine = line; line.append(refSpan(j, b, s, cursor, ctx, () => mine)); continue; }
-    s.split('\n').forEach((part, k) => {
-      if (k > 0) code.append(line = h('div', {class: 'line'}));
-      line.append(part);
-    });
-  }
-  return code;
-}
-
-@
-
-@<Project@/litar@/Web@/block rendering@+
-function itemSentences(items, ctx) {
-  const mine = it => Boolean(ctx.itemRef && it.ref === ctx.itemRef);
-  const link = it => {
-    const cls = [mine(it) ? 'on' : '', it.defines ? 'def' : '', isKnowledgeItem(it.name) ? 'know' : ''].join(' ').trim();
-    const tip = it.description ? it.full + ' — ' + it.description : it.full;
-    return h('a', {class: cls, href: it.ref ? here('item', it.ref) : null, title: tip}, it.name);
-  };
-  const sentence = (verb, list) => {
-    if (list.length === 0) return null;
-    const sorted = [...list].sort((a, b) => mine(b) - mine(a) || (isKnowledgeItem(b.name) - isKnowledgeItem(a.name)));
-    const names = (from, to) => sorted.slice(from, to).flatMap((it, k) => [from + k > 0 ? ', ' : '', link(it)]);
-    const out = h('span', {}, verb + ' ', names(0, 8));
-    if (sorted.length > 8) {
-      const comma = document.createTextNode(', ');
-      out.append(comma, h('button', {type: 'button', class: 'more', title: 'Show every item', onclick: e => {
-        comma.remove();
-        e.currentTarget.replaceWith(...names(8));
-      }}, 'and ' + (sorted.length - 8) + ' more'));
-    }
-    out.append('. ');
-    return out;
-  };
-  return h('div', {class: 'items'}, sentence('Defines', items.filter(it => it.defines)), sentence('Uses', items.filter(it => !it.defines)));
-}
-function headName(j, b) {
-  let href = null;
-  if (j.header && j.header.chunk) {
-    href = j.header.isFile ? here('chunk', j.header.chunk) : here('chunk', j.header.chunk, j.header.spec);
-  }
-  const titleText = (j.header && j.header.full) || qualify(b.labels, b.path);
-  return h('a', {class: 'title ' + (b.file ? 'file' : 'chunk'), href, title: titleText}, nameParts(b.labels, b.path));
-}
-
-@
-
-Render each block card with prose comment, header, inline backward context (used by), code body, filter pipeline, and item links.
-@<Project@/litar@/Web@/block rendering@+
-const prose = text => text.split(/\n[ \t]*\n/).map(p =>
-  h('p', {}, /^([ \t]+\S|[ \t]*([-*]|\d+[.)])[ \t])/m.test(p) ? p : p.replace(/[ \t]*\n[ \t]*/g, ' ')));
-async function toggleUsedBy(btn, hdrEl, j, ctx) {
-  if (btn.nest) {
-    btn.nest.remove();
-    btn.nest = null;
-    btn.textContent = '◂ used by ' + j.header.usedBy;
-    return;
-  }
-  btn.textContent = '▾ used by ' + j.header.usedBy;
-  btn.nest = h('div', {class: 'nested'}, note('Loading callers…'));
-  hdrEl.after(btn.nest);
-  try {
-    btn.nest.replaceChildren(
-      h('p', {class: 'note'}, 'Blocks depending on ' + j.header.full + ':'),
-      blockList(await blocks('depend', j.header.chunk, j.header.spec), {...ctx, labels: null, itemRef: null}));
-  } catch (e) {
-    btn.nest.replaceChildren(h('p', {class: 'error'}, e.message));
-  }
-}
-function blockCard(j, ctx) {
-  const card = h('article', {class: 'block'}), owner = j.node || state.n;
-  let b;
-  try { b = parseBlock(j.text); } catch (e) { b = null; }
-  const render = () => {
-    const cursor = {i: 0};
-    const bodyEl = b && b.op ? codeLines(j, b, cursor, ctx) : h('div', {class: 'code'}, h('div', {class: 'line'}, j.text));
-    const pipeEl = b && b.filters.length
-      ? h('div', {class: 'pipe'}, b.filters.map(f => filterSpan(j, b, f, (j.refs && cursor.i < j.refs.length) ? j.refs[cursor.i++] : null, ctx)))
-      : null;
-    const isPrivate = j.exported === false || (b && !b.exported);
-    const hdrEl = h('header', {},
-      b ? headName(j, b) : null,
-      b && b.op ? h('span', {class: 'op', title: b.op === '=' ? 'Sets the chunk' : 'Extends the chunk'}, b.op === '=' ? '≡' : '+≡') : null,
-      b && b.exec ? h('span', {class: 'set', title: 'An executable file'}, 'executable') : null,
-      isPrivate ? h('span', {class: 'set', title: 'Un-exported block (' + ctl('.') + ')'}, 'private') : null,
-      j.node ? h('a', {class: 'owner', href: '#/' + state.c + '/' + j.node, title: 'The node this block belongs to'}, 'from ' + nodeName(j.node)) : null,
-      b && !b.file && j.header && j.header.chunk && j.header.usedBy > 0
-        ? h('button', {type: 'button', class: 'fold-back', title: 'Show blocks that include or depend on this chunk', onclick: e => toggleUsedBy(e.currentTarget, hdrEl, j, ctx)}, '◂ used by ' + j.header.usedBy)
-        : null,
-      blockTools(card, j, b, owner, render));
-    card.replaceChildren(...[
-      j.comment ? h('div', {class: 'comment'}, prose(j.comment)) : null,
-      hdrEl,
-      bodyEl,
-      pipeEl,
-      j.items && j.items.length ? itemSentences(j.items, ctx) : null,
-    ].filter(Boolean));
-  };
-  render();
-  return card;
-}
-const nodeName = ref => (state.flat.find(n => n.ref === ref) || {name: ref}).name;
-
-@
-
-@<Project@/litar@/Web@/block rendering@+
-function blockList(list, ctx) {
-  const box = h('div', {class: 'blocks'});
-  if (list.length === 0) return h('div', {class: 'blocks'}, note('No block.'));
-  let shown = 0;
-  const more = button('', () => add());
-  const add = () => {
-    more.remove();
-    for (const j of list.slice(shown, shown + 40)) box.append(blockCard(j, ctx));
-    shown += 40;
-    if (shown < list.length) {
-      more.textContent = 'Show more (' + (list.length - shown) + ' left)';
-      box.append(more);
-    }
-  };
-  add();
-  return box;
-}
-
-@
-
-The editor holds a block as the archive does: its comment, then its text.
-Ctrl+Enter saves and Escape cancels; Tab types a tab, since code is indented with it.
-@<Project@/litar@/Web@/block actions@+
-function editor(text, save, cancel) {
-  const area = h('textarea', {spellcheck: false, rows: Math.min(40, Math.max(6, text.split('\n').length + 1))});
-  area.value = text;
-  const done = () => save(area.value.endsWith('\n') ? area.value : area.value + '\n');
-  area.addEventListener('keydown', e => {
-    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); area.setRangeText('\t', area.selectionStart, area.selectionEnd, 'end'); }
-    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); }
-    else if (e.key === 'Escape') cancel();
-  });
-  return h('div', {class: 'editor'}, area, h('div', {class: 'buttons'},
-    button('Save', done, 'primary'), button('Cancel', cancel),
-    h('span', {class: 'note'}, 'The comment goes before the block. Ctrl+Enter saves, Esc cancels.')));
-}
-function newBlock(where, header) {
-  const box = h('article', {class: 'block'});
-  box.append(editor(header ? header + '\n\n' + AT + '\n' : '', text => act('apply_block', {text}), () => box.remove()));
-  where.prepend(box);
-  box.querySelector('textarea').focus();
-}
-
-@
-
-@<Project@/litar@/Web@/block actions@+
-function blockTools(card, j, b, owner, render) {
-  const ro = Boolean(j.readOnly || isNodeReadOnly(owner));
-  if (ro) {
-    const dis = (label, cls) => h('button', {type: 'button', class: cls || '', disabled: true, title: 'Ground node is read-only'}, label);
-    return h('span', {class: 'tools'}, dis('Edit'), dis('Move'), dis('Delete', 'danger'));
-  }
-  const name = (j.header && j.header.full) || (b ? qualify(b.labels, b.path) : 'this block');
-  const edit = () => {
-    card.replaceChildren(editor((j.comment ? j.comment + '\n' : '') + j.text + '\n',
-      text => act('apply_block', {node: owner, text, overrides: j.ref}), render));
-    card.querySelector('textarea').focus();
-  };
-  const targets = state.flat.filter(n => n.ref !== owner && !n.readOnly);
-  const move = e => {
-    const pick = h('select', {onchange: () => { if (pick.value) act('move_block', {node: owner, block: j.ref, to: pick.value}); }},
-      h('option', {value: ''}, 'Move to…'),
-      targets.map(n => h('option', {value: n.ref}, n.path.join(' / '))));
-    e.currentTarget.replaceWith(pick);
-    pick.focus();
-  };
-  const remove = async () => {
-    if (await sure('Delete this block of ' + name + '?')) act('delete_block', {node: owner, block: j.ref});
-  };
-  const moveBtn = targets.length
-    ? button('Move', move)
-    : h('button', {type: 'button', disabled: true, title: 'No other writable node'}, 'Move');
-  return h('span', {class: 'tools'}, button('Edit', edit), moveBtn, button('Delete', remove, 'danger'));
-}
-
-@
-
-The form of a tool is built from its input schema, so every tool of the server can be called
-from the page, and a new tool needs no change here.
-@<Project@/litar@/Web@/tool forms@+
-let toolResult = null;
-function toolForm(t) {
-  const schema = t.inputSchema || {}, need = new Set(schema.required || []);
-  const fields = Object.entries(schema.properties || {}).map(([k, s]) => {
-    const structured = s.type === 'array' || s.type === 'object', boolean = s.type === 'boolean', nullable = Array.isArray(s.anyOf);
-    const input = h(structured || k === 'text' ? 'textarea' : 'input',
-      {name: k, rows: structured ? 3 : 8, spellcheck: false, placeholder: structured ? 'JSON' : boolean ? 'true or false' : nullable ? 'Leave empty for null' : ''});
-    input.value = k === 'composition' ? state.c || '' : k === 'node' ? state.n || '' : '';
-    const row = h('label', {}, h('span', {}, k, need.has(k) ? null : h('small', {}, ' (optional)')), input, h('small', {}, s.description || ''));
-    return {k, structured, boolean, nullable, input, row};
-  });
-  const out = h('div', {}, toolResult && toolResult.name === t.name ? output(toolResult.text) : null);
-  toolResult = null;
-  return h('form', {onsubmit: async e => {
-    e.preventDefault();
-    try {
-      const args = {};
-      for (const f of fields) {
-        if (f.input.value !== '') args[f.k] = f.structured ? JSON.parse(f.input.value) : f.boolean ? f.input.value.trim() === 'true' : f.input.value;
-        else if (need.has(f.k)) args[f.k] = f.nullable ? null : '';
-      }
-      toolResult = {name: t.name, text: await tool(t.name, args)};
-      cache.clear();
-      await route();
-    } catch (err) {
-      out.replaceChildren(output(err.message, true));
-    }
-  }}, h('p', {class: 'desc'}, t.description || ''), fields.map(f => f.row),
-    h('div', {class: 'buttons'}, h('button', {class: 'primary'}, 'Run ' + t.name)), out);
-}
-
-@
-
-@<Project@/litar@/Web@/tool forms@+
-async function toolsView(name, hint) {
-  if (!state.tools) state.tools = JSON.parse(await fetch('/api/tools').then(answer));
-  const t = state.tools.find(t => t.name === name) || state.tools[0];
-  show(title('Tool', [t.name]),
-    hint ? h('p', {}, hint) : null,
-    h('div', {class: 'split'},
-      h('nav', {}, state.tools.map(x => h('a', {href: here('tools', x.name), class: x === t ? 'on' : ''}, x.name))),
-      toolForm(t)));
-}
-
-@
-
-A location is #/composition/node/view/...[?params], so every view has a link and history works.
-The composition and the node fall back to the first composition and its last node.
-@<Project@/litar@/Web@/routing@+
-const views = {node: nodeView, module: moduleView, chunk: chunkView, file: fileView, item: itemView, label: labelView, search: searchView, eval: evalView, tools: toolsView};
-let lastHash = null, routing = Promise.resolve();
-function route() {
-  return routing = routing.then(showLocation, showLocation);
-}
-async function showLocation() {
-  const [rawPath, rawQuery = ''] = location.hash.replace(/^#\/?/, '').split('?');
-  const params = new URLSearchParams(rawQuery);
-  const parts = rawPath.split('/').filter(Boolean).map(decodeURIComponent);
-  const keep = lastHash === location.hash ? $('main').scrollTop : 0;
-  lastHash = location.hash;
-  document.body.classList.remove('nav');
-  try {
-    state.compositions = JSON.parse(await resource('list://composition'));
-    state.c = (state.compositions.find(c => c.ref === parts[0]) || state.compositions[0] || {}).ref || null;
-    state.flat = [];
-    if (state.c) try { flatten(await json(uri('tree', 'node', state.c)), [], 0); } catch (e) { state.flat = []; }
-    state.n = (state.flat.find(n => n.ref === parts[1]) || state.flat[state.flat.length - 1] || {}).ref || null;
-    state.sel = null;
-    const [view, ...args] = parts.slice(2);
-    const asked = view === 'tools' && parts[0] === (state.c || '-') ? args[0] : undefined;
-    showBar(view || '');
-    if (state.n) {
-      if (view === 'search') await searchView(args[0] || '', params);
-      else if (view === 'eval') await evalView(args[0] || '', params);
-      else await (views[view] || nodeView)(...args);
-    } else if (state.c) {
-      await toolsView(asked || 'create_node', 'This composition has no node yet. Create its root node: leave the base empty.');
-    } else {
-      await toolsView(asked || 'import_composition', 'No composition is imported. Import one, or make one with create_composition.');
-    }
-    $('main').scrollTop = keep;
-    if (state.n) await showSide(); else $('tree').replaceChildren();
-  } catch (e) {
-    show(h('p', {class: 'error'}, e.message));
-  }
-}
-
-@
-
-@<Project@/litar@/Web@/routing@+
-function showBar(view) {
-  $('composition').replaceChildren(...state.compositions.map(c =>
-    h('option', {value: c.ref, selected: c.ref === state.c, title: c.description}, c.name.split('/').slice(-2).join('/'))));
-  $('node').replaceChildren(...state.flat.map(n =>
-    h('option', {value: n.ref, selected: n.ref === state.n, title: n.description},
-      '  '.repeat(n.depth) + n.name + (n.readOnly ? ' (ground)' : ''))));
-  $('pages').replaceChildren(...[['', 'Node'], ['eval', 'Evaluate'], ['tools', 'Tools']].map(([v, name]) =>
-    h('a', {href: v ? here(v) : here(), class: (view === v || (v === '' && view === 'node')) ? 'on' : ''}, name)));
-}
-$('composition').addEventListener('change', e => { location.hash = '#/' + e.target.value; });
-$('node').addEventListener('change', e => {
-  const [rawPath, rawQuery = ''] = location.hash.replace(/^#\/?/, '').split('?');
-  const rest = rawPath.split('/').slice(2);
-  location.hash = '#/' + [state.c, e.target.value, ...rest].join('/') + (rawQuery ? '?' + rawQuery : '');
-});
-$('search').addEventListener('submit', e => {
-  e.preventDefault();
-  const q = e.target.elements.q.value.trim();
-  const sc = state.scope.length ? '?scope=' + encodeURIComponent(formatScope(state.scope)) : '';
-  location.hash = (q ? here('search', q) : here('search')) + sc;
-});
-$('filter').addEventListener('input', () => showSide());
-$('menu').addEventListener('click', () => document.body.classList.toggle('nav'));
-
-@
-
-@<Project@/litar@/Web@/routing@+
-let loadedAt = Date.now();
-async function reload(asked) {
-  if (!asked && (Date.now() - loadedAt < 5000 || document.querySelector('.editor, .veil'))) return;
-  loadedAt = Date.now();
-  try {
-    for (const c of state.compositions) await tool('import_composition', {path: c.name});
-    if (asked) toast('Loaded again from disk.');
-  } catch (e) {
-    toast(e.message, true);
-  }
-  cache.clear();
-  await route();
-}
-$('reload').addEventListener('click', () => reload(true));
-window.addEventListener('focus', () => reload(false));
-
-@
-
-@<Project@/litar@/Web@/routing@+
-const setSide = w => document.documentElement.style.setProperty('--side', w + 'px');
-$('grip').addEventListener('pointerdown', e => {
-  e.preventDefault();
-  const move = m => {
-    const w = Math.max(180, Math.min(m.clientX, window.innerWidth - 320));
-    setSide(w);
-    try { localStorage.setItem('side', w); } catch (err) {}
-  };
-  window.addEventListener('pointermove', move);
-  window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), {once: true});
-});
-try { if (localStorage.getItem('side')) setSide(localStorage.getItem('side')); } catch (err) {}
-window.addEventListener('hashchange', route);
-route();
-
-@
-
-Core types: names, chunk references, blocks, nodes, worlds, and their helpers.
-@[litar/internal/litar/types.go@=
-@<Project@/litar@/Syntax@/types@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-The parser of archives, expressions, module paths, and items.
-@[litar/internal/litar/parse.go@=
-@<Project@/litar@/Syntax@/parse@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-Module scope visibility, .meta extraction, four-step specialization inference, and cross-level overriding.
-@[litar/internal/litar/scope.go@=
-@<Project@/litar@/Composition@/scope@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-The evaluator: expands references through specialization, detects cycles, and runs filters.
-@[litar/internal/litar/eval.go@=
-@<Project@/litar@/Evaluation@/eval@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-Filters: the file catalog and views, shebang parsing, and running filter scripts.
-@[litar/internal/litar/filter.go@=
-@<Project@/litar@/Evaluation@/filter@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-The filter cache: the output of a filter run kept on disk under everything the run reads,
-so a later run with the same script, input, and view files is not started again.
-@[litar/internal/litar/cache.go@=
-@<Project@/litar@/Evaluation@/cache@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-The FUSE view that shows a filter the files of its view.
-@[litar/internal/litar/fuse.go@=
-@<Project@/litar@/Evaluation@/fuse@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-Linux FUSE mount, detach, and availability checks.
-@[litar/internal/litar/fuse_linux.go@=
-@<Project@/litar@/Evaluation@/fuse linux@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-macOS (macFUSE) mount, detach, and availability checks.
-@[litar/internal/litar/fuse_darwin.go@=
-@<Project@/litar@/Evaluation@/fuse darwin@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-Compositions: composer.json, grounds, the node graph, and archive edits with compaction.
-@[litar/internal/litar/compose.go@=
-@<Project@/litar@/Composition@/compose@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-Listings: literal, effective, depend, and reference outputs, and module, chunk, and item trees.
-@[litar/internal/litar/list.go@=
-@<Project@/litar@/Rewrite@/list@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-Renaming a chunk or a module and operating the files of a node: both rewrite names in place
-in every block that holds them, so the blocks keep their content and their comments.
-@[litar/internal/litar/rewrite.go@=
-@<Project@/litar@/Rewrite@/rewrite@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-The MCP server: its tools, resources, and the trees it renders.
-@[litar/internal/litar/mcp.go@=
-@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
-The parsed command line: choosing the action, and dispatch to the print, listing, and agent modes.
-@[litar/internal/litar/cli.go@=
-@<Project@/litar@/CLI@/cli@:Project@/litar@/litar@:Language@/Go@/File@/file@>
-@
-
 Unit tests of archive and expression parsing.
 @[Project@/litar@/Tests@/litar/internal/litar/parse_test.go@=
 @<.@/parse test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
@@ -1602,9 +94,6 @@ Unit tests of command-line modes, flags, and error reporting.
 @<.@/cli test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
-@<Project@/litar@/litar@:Language@/Go@/File@/file@+@
-
-
 
 @<Project@/litar@/Syntax@/.meta@=
 {
@@ -1654,9 +143,6 @@ Unit tests of command-line modes, flags, and error reporting.
     "exported": true
 }
 @.
-
-@<Project@/litar@/CLI@/litar command@:@/command@:Language@/Go@/File@/file@+@
-
 @<Project@/litar@/CLI@/litar command@:@/command@:Language@/Go@/File@/Meta@/package comment@=
 // Command litar prints, lists, and serves the chunks of litar compositions.
 @
@@ -1765,8 +251,6 @@ Option -a / --agent starts the MCP stdio server; option -s / --scope selects the
     ],
 }
 @? option-agent @? option-scope @
-
-@<Project@/litar@/Web@/litar-web@:@/command@:Language@/Go@/File@/file@+@
 
 @<Project@/litar@/Web@/litar-web@:@/command@:Language@/Go@/File@/Meta@/package comment@=
 // Command litar-web serves a browser interface for litar compositions.
@@ -2041,8 +525,6 @@ func localHost(hostport string) bool {
 	return host == "localhost" || net.ParseIP(strings.Trim(host, "[]")) != nil
 }
 @? function-litar-web.localHost @
-
-@<Project@/litar@/Syntax@/types@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
 
 @<Project@/litar@/Syntax@/types@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "fmt"
@@ -2734,8 +1216,6 @@ func mappingKey(mod ModulePath, relPath string) string {
 }
 
 @? function-litar.mappingKey @~ .@/function-litar.writeNames @~ .@/type-litar.ModulePath @
-
-@<Project@/litar@/Syntax@/parse@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
 
 @<Project@/litar@/Syntax@/parse@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "bytes"
@@ -4219,8 +2699,6 @@ func parseFileOpArg(arg string) (mod ModulePath, hasMod bool, p string, trailing
 }
 
 @? function-litar.parseFileOpArg @~ ..@/Rewrite@/function-litar.cleanPath @~ .@/method-litar.parser.parseModSeg @~ .@/type-litar.ModulePath @~ .@/type-litar.parser @~ .@/type-litar.qOpt @
-
-@<Project@/litar@/Composition@/scope@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
 
 @<Project@/litar@/Composition@/scope@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "cmp"
@@ -6551,8 +5029,6 @@ func (na *nodeAnalysis) collectFiles() nodeFileIndex {
 
 @? method-litar.nodeAnalysis.collectFiles @~ .@/function-litar.inScope @~ ..@/Syntax@/function-litar.modulesEqual @~ .@/method-litar.nodeAnalysis.isOverridden @~ .@/method-litar.nodeAnalysis.scopeFor @~ .@/type-litar.nodeAnalysis @~ .@/type-litar.nodeFileIndex @~ .@/type-litar.scopeFile @
 
-@<Project@/litar@/Evaluation@/eval@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
-
 @<Project@/litar@/Evaluation@/eval@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "crypto/sha256"
 "fmt"
@@ -7183,8 +5659,6 @@ func indentLines(text, indent string) string {
 
 @? function-litar.indentLines @
 
-@<Project@/litar@/Evaluation@/filter@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
-
 @<Project@/litar@/Evaluation@/filter@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "bytes"
 "crypto/sha256"
@@ -7577,8 +6051,6 @@ func commandSlotKey(composer, node string, scopeMod ModulePath, files []viewFile
 
 @? function-litar.commandSlotKey @~ ..@/Syntax@/function-litar.formatModule @~ .@/function-litar.writeMappedViewFiles @~ ..@/Syntax@/type-litar.ModulePath @~ .@/type-litar.viewFile @
 
-@<Project@/litar@/Evaluation@/cache@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
-
 @<Project@/litar@/Evaluation@/cache@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "crypto/sha256"
 "encoding/hex"
@@ -7711,8 +6183,6 @@ func filterEnv() []string {
 }
 
 @? function-litar.filterEnv @~ .@/variable-litar.filterCacheDir @
-
-@<Project@/litar@/Evaluation@/fuse@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
 
 @<Project@/litar@/Evaluation@/fuse@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "bufio"
@@ -9699,8 +8169,6 @@ func fuseSocketPath(baseDir string) string {
 
 @? function-litar.fuseSocketPath @
 
-@<Project@/litar@/Evaluation@/fuse linux@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
-
 @<Project@/litar@/Evaluation@/fuse linux@:Project@/litar@/litar@:Language@/Go@/File@/build constraints@=
 //go:build linux
 
@@ -9765,8 +8233,6 @@ func countLitarMounts() (int, bool) {
 }
 
 @? function-litar.countLitarMounts @
-
-@<Project@/litar@/Evaluation@/fuse darwin@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
 
 @<Project@/litar@/Evaluation@/fuse darwin@:Project@/litar@/litar@:Language@/Go@/File@/build constraints@=
 //go:build darwin
@@ -9838,8 +8304,6 @@ func countLitarMounts() (int, bool) {
 }
 
 @? function-litar.countLitarMounts @
-
-@<Project@/litar@/Composition@/compose@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
 
 @<Project@/litar@/Composition@/compose@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "bytes"
@@ -11058,8 +9522,6 @@ func orderOwn(blocks []Block) []Block {
 
 @? function-litar.orderOwn @~ ..@/topic-compaction @~ ..@/Syntax@/type-litar.Block @
 
-@<Project@/litar@/Rewrite@/list@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
-
 @<Project@/litar@/Rewrite@/list@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "cmp"
 "fmt"
@@ -11432,8 +9894,6 @@ func tabPad(from, col, tabWidth int) string {
 }
 
 @? function-litar.tabPad @
-
-@<Project@/litar@/Rewrite@/rewrite@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
 
 @<Project@/litar@/Rewrite@/rewrite@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "fmt"
@@ -12835,8 +11295,6 @@ func encodeItem(it Item) string {
 }
 
 @? function-litar.encodeItem @~ .@/function-litar.encodeModule @~ .@/function-litar.encodeName @~ ..@/Syntax@/type-litar.Item @
-
-@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
 
 @<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "bytes"
@@ -15452,8 +13910,6 @@ func specializationTreeWith(blocks []Block, only *ChunkRef) treeJSON {
 
 @? function-litar.specializationTreeWith @~ ..@/Composition@/function-litar.analyzeNode @~ .@/function-litar.specializationTreeFromAnalysis @~ ..@/Syntax@/type-litar.Block @~ ..@/Syntax@/type-litar.ChunkRef @~ .@/type-litar.treeJSON @
 
-@<Project@/litar@/CLI@/cli@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
-
 @<Project@/litar@/CLI@/cli@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "context"
 "errors"
@@ -15689,7 +14145,6 @@ func runCommand(world *World, node string, scopeMod ModulePath, command string, 
 
 @? function-litar.runCommand @~ .@/function-litar.newNodeEvaluator @~ ..@/Evaluation@/method-litar.Evaluator.RunCommandInScope @~ ..@/Syntax@/type-litar.Mapping @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/Syntax@/type-litar.World @
 
-@<Project@/litar@/Tests@/parse test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
 
 @<Project@/litar@/Tests@/parse test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "strings"
@@ -16187,8 +14642,6 @@ func TestMetaStrictValidation(t *testing.T) {
 }
 
 @~ ..@/Syntax@/function-litar.ParseArchive @.
-
-@<Project@/litar@/Tests@/scope test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
 
 @<Project@/litar@/Tests@/scope test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "os"
@@ -16736,8 +15189,6 @@ func TestEncapsulatedAnalysisHelpers(t *testing.T) {
 
 @~ ..@/Syntax@/constant-litar.OpSet @~ ..@/Composition@/function-litar.analyzeNode @~ ..@/Rewrite@/function-litar.newRenaming @~ ..@/Composition@/method-litar.nodeAnalysis.check @~ ..@/Composition@/method-litar.nodeAnalysis.collectFiles @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Composition@/method-litar.nodeAnalysis.specializationChains @~ ..@/Composition@/method-litar.nodeFileIndex.lookup @~ ..@/Composition@/method-litar.resolvedChunk.String @~ ..@/Composition@/method-litar.resolvedChunk.propagate @~ ..@/Composition@/method-litar.scopeFile.filePath @~ ..@/Composition@/method-litar.scopeFile.isDir @~ ..@/Composition@/method-litar.scopeFile.isMapping @~ ..@/Syntax@/type-litar.BaseChunk @~ ..@/Syntax@/type-litar.Block @~ ..@/Syntax@/type-litar.ChunkRef @~ ..@/Syntax@/type-litar.Label @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/Syntax@/type-litar.Name @~ ..@/Syntax@/type-litar.Part @~ ..@/Composition@/type-litar.resolvedChunk @.
 
-@<Project@/litar@/Tests@/eval test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
-
 @<Project@/litar@/Tests@/eval test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "strings"
 "testing"
@@ -17203,8 +15654,6 @@ func TestIndentedReferenceAndMarkers(t *testing.T) {
 }
 
 @~ .@/function-litar.mustEval @.
-
-@<Project@/litar@/Tests@/filter test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
 
 @<Project@/litar@/Tests@/filter test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "bytes"
@@ -18243,8 +16692,6 @@ func TestSharedFUSESlotReuseWhileMounted(t *testing.T) {
 
 @~ ..@/Evaluation@/function-litar.NewEvaluator @~ ..@/Evaluation@/function-litar.connectFuseDaemon @~ ..@/Evaluation@/function-litar.countLitarMounts @~ ..@/Evaluation@/function-litar.fuseAvailable @~ .@/function-litar.mustArch @~ .@/function-litar.mustRef @~ ..@/Evaluation@/method-litar.Evaluator.Eval @~ ..@/Evaluation@/method-litar.Evaluator.setIdentity @.
 
-@<Project@/litar@/Tests@/compose test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
-
 @<Project@/litar@/Tests@/compose test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "os"
 "path/filepath"
@@ -19091,8 +17538,6 @@ func TestRelativeGround(t *testing.T) {
 
 @~ ..@/Composition@/function-litar.LoadComposer @~ .@/function-litar.composerDoc @~ .@/function-litar.writeFile @~ ..@/Composition@/method-litar.World.Mappings @.
 
-@<Project@/litar@/Tests@/meta test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
-
 @<Project@/litar@/Tests@/meta test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "encoding/json"
 "os"
@@ -19522,8 +17967,6 @@ func mustTree(t *testing.T, tree treeJSON) string {
 
 @? function-litar.mustTree @~ ..@/MCP@/type-litar.treeJSON @.
 
-@<Project@/litar@/Tests@/rewrite test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
-
 @<Project@/litar@/Tests@/rewrite test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "os"
 "path/filepath"
@@ -19930,8 +18373,6 @@ func TestRenameInnerRelLabelsAndModuleSpecializingExternalBase(t *testing.T) {
 }
 
 @~ ..@/Evaluation@/function-litar.NewEvaluator @~ .@/function-litar.archiveText @~ .@/function-litar.rewriteWorld @~ ..@/Evaluation@/method-litar.Evaluator.Eval @~ ..@/Composition@/method-litar.World.Chain @~ ..@/Syntax@/type-litar.ChunkRef @~ ..@/Syntax@/type-litar.Label @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/Rewrite@/type-litar.renaming @.
-
-@<Project@/litar@/Tests@/mcp test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
 
 @<Project@/litar@/Tests@/mcp test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "context"
@@ -21092,8 +19533,6 @@ func TestMCPScopeResourcesCatalogAndGroundReadOnly(t *testing.T) {
 
 @~ .@/function-litar.callTool @~ .@/function-litar.callToolError @~ ..@/MCP@/function-litar.chunkRefOfBase @~ .@/function-litar.connectMCP @~ .@/function-litar.findTree @~ ..@/MCP@/function-litar.mappingRef @~ .@/function-litar.readResource @~ ..@/MCP@/function-litar.refOf @~ .@/function-litar.writeFile @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/MCP@/type-litar.blockJSON @~ ..@/MCP@/type-litar.chunkInfoJSON @~ ..@/MCP@/type-litar.scopeJSON @~ ..@/MCP@/type-litar.treeJSON @.
 
-@<Project@/litar@/Tests@/cli test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
-
 @<Project@/litar@/Tests@/cli test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "bytes"
 "os"
@@ -22092,6 +20531,1936 @@ for _, t := range resourceTemplates {
 	}, a.handle)
 }
 @~ .@/method-litar.agent.handle @~ .@/variable-litar.fixedResources @~ .@/variable-litar.resourceTemplates @.
+Count the leading blocks in node's chain that come from read-only ground nodes.
+@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
+func groundBlockCount(w *World, node *Node) int {
+	if w == nil || node == nil || w.localAt <= 0 {
+		return 0
+	}
+	ground := map[string]bool{}
+	for i := 0; i < w.localAt && i < len(w.Nodes); i++ {
+		ground[w.Nodes[i].pathString()] = true
+	}
+	rev, err := w.ancestry(node.pathString())
+	if err != nil {
+		return 0
+	}
+	total := 0
+	for k := len(rev) - 1; k >= 0; k-- {
+		if ground[rev[k].pathString()] {
+			total += len(rev[k].Own)
+		}
+	}
+	return total
+}
+
+@? function-litar.groundBlockCount @~ ..@/Syntax@/method-litar.Node.pathString @~ ..@/Composition@/method-litar.World.ancestry @~ ..@/Syntax@/type-litar.Node @~ ..@/Syntax@/type-litar.World @
+
+Extract the first paragraph of a prose comment as a single-line summary.
+@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
+func firstParagraph(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	var lines []string
+	for _, line := range strings.Split(s, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" {
+			if len(lines) > 0 {
+				break
+			}
+			continue
+		}
+		lines = append(lines, trimmed)
+	}
+	return strings.Join(lines, " ")
+}
+
+@? function-litar.firstParagraph @
+
+Map each defined item key to the first-paragraph summary of its defining block's prose comment.
+@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
+func itemDescMap(na *nodeAnalysis) map[string]string {
+	out := map[string]string{}
+	for i, b := range na.chain {
+		if na.isOverridden(i) || len(b.Defines) == 0 {
+			continue
+		}
+		desc := firstParagraph(b.Comment)
+		if desc == "" {
+			continue
+		}
+		for _, it := range b.Defines {
+			k := it.key()
+			if out[k] == "" {
+				out[k] = desc
+			}
+		}
+	}
+	return out
+}
+
+@? function-litar.itemDescMap @~ .@/function-litar.firstParagraph @~ ..@/Syntax@/method-litar.Item.key @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Composition@/type-litar.nodeAnalysis @
+
+Classify modules and base chunks as originating from a ground composition (fromGround) or exclusively read-only ground entries (readOnly).
+@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
+func moduleGroundInfo(na *nodeAnalysis, groundBlocks int) (modFromGround, modReadOnly, leafFromGround, leafReadOnly map[string]bool) {
+	modFromGround = map[string]bool{}
+	modReadOnly = map[string]bool{}
+	leafFromGround = map[string]bool{}
+	leafReadOnly = map[string]bool{}
+	if groundBlocks <= 0 {
+		return
+	}
+	modHasGround := map[string]bool{}
+	modHasLocal := map[string]bool{}
+	modHasLocalBase := map[string]bool{}
+	metaFromGround := map[string]bool{}
+	metaFromLocal := map[string]bool{}
+	leafHasGround := map[string]bool{}
+	leafHasLocal := map[string]bool{}
+	markModPrefixes := func(m ModulePath, isGround bool) {
+		for k := 1; k <= len(m); k++ {
+			mk := moduleKey(m[:k])
+			if isGround {
+				modHasGround[mk] = true
+			} else {
+				modHasLocal[mk] = true
+			}
+		}
+	}
+	for i, b := range na.chain {
+		if na.isOverridden(i) {
+			continue
+		}
+		isG := i < groundBlocks
+		if b.isMeta() {
+			mk := moduleKey(b.Ref.Module)
+			if isG {
+				metaFromGround[mk] = true
+			} else {
+				metaFromLocal[mk] = true
+			}
+			markModPrefixes(b.Ref.Module, isG)
+			continue
+		}
+		markModPrefixes(b.Module(), isG)
+		bk := b.Ref.base().key()
+		if isG {
+			markModPrefixes(b.Ref.Module, true)
+			leafHasGround[bk] = true
+		} else if len(b.Ref.Labels) == 0 || modulesEqual(b.Module(), b.Ref.Module) {
+			leafHasLocal[bk] = true
+			if len(b.Ref.Labels) == 0 {
+				for k := 1; k <= len(b.Ref.Module); k++ {
+					modHasLocalBase[moduleKey(b.Ref.Module[:k])] = true
+				}
+			}
+		}
+		for _, pt := range b.Parts {
+			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 {
+				dk := pt.Ref.base().key()
+				if isG {
+					leafHasGround[dk] = true
+				} else {
+					leafHasLocal[dk] = true
+				}
+			}
+		}
+	}
+	for _, m := range na.mappings {
+		markModPrefixes(m.Module, m.ReadOnly)
+	}
+	for mk := range modHasGround {
+		if !modHasLocal[mk] {
+			modReadOnly[mk] = true
+		}
+		if metaFromGround[mk] || (!metaFromLocal[mk] && !modHasLocalBase[mk]) {
+			modFromGround[mk] = true
+		}
+	}
+	for bk := range leafHasGround {
+		leafFromGround[bk] = true
+		if !leafHasLocal[bk] {
+			leafReadOnly[bk] = true
+		}
+	}
+	return
+}
+
+@? function-litar.moduleGroundInfo @~ ..@/Composition@/function-litar.moduleKey @~ ..@/Syntax@/function-litar.modulesEqual @~ ..@/Syntax@/method-litar.BaseChunk.key @~ ..@/Syntax@/method-litar.Block.Module @~ ..@/Syntax@/method-litar.Block.isMeta @~ ..@/Syntax@/method-litar.ChunkRef.base @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/Composition@/type-litar.nodeAnalysis @
+
+Sort items in a module summary so knowledge items (concept-, topic-, option-, term-) appear before code items.
+@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
+func itemKindRank(name Name) int {
+	s := string(name)
+	switch {
+	case strings.HasPrefix(s, "concept-"):
+		return 0
+	case strings.HasPrefix(s, "topic-"):
+		return 1
+	case strings.HasPrefix(s, "option-"), strings.HasPrefix(s, "term-"):
+		return 2
+	default:
+		return 3
+	}
+}
+
+@? function-litar.itemKindRank @~ ..@/Syntax@/type-litar.Name @
+
+Render tree://chunk with ground provenance flags (fromGround and readOnly) for the requested node.
+@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/methods@+
+func (a *agent) renderChunkTree(uri string) (string, string, []byte, error) {
+	w, refs, err := a.refParts(strings.TrimPrefix(uri, "tree://chunk/"), 2)
+	if err != nil {
+		return "", "", nil, err
+	}
+	n, err := nodeByRef(w, refs[1])
+	if err != nil {
+		return "", "", nil, err
+	}
+	chain, maps, err := w.chainAndMappings(n)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if _, err := describeModules(chain); err != nil {
+		return "", "", nil, err
+	}
+	tree := buildChunkTreeWithGround(analyzeNode(chain, maps), false, groundBlockCount(w, n))
+	raw, err := json.Marshal(tree)
+	if err != nil {
+		return "", "", nil, err
+	}
+	return string(raw), mimeOf(uri), nil, nil
+}
+
+@? method-litar.agent.renderChunkTree @~ ..@/Composition@/function-litar.analyzeNode @~ .@/function-litar.buildChunkTreeWithGround @~ .@/function-litar.describeModules @~ .@/function-litar.groundBlockCount @~ .@/function-litar.mimeOf @~ .@/function-litar.nodeByRef @~ .@/method-litar.agent.refParts @~ ..@/Composition@/method-litar.World.chainAndMappings @~ .@/type-litar.agent @
+
+Build the exported or full chunk/module tree, annotating ground provenance when groundBlocks > 0.
+@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
+func buildChunkTreeWithGround(na *nodeAnalysis, includeUnexported bool, groundBlocks int) treeJSON {
+	root := newNest()
+	expMap := na.chunkExportedMap()
+	modFromGround, modReadOnly, leafFromGround, leafReadOnly := moduleGroundInfo(na, groundBlocks)
+	leafKind := map[string]string{}
+	addMod := func(mod ModulePath) *nest {
+		cur := root
+		for _, part := range mod {
+			cur = cur.addSub(string(part))
+		}
+		return cur
+	}
+	addLeaf := func(base BaseChunk, kind string) {
+		if base.Chunk == "" || base.Chunk == ".meta" {
+			return
+		}
+		bk := base.key()
+		if !includeUnexported && !expMap[bk] {
+			return
+		}
+		cur := addMod(base.Module)
+		cur.addLeaf(string(base.Chunk))
+		if kind == "file" || leafKind[bk] == "" {
+			leafKind[bk] = kind
+		}
+	}
+	for i, b := range na.chain {
+		if na.isOverridden(i) {
+			continue
+		}
+		addMod(b.Module())
+		addMod(b.Ref.Module)
+		if b.isMeta() {
+			continue
+		}
+		if b.IsFile {
+			addLeaf(b.Ref.base(), "file")
+		} else {
+			addLeaf(b.Ref.base(), "chunk")
+		}
+		for _, pt := range b.Parts {
+			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 {
+				db := pt.Ref.base()
+				if !na.isFileBase(db) {
+					addLeaf(db, "chunk")
+				}
+			}
+		}
+	}
+	for _, m := range na.mappings {
+		addMod(m.Module)
+	}
+
+	var build func(n *nest, name string, path ModulePath) treeJSON
+	build = func(n *nest, name string, path ModulePath) treeJSON {
+		mk := moduleKey(path)
+		t := treeJSON{
+			Name:        name,
+			Description: modDescOf(na.meta, path),
+			Kind:        "module",
+			Exported:    na.modExp[mk],
+			FromGround:  len(path) > 0 && modFromGround[mk],
+			ReadOnly:    len(path) > 0 && modReadOnly[mk],
+			SubTrees:    emptySub(),
+		}
+		for _, e := range n.order {
+			if e.module {
+				sub := append(copyModule(path), Name(e.name))
+				t.SubTrees = append(t.SubTrees, build(n.subs[e.name], e.name, sub))
+			} else {
+				bc := BaseChunk{Module: path, Chunk: Name(e.name)}
+				bk := bc.key()
+				k := leafKind[bk]
+				if k == "" {
+					k = "chunk"
+				}
+				t.SubTrees = append(t.SubTrees, treeJSON{
+					Name:       e.name,
+					Kind:       k,
+					Exported:   expMap[bk],
+					FromGround: leafFromGround[bk],
+					ReadOnly:   leafReadOnly[bk],
+					SubTrees:   emptySub(),
+					Leaf:       true,
+				})
+			}
+		}
+		return t
+	}
+	tree := build(root, "/", nil)
+	assignRefs(&tree, "module", "chunk", false)
+	return tree
+}
+
+@? function-litar.buildChunkTreeWithGround @~ .@/function-litar.assignRefs @~ ..@/Syntax@/function-litar.copyModule @~ .@/function-litar.emptySub @~ .@/function-litar.modDescOf @~ .@/function-litar.moduleGroundInfo @~ ..@/Composition@/function-litar.moduleKey @~ .@/function-litar.newNest @~ ..@/Syntax@/method-litar.BaseChunk.key @~ ..@/Syntax@/method-litar.Block.Module @~ ..@/Syntax@/method-litar.Block.isMeta @~ ..@/Syntax@/method-litar.ChunkRef.base @~ .@/method-litar.nest.addLeaf @~ .@/method-litar.nest.addSub @~ ..@/Composition@/method-litar.nodeAnalysis.chunkExportedMap @~ ..@/Composition@/method-litar.nodeAnalysis.isFileBase @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Syntax@/type-litar.BaseChunk @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/Syntax@/type-litar.Name @~ .@/type-litar.nest @~ ..@/Composition@/type-litar.nodeAnalysis @~ .@/type-litar.treeJSON @
+
+Collect module-owned base chunks (including private @@. chunks and archive files) for 'mod'.
+@<Project@/litar@/MCP@/collect own chunks of 'mod' from 'na'@=
+ownChunkMap := map[string]BaseChunk{}
+ownChunkKind := map[string]string{}
+for i, b := range na.chain {
+	if na.isOverridden(i) || b.isMeta() {
+		continue
+	}
+	if b.IsFile {
+		if modulesEqual(b.Ref.Module, mod) {
+			bc := b.Ref.base()
+			ownChunkMap[bc.key()] = bc
+			ownChunkKind[bc.key()] = "file"
+		}
+		continue
+	}
+	if len(b.Ref.Labels) == 0 && modulesEqual(b.Ref.Module, mod) {
+		bc := b.Ref.base()
+		ownChunkMap[bc.key()] = bc
+		if ownChunkKind[bc.key()] == "" {
+			ownChunkKind[bc.key()] = "chunk"
+		}
+	}
+	for _, pt := range b.Parts {
+		if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 && modulesEqual(pt.Ref.Module, mod) {
+			bc := pt.Ref.base()
+			if !na.isFileBase(bc) {
+				ownChunkMap[bc.key()] = bc
+				if ownChunkKind[bc.key()] == "" {
+					ownChunkKind[bc.key()] = "chunk"
+				}
+			}
+		}
+	}
+}
+ownBCs := make([]BaseChunk, 0, len(ownChunkMap))
+for _, bc := range ownChunkMap {
+	ownBCs = append(ownBCs, bc)
+}
+slices.SortFunc(ownBCs, compareBaseChunks)
+ownChunks := make([]scopeChunkJSON, len(ownBCs))
+for i, bc := range ownBCs {
+	k := ownChunkKind[bc.key()]
+	if k == "" {
+		k = "chunk"
+	}
+	ownChunks[i] = scopeChunkJSON{
+		Name:     string(bc.Chunk),
+		Module:   formatModule(bc.Module),
+		Full:     bc.String(),
+		Ref:      chunkRefOfBase(bc.Module, bc.Chunk),
+		Kind:     k,
+		Exported: expMap[bc.key()],
+	}
+}
+@~ .@/function-litar.chunkRefOfBase @~ ..@/Composition@/function-litar.compareBaseChunks @~ ..@/Syntax@/function-litar.formatModule @~ ..@/Syntax@/function-litar.modulesEqual @~ ..@/Syntax@/method-litar.BaseChunk.String @~ ..@/Syntax@/method-litar.BaseChunk.key @~ ..@/Syntax@/method-litar.Block.isMeta @~ ..@/Syntax@/method-litar.ChunkRef.base @~ ..@/Composition@/method-litar.nodeAnalysis.isFileBase @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Syntax@/type-litar.BaseChunk @~ .@/type-litar.scopeChunkJSON @.
+
+Collect resolved specialization label chains whose leftmost label belongs to 'mod'.
+@<Project@/litar@/MCP@/collect own specialization units of 'mod' from 'na'@=
+seenSpecs := map[string]bool{}
+var ownSpecs []specEntryJSON
+for _, ch := range na.specializationChains(nil) {
+	if len(ch) == 0 || !modulesEqual(ch[0].Module, mod) {
+		continue
+	}
+	r := labelsRefOf(ch)
+	if seenSpecs[r] {
+		continue
+	}
+	seenSpecs[r] = true
+	ownSpecs = append(ownSpecs, specEntryJSON{
+		Labels: labelStrings(ch),
+		Text:   formatLabelChain(ch),
+		Ref:    r,
+	})
+}
+slices.SortFunc(ownSpecs, func(a, b specEntryJSON) int {
+	if c := cmp.Compare(len(a.Labels), len(b.Labels)); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.Text, b.Text)
+})
+@~ .@/function-litar.formatLabelChain @~ .@/function-litar.labelStrings @~ .@/function-litar.labelsRefOf @~ ..@/Syntax@/function-litar.modulesEqual @~ ..@/Composition@/method-litar.nodeAnalysis.specializationChains @~ .@/type-litar.specEntryJSON @.
+Verify additive overview metadata: ground provenance (fromGround/readOnly), item descriptions on tree://item, blocks://, and scope://, module ownChunks/ownSpecs/definedItems/counts, and header usedBy counts.
+@<Project@/litar@/Tests@/mcp test@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
+func TestMCPOverviewMetadata(t *testing.T) {
+	ctx := context.Background()
+	session := connectMCP(t, ctx)
+
+	rootDir := t.TempDir()
+	gDir := filepath.Join(rootDir, "ground")
+	pDir := filepath.Join(rootDir, "proj")
+	if err := os.MkdirAll(gDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(pDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(gDir, "composer.json"), `{"description":"g","ground":null,"nodes":[{"name":"G","archive":"g.la","description":"g","mappings":[],"base":[]}]}`)
+	writeFile(t, filepath.Join(gDir, "g.la"), ""+
+		"@@<Lib@@/.meta@@=\n{\"description\":\"ground library\"}\n@@.\n"+
+		"@@<Lib@@/tpl@@=\n@@!@@<.@@/slot@@>\n@@\n"+
+		"@@<Lib@@/slot@@=@@\n")
+	writeFile(t, filepath.Join(pDir, "composer.json"), `{"description":"p","ground":"../ground","nodes":[{"name":"App","archive":"a.la","description":"a","mappings":[],"base":["G"]}]}`)
+	writeFile(t, filepath.Join(pDir, "a.la"), ""+
+		"@@<App@@/.meta@@=\n{\"description\":\"application\",\"exported\":true}\n@@.\n"+
+		"Core idea of the app.\n"+
+		"@@<App@@/concepts@@=\n@@? concept-core @@\n"+
+		"Main greeting routine.\n"+
+		"@@<App@@/run@@:Lib@@/slot@@=\n@@<.@@/helper@@>\n@@? function-run @@~ .@@/concept-core @@\n"+
+		"@@<App@@/helper@@=\nhi\n@@.\n"+
+		"@@[out.txt@@=\n@@<App@@/run@@:Lib@@/tpl@@>\n@@\n")
+
+	c := callTool(t, ctx, session, "import_composition", map[string]any{"path": pDir})
+	nRef := refOf("node", "G", "App")
+
+	// 1. tree://chunk marks Lib fromGround=true, readOnly=true and App fromGround=false, readOnly=false.
+	var ct treeJSON
+	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "tree://chunk/"+c+"/"+nRef)), &ct); err != nil {
+		t.Fatal(err)
+	}
+	libMod, ok := findTree(ct, "Lib")
+	if !ok || !libMod.FromGround || !libMod.ReadOnly {
+		t.Fatalf("expected Lib fromGround=true readOnly=true: %+v", libMod)
+	}
+	appMod, ok := findTree(ct, "App")
+	if !ok || appMod.FromGround || appMod.ReadOnly {
+		t.Fatalf("expected App fromGround=false readOnly=false: %+v", appMod)
+	}
+
+	// 2. tree://item populates defining comment descriptions on item leaves.
+	var it treeJSON
+	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "tree://item/"+c+"/"+nRef)), &it); err != nil {
+		t.Fatal(err)
+	}
+	coreItem, ok := findTree(it, "App", "concept-core")
+	if !ok || coreItem.Description != "Core idea of the app." {
+		t.Fatalf("item description in tree://item: %+v", coreItem)
+	}
+
+	// 3. scope:// reports blockCount, ownChunks (including private helper), ownSpecs, and definedItems ranked with concept- first.
+	var sc scopeJSON
+	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "scope://"+c+"/"+nRef+"/"+appMod.Ref)), &sc); err != nil {
+		t.Fatal(err)
+	}
+	if sc.BlockCount != 3 || sc.SubtreeBlockCount != 3 {
+		t.Fatalf("unexpected App block counts: %+v", sc)
+	}
+	hasPrivHelper := false
+	for _, ch := range sc.OwnChunks {
+		if ch.Name == "helper" && !ch.Exported && ch.Kind == "chunk" {
+			hasPrivHelper = true
+		}
+	}
+	if !hasPrivHelper {
+		t.Fatalf("expected private helper in ownChunks: %+v", sc.OwnChunks)
+	}
+	if len(sc.OwnSpecs) != 1 || sc.OwnSpecs[0].Text != "App@@/run" {
+		t.Fatalf("unexpected ownSpecs: %+v", sc.OwnSpecs)
+	}
+	if len(sc.DefinedItems) != 2 || sc.DefinedItems[0].Name != "concept-core" || sc.DefinedItems[0].Description != "Core idea of the app." {
+		t.Fatalf("unexpected definedItems: %+v", sc.DefinedItems)
+	}
+
+	// 4. blocks://module includes item description and header usedBy count on helper.
+	var modBlocks []blockJSON
+	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "blocks://module/"+c+"/"+nRef+"/"+appMod.Ref)), &modBlocks); err != nil {
+		t.Fatal(err)
+	}
+	foundUsedBy := false
+	foundItemDesc := false
+	for _, b := range modBlocks {
+		if b.Header != nil && b.Header.Full == "App@@/helper" && b.Header.UsedBy == 1 {
+			foundUsedBy = true
+		}
+		for _, item := range b.Items {
+			if item.Name == "concept-core" && !item.Defines && item.Description == "Core idea of the app." {
+				foundItemDesc = true
+			}
+		}
+	}
+	if !foundUsedBy || !foundItemDesc {
+		t.Fatalf("expected usedBy=1 on App@@/helper (%v) and item description on concept-core ref (%v): %+v", foundUsedBy, foundItemDesc, modBlocks)
+	}
+}
+
+@~ .@/function-litar.callTool @~ .@/function-litar.connectMCP @~ .@/function-litar.findTree @~ .@/function-litar.readResource @~ ..@/MCP@/function-litar.refOf @~ .@/function-litar.writeFile @~ ..@/MCP@/type-litar.blockJSON @~ ..@/MCP@/type-litar.scopeJSON @~ ..@/MCP@/type-litar.treeJSON @.
+
+
+The command litar is a command of the Go file structure:
+the flag package parses its invocation syntax, and the main body hands the flags to litar.Main.
+@[Project@/litar@/CLI@/litar/cmd/litar/main.go@=
+@<.@/litar command@:@/command@:Language@/Go@/File@/file@>
+@
+
+It runs litar -a and reads everything through that MCP server,
+so the browser sees the same resources and tools as an agent,
+and the command line of litar stays as the design defines it.
+@[Project@/litar@/Web@/litar/cmd/litar-web/main.go@=
+@<.@/litar-web@:@/command@:Language@/Go@/File@/file@>
+@
+
+The page is embedded beside the program, so the command is one file to install.
+@[Project@/litar@/Web@/litar/cmd/litar-web/index.html@=
+@<.@/page@>
+
+@
+
+The page is one HTML file with its style and script inline,
+so litar-web embeds a single file and needs no other assets.
+The script is plain JavaScript without a build step; its chunks are in the order they load.
+@<Project@/litar@/Web@/page@=
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>litar</title>
+<style>
+@<.@/style rules@>
+</style>
+</head>
+<body>
+@<.@/page layout@>
+<script>
+'use strict';
+
+@<.@/elements@>
+
+@<.@/resource access@>
+
+@<.@/dialogs@>
+
+@<.@/trees@>
+
+@<.@/navigator@>
+
+@<.@/block syntax@>
+
+@<.@/block rendering@>
+
+@<.@/block actions@>
+
+@<.@/view helpers@>
+
+@<.@/module view@>
+
+@<.@/chunk view@>
+
+@<.@/item and label views@>
+
+@<.@/search and evaluate views@>
+
+@<.@/overview view@>
+
+@<.@/tool forms@>
+
+@<.@/routing@>
+</script>
+</body>
+</html>
+@
+
+A bar for where you are, a navigator for the module/chunk tree of the node, and one column of content.
+@<Project@/litar@/Web@/page layout@=
+<header id="bar">
+  <button id="menu" type="button" title="Show or hide the navigator" aria-label="Navigator">☰</button>
+  <a id="brand" href="#/">litar</a>
+  <select id="composition" title="Composition" aria-label="Composition"></select>
+  <select id="node" title="Node" aria-label="Node"></select>
+  <form id="search" role="search">
+    <input name="q" type="search" placeholder="Search blocks…" autocomplete="off" aria-label="Search blocks">
+  </form>
+  <nav id="pages"></nav>
+  <button id="reload" type="button" title="Load the compositions again from disk">⟳ Reload</button>
+</header>
+<aside id="side">
+  <div id="scope-bar"></div>
+  <div id="lens-bar" role="tablist" aria-label="Navigator lens"></div>
+  <div id="kind-bar"></div>
+  <input id="filter" type="search" placeholder="Filter modules &amp; chunks…" aria-label="Filter the tree">
+  <div id="tree"></div>
+  <div id="grip" title="Drag to resize"></div>
+</aside>
+<main id="main"><div id="content"></div></main>
+<div id="toasts" aria-live="polite"></div>
+@
+
+@<Project@/litar@/Web@/style rules@+
+:root {
+  color-scheme: light dark;
+  --paper: #f6f8fa; --chrome: #edf0f3; --leaf: #ffffff; --ink: #1b1f2a; --graphite: #5e6673; --rule: #dce0e6;
+  --woad: #2b4c9b; --woad-wash: #e4eaf6; --verdigris: #16705c; --danger: #b3261e; --side: 300px;
+  --serif: "Latin Modern Roman", "CMU Serif", "Sitka Text", "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --mono: "Latin Modern Mono", "CMU Typewriter Text", "Cascadia Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #15181d; --chrome: #1b1f25; --leaf: #1f242b; --ink: #e3e6eb; --graphite: #959da9; --rule: #2c323c;
+    --woad: #9db4f0; --woad-wash: #232c44; --verdigris: #7fd1b9; --danger: #f2a099;
+  }
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body { margin: 0; font: 14px/1.5 var(--sans); color: var(--ink); background: var(--paper);
+  display: grid; grid-template: auto minmax(0, 1fr) / var(--side) minmax(0, 1fr); }
+a { color: var(--woad); text-decoration: none; }
+a[href]:hover { text-decoration: underline; text-underline-offset: 2px; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 1px solid var(--rule); background: var(--leaf); border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--woad); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--woad); border-color: var(--woad); color: var(--paper); }
+button.danger { color: var(--danger); }
+input, select, textarea { border: 1px solid var(--rule); background: var(--leaf); border-radius: 4px; padding: 4px 8px; min-width: 0; }
+textarea { width: 100%; font: 13px/1.5 var(--mono); tab-size: 4; resize: vertical; }
+:focus-visible { outline: 2px solid var(--woad); outline-offset: 2px; }
+.note { color: var(--graphite); }
+.error { color: var(--danger); }
+
+@
+
+@<Project@/litar@/Web@/style rules@+
+#bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
+  background: var(--chrome); border-bottom: 1px solid var(--rule); }
+#brand { font-weight: 650; font-size: 16px; color: var(--ink); }
+#bar select { max-width: 24ch; text-overflow: ellipsis; }
+#search { flex: 1 1 160px; display: flex; }
+#search input { width: 100%; max-width: 420px; }
+#pages { display: flex; gap: 4px; }
+#pages a { padding: 3px 10px; border-radius: 4px; color: var(--graphite); }
+#pages a.on, #pages a:hover { background: var(--woad-wash); color: var(--woad); text-decoration: none; }
+#menu { display: none; }
+#side { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--chrome); border-right: 1px solid var(--rule); }
+#scope-bar { display: flex; gap: 6px; align-items: center; padding: 8px 10px 0; font-size: 12px; color: var(--graphite); }
+#scope-bar .scope-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); }
+#scope-bar button { padding: 1px 6px; font-size: 11px; }
+#filter { margin: 8px; }
+#tree { flex: 1; overflow: auto; padding: 0 8px 16px; }
+#grip { position: absolute; top: 0; right: -3px; width: 6px; height: 100%; cursor: col-resize; }
+#main { overflow: auto; min-width: 0; }
+#content { max-width: 1040px; margin: 0 auto; padding: 28px 32px 72px; }
+
+@
+
+@<Project@/litar@/Web@/style rules@+
+ul.tree { list-style: none; margin: 0; padding: 0; }
+ul.tree ul.tree { margin-left: 9px; padding-left: 8px; border-left: 1px solid var(--rule); }
+.tree .row { display: flex; gap: 4px; align-items: baseline; padding: 2px 6px; border-radius: 4px; overflow-wrap: anywhere; }
+.tree .row.mod-row { font-weight: 600; }
+.tree .row.out-scope { opacity: .48; }
+.tree .chev { border: 0; background: none; padding: 0; width: 1.1em; flex: none; color: var(--graphite); text-align: center; cursor: pointer; }
+.tree .chev.empty { visibility: hidden; pointer-events: none; }
+.tree .row > a { flex: 1; min-width: 0; color: var(--ink); }
+.tree .row > a.file { font-family: var(--mono); font-size: 12.5px; }
+.tree .row:hover { background: var(--woad-wash); }
+.tree .row.sel { background: var(--woad-wash); opacity: 1; }
+.tree .row.sel > a { color: var(--woad); font-weight: 600; }
+.tree .tag { font-size: 10px; font-weight: 500; padding: 0 4px; border-radius: 3px; border: 1px solid var(--rule); color: var(--verdigris); flex: none; }
+.tree .pen { visibility: hidden; border: 0; background: none; padding: 0 2px; color: var(--graphite); }
+.tree .row:hover .pen, .tree .pen:focus-visible { visibility: visible; }
+.badge { display: inline-block; font-size: 12px; font-weight: 500; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--rule); color: var(--graphite); vertical-align: middle; margin-left: 8px; }
+.badge.exp { border-color: var(--verdigris); color: var(--verdigris); }
+.badge.ro { border-color: var(--graphite); color: var(--graphite); }
+.list-grid { list-style: none; margin: 8px 0 16px; padding: 0; display: grid; gap: 6px; }
+.list-grid li { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; padding: 6px 10px; background: var(--leaf); border: 1px solid var(--rule); border-radius: 6px; }
+.list-grid li .meta { color: var(--graphite); font-size: 13px; }
+.list-grid li .spacer { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+.chip-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0 18px; }
+.chip-bar button.on { border-color: var(--woad); background: var(--woad-wash); color: var(--woad); font-weight: 600; }
+.chip-bar input[type="search"] { flex: 1 1 180px; max-width: 280px; }
+.chip-bar label.toggle { display: inline-flex; gap: 6px; align-items: center; margin: 0 0 0 auto; font-size: 13px; color: var(--graphite); cursor: pointer; }
+.chip-bar label.toggle input { width: auto; }
+label.check { display: flex; gap: 8px; align-items: center; }
+label.check input { width: auto; }
+
+@
+
+@<Project@/litar@/Web@/style rules@+
+h1 { font-size: 21px; line-height: 1.3; font-weight: 600; margin: 0 0 6px; overflow-wrap: anywhere; }
+h1 .kind { color: var(--graphite); font-weight: 400; }
+.mod { color: var(--graphite); font-weight: 400; }
+h2 { font-size: 16px; font-weight: 600; margin: 40px 0 20px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.desc { font: 15px/1.6 var(--serif); color: var(--graphite); margin: 0 0 12px; max-width: 72ch; overflow-wrap: anywhere; }
+.actions, .buttons, .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 12px 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--rule); margin: 16px 0 24px; }
+.tabs a { padding: 6px 12px; color: var(--graphite); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tabs a:hover { text-decoration: none; color: var(--ink); }
+.tabs a.on { color: var(--ink); border-color: var(--woad); font-weight: 600; }
+.chunk, .ref > a, .filter > a { font-family: var(--serif); font-style: italic; }
+.chunk::before, .ref > a::before, .filter > a::before { content: '⟨'; font-style: normal; color: var(--graphite); padding-right: .08em; }
+.chunk::after, .ref > a::after, .filter > a::after { content: '⟩'; font-style: normal; color: var(--graphite); padding-left: .08em; }
+.file { font-family: var(--mono); font-size: .92em; }
+.lab { font-style: normal; color: var(--graphite); }
+.lab::after { content: ':\00a0'; }
+.chips .lab { border: 1px solid var(--rule); border-radius: 4px; padding: 0 8px; font-size: 13px; color: var(--ink); }
+.chips .lab::after { content: none; }
+.chips .lab.on { border-color: var(--woad); background: var(--woad-wash); color: var(--woad); }
+.set, .owner { color: var(--graphite); font-size: 13px; }
+
+@
+
+@<Project@/litar@/Web@/style rules@+
+.block { margin: 0 0 36px; }
+.block > .comment { font: 15.5px/1.6 var(--serif); max-width: 72ch; margin: 0 0 10px; overflow-wrap: anywhere; }
+.comment p { margin: 0 0 .5em; white-space: pre-line; }
+.comment p:last-child { margin-bottom: 0; }
+.block > header { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; margin: 0 0 4px; }
+.block .title { color: var(--ink); font-size: 16px; overflow-wrap: anywhere; min-width: 0; }
+.block .title.file { font-size: 14px; font-weight: 600; }
+.block .op { font: 17px/1 var(--serif); color: var(--graphite); flex: none; }
+.block .tools { margin-left: auto; display: flex; gap: 4px; opacity: 0; }
+.block:hover > header .tools, .block:focus-within > header .tools { opacity: 1; }
+.tools button, .tools select { padding: 0 8px; font-size: 12px; }
+.code { font: 13px/1.6 var(--mono); padding: 4px 0 4px 16px; border-left: 2px solid var(--rule); tab-size: 4; }
+.block:focus-within > .code { border-left-color: var(--woad); }
+.line { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1.6em; }
+.code > .line:last-child:empty { display: none; }
+.ref { font: italic 1.08em/1 var(--serif); color: var(--woad); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.ref > a, .filter > a { color: var(--woad); }
+a.missing { color: var(--graphite); text-decoration: underline dashed; text-underline-offset: 3px; cursor: help; }
+.fold { border: 0; background: none; padding: 0 2px; font: 12px/1 var(--sans); color: var(--woad); }
+.nested { margin: 8px 0 12px; padding: 14px 0 2px 16px; border-left: 2px dotted var(--woad); font: 14px/1.5 var(--sans); }
+.nested .block { margin-bottom: 24px; }
+.pipe, .items { margin: 6px 0 0 18px; font-size: 13px; color: var(--graphite); overflow-wrap: anywhere; }
+.pipe::before { content: 'filtered by'; }
+.filter { color: var(--graphite); }
+.view { font: 12px var(--mono); color: var(--graphite); }
+.items a { color: var(--verdigris); }
+.items a.def { text-decoration: underline; text-underline-offset: 3px; }
+.items a.on { font-weight: 700; }
+.items .more { border: 0; background: none; padding: 0; font-size: 13px; color: var(--verdigris); }
+@media (hover: none) { .block .tools { opacity: 1; } .tree .pen { visibility: visible; } }
+
+@
+
+@<Project@/litar@/Web@/style rules@+
+.editor { padding: 4px 0 0; }
+.veil { position: fixed; inset: 0; background: rgb(0 0 0 / .4); display: grid; place-items: center; padding: 16px; z-index: 10; }
+.dialog { background: var(--paper); border: 1px solid var(--rule); border-radius: 8px; padding: 20px; width: min(520px, 100%); box-shadow: 0 16px 48px rgb(0 0 0 / .25); }
+.dialog h2 { margin: 0 0 12px; overflow-wrap: anywhere; }
+label { display: block; margin: 10px 0; }
+label > span { display: block; font-weight: 600; margin-bottom: 2px; }
+label input, label textarea { width: 100%; }
+label small { color: var(--graphite); font-weight: 400; }
+pre.out { font: 13px/1.6 var(--mono); background: var(--leaf); border: 1px solid var(--rule); border-radius: 6px; padding: 12px 14px;
+  white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; margin: 12px 0; }
+pre.numbered { counter-reset: n; padding-left: 0; }
+.numbered .line { position: relative; padding-left: 4.5em; }
+.numbered .line::before { counter-increment: n; content: counter(n); position: absolute; left: 0; width: 3.5em; text-align: right; color: var(--graphite); }
+#toasts { position: fixed; right: 16px; bottom: 16px; display: grid; gap: 8px; z-index: 20; max-width: min(480px, 90vw); }
+.toast { background: var(--ink); color: var(--paper); padding: 8px 12px; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.toast.bad { background: var(--danger); }
+.split { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 24px; }
+.split nav a { display: block; padding: 3px 8px; border-radius: 4px; color: var(--ink); overflow-wrap: anywhere; }
+.split nav a.on { background: var(--woad-wash); color: var(--woad); font-weight: 600; }
+
+@
+
+@<Project@/litar@/Web@/style rules@+
+@media (max-width: 820px) {
+  body { grid-template-columns: minmax(0, 1fr); }
+  #menu { display: block; }
+  #grip { display: none; }
+  #side { position: fixed; z-index: 5; top: 0; bottom: 0; left: 0; width: min(320px, 85vw); transform: translateX(-100%); transition: transform .15s; }
+  body.nav #side { transform: none; box-shadow: 0 0 40px rgb(0 0 0 / .3); }
+  #content { padding: 20px 14px 48px; }
+  .split { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) { #side { transition: none; } }
+
+@
+
+The script never writes the control character of litar literally: AT stands for it,
+so the text of the page needs no escaping in an archive.
+Elements are built as DOM nodes, never as HTML text, so names and contents need no escaping either.
+@<Project@/litar@/Web@/elements@+
+const AT = '\x40';
+const ctl = c => AT + c;
+const $ = id => document.getElementById(id);
+function h(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v === null || v === undefined) continue;
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'class') e.className = v;
+    else if (k in e) e[k] = v;
+    else e.setAttribute(k, v);
+  }
+  e.append(...kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false));
+  return e;
+}
+const button = (text, onclick, cls) => h('button', {type: 'button', class: cls || '', onclick}, text);
+const note = text => h('p', {class: 'note'}, text);
+const show = (...kids) => $('content').replaceChildren(...kids.flat(Infinity).filter(Boolean));
+function toast(text, bad) {
+  const t = h('div', {class: 'toast' + (bad ? ' bad' : '')}, text);
+  $('toasts').append(t);
+  setTimeout(() => t.remove(), bad ? 8000 : 2500);
+}
+
+@
+
+Resources are read once and kept until something changes: every tool that edits
+goes through act, which drops all of them and shows the page again.
+A failed read is not kept, so the next visit tries again.
+@<Project@/litar@/Web@/resource access@+
+const state = {c: null, n: null, compositions: [], flat: [], sel: null, scope: [], tools: null};
+const cache = new Map();
+async function answer(response) {
+  const text = await response.text();
+  if (!response.ok) throw new Error(text.trim() || response.statusText);
+  return text;
+}
+const resourceURL = uri => '/api/resource?uri=' + encodeURIComponent(uri);
+const resource = uri => fetch(resourceURL(uri)).then(answer);
+const tool = (name, args) => fetch('/api/tool', {
+  method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name, arguments: args}),
+}).then(answer);
+function json(uri) {
+  if (!cache.has(uri)) {
+    const read = resource(uri).then(JSON.parse);
+    read.catch(() => cache.delete(uri));
+    cache.set(uri, read);
+  }
+  return cache.get(uri);
+}
+const uri = (scheme, ...parts) => scheme + '://' + parts.join('/');
+const tree = kind => json(uri('tree', kind, state.c, state.n));
+const blocks = (kind, ...refs) => json(uri('blocks', kind, state.c, state.n, ...refs));
+const here = (...parts) => '#/' + [state.c, state.n || '-', ...parts].map(encodeURIComponent).join('/');
+const currentNode = () => state.flat.find(n => n.ref === state.n) || {};
+const isNodeReadOnly = ref => Boolean((state.flat.find(n => n.ref === ref) || {}).readOnly);
+const formatScope = mod => mod && mod.length ? mod.join(ctl('/')) : '/';
+const parseScopeStr = s => (!s || s === '/') ? [] : s.split(ctl('/'));
+
+@
+
+@<Project@/litar@/Web@/resource access@+
+// act calls an editing tool on the current node, unless args name another; done receives its answer.
+async function act(name, args, done) {
+  try {
+    const out = await tool(name, {composition: state.c, node: state.n, ...args});
+    cache.clear();
+    await (done ? done(out) : route());
+  } catch (e) {
+    toast(e.message, true);
+  }
+}
+
+@
+
+One dialog serves every question: without fields it is a confirmation.
+It answers the values by field name, or null when cancelled.
+@<Project@/litar@/Web@/dialogs@+
+function ask(title, fields, ok = 'Save') {
+  return new Promise(done => {
+    const inputs = fields.map(f => {
+      if (f.checkbox) {
+        const input = h('input', {type: 'checkbox', name: f.name});
+        input.checked = Boolean(f.value);
+        return input;
+      }
+      const input = h(f.multiline ? 'textarea' : 'input', {name: f.name, rows: 4, spellcheck: false, placeholder: f.placeholder || ''});
+      input.value = f.value || '';
+      return input;
+    });
+    const close = value => { veil.remove(); done(value); };
+    const form = h('form', {class: 'dialog', onsubmit: e => {
+      e.preventDefault();
+      close(Object.fromEntries(fields.map((f, k) => [f.name, f.checkbox ? inputs[k].checked : inputs[k].value])));
+    }}, h('h2', {}, title),
+      fields.map((f, k) => f.checkbox
+        ? h('label', {class: 'check'}, inputs[k], h('span', {}, f.label), f.hint ? h('small', {}, f.hint) : null)
+        : h('label', {}, h('span', {}, f.label), inputs[k], f.hint ? h('small', {}, f.hint) : null)),
+      h('div', {class: 'buttons'}, h('button', {class: 'primary'}, ok), button('Cancel', () => close(null))));
+    const veil = h('div', {class: 'veil', onkeydown: e => { if (e.key === 'Escape') close(null); }}, form);
+    document.body.append(veil);
+    (inputs[0] || form.querySelector('button')).focus();
+  });
+}
+const sure = (question, ok = 'Delete') => ask(question, [], ok);
+
+@
+
+A tree is indexed by path and ref, keeping modules apart from leaves and tracking module export flags.
+@<Project@/litar@/Web@/trees@+
+const subs = t => t['sub-trees'] || [];
+const key = names => names.join('\0');
+function index(t) {
+  const ix = {at: new Map(), mod: new Map(), byRef: new Map(), modExp: new Map(), fileByPath: new Map(), modules: []};
+  if (t && t.ref) {
+    ix.mod.set('', t.ref);
+    ix.modExp.set('', Boolean(t.exported));
+    ix.byRef.set(t.ref, {path: [], branch: true, kind: t.kind || 'module', exported: Boolean(t.exported), fromGround: Boolean(t.fromGround), readOnly: Boolean(t.readOnly), description: t.description || ''});
+    ix.modules.push({path: [], name: '/', ref: t.ref, exported: Boolean(t.exported), fromGround: Boolean(t.fromGround)});
+  }
+  (function walk(node, path) {
+    for (const s of subs(node)) {
+      const p = [...path, s.name];
+      const branch = s.kind ? s.kind === 'module' : subs(s).length > 0;
+      (branch ? ix.mod : ix.at).set(key(p), s.ref);
+      if (s.kind === 'file') ix.fileByPath.set(s.name, ix.fileByPath.has(s.name) ? null : s.ref);
+      ix.byRef.set(s.ref, {path: p, branch, kind: s.kind || (branch ? 'module' : 'chunk'), exported: Boolean(s.exported), fromGround: Boolean(s.fromGround), readOnly: Boolean(s.readOnly), description: s.description || ''});
+      if (branch) {
+        ix.modExp.set(key(p), Boolean(s.exported));
+        ix.modules.push({path: p, name: p.join(ctl('/')), ref: s.ref, exported: Boolean(s.exported), fromGround: Boolean(s.fromGround)});
+        walk(s, p);
+      }
+    }
+  })(t, []);
+  ix.modules.sort((a, b) => a.path.length === 0 ? -1 : b.path.length === 0 ? 1 : a.name.localeCompare(b.name));
+  return ix;
+}
+function inScopeMod(itemMod, targetMod, modExp) {
+  let lcp = 0;
+  while (lcp < targetMod.length && lcp < itemMod.length && targetMod[lcp] === itemMod[lcp]) lcp++;
+  if (itemMod.length <= targetMod.length && lcp === itemMod.length) return true;
+  for (let d = lcp + 2; d <= itemMod.length; d++) {
+    if (!modExp.get(key(itemMod.slice(0, d)))) return false;
+  }
+  return true;
+}
+async function specIndex() {
+  const spec = await tree('specialization');
+  return {spec: index(spec), specRoot: spec.ref};
+}
+
+@
+
+@<Project@/litar@/Web@/trees@+
+function resolveLabels(specIx, labels) {
+  if (!specIx || labels.length === 0) return labels;
+  const k = key([...labels].reverse());
+  if (specIx.spec.at.has(k) || specIx.spec.mod.has(k)) return labels;
+  let match = null;
+  for (const [, entry] of specIx.spec.byRef) {
+    if (entry.path.length === 0) continue;
+    const rev = [...entry.path].reverse();
+    if (rev.length > labels.length && labels.every((l, idx) => rev[idx] === l)) {
+      if (match && key(match) !== key(rev)) return labels;
+      match = rev;
+    }
+  }
+  return match || labels;
+}
+function findSpec(specIx, labels, fallback) {
+  if (!specIx) return fallback || '';
+  const resolved = resolveLabels(specIx, labels);
+  if (resolved.length === 0) return specIx.specRoot;
+  const k = key([...resolved].reverse());
+  return specIx.spec.at.get(k) || specIx.spec.mod.get(k) || fallback || specIx.specRoot;
+}
+function flatten(t, path, depth) {
+  const p = [...path, t.name];
+  state.flat.push({ref: t.ref, name: t.name, description: t.description || '', readOnly: Boolean(t.readOnly), path: p, depth});
+  for (const s of subs(t)) flatten(s, p, depth + 1);
+}
+
+@
+
+Sidebar state, auto-expansion of the primary project module, and the four-lens navigator switcher (Modules, Files, Items, Units).
+@<Project@/litar@/Web@/navigator@+
+const side = {open: new Set(['']), lens: 'modules', itemKind: 'all', groundOpen: false, autoOpenedNode: null};
+const itemKinds = [
+  ['all', 'All'],
+  ['know', 'Concepts'],
+  ['type', 'Types'],
+  ['func', 'Funcs'],
+];
+const isKnowledgeItem = name => /^(concept|topic|option|term)-/.test(name || '');
+function matchesItemKind(name, kind) {
+  if (kind === 'all') return true;
+  if (kind === 'know') return isKnowledgeItem(name);
+  if (kind === 'type') return /^(type|class)-/.test(name || '');
+  if (kind === 'func') return /^(function|method)-/.test(name || '');
+  return true;
+}
+function selectInTree(ref, modPath) {
+  state.sel = ref;
+  state.scope = [...modPath];
+  side.open.add('');
+  for (let k = 1; k <= modPath.length; k++) side.open.add(key(modPath.slice(0, k)));
+}
+function autoExpandPrimary(chunkTreeData) {
+  if (side.autoOpenedNode === state.n) return;
+  side.autoOpenedNode = state.n;
+  side.open.add('');
+  const localMods = subs(chunkTreeData).filter(s => s.kind === 'module' && !s.fromGround);
+  if (localMods.length === 1) {
+    const top = localMods[0];
+    side.open.add(key([top.name]));
+    const innerMods = subs(top).filter(s => s.kind === 'module' && !s.fromGround);
+    if (innerMods.length === 1) side.open.add(key([top.name, innerMods[0].name]));
+  }
+}
+const lensPlaceholders = {
+  modules: 'Filter modules & chunks…',
+  files: 'Filter files…',
+  items: 'Filter items…',
+  units: 'Filter label units…',
+};
+async function showSide() {
+  let chunkTreeData;
+  try {
+    chunkTreeData = await tree('chunk');
+  } catch (e) {
+    $('scope-bar').replaceChildren();
+    $('lens-bar').replaceChildren();
+    $('kind-bar').replaceChildren();
+    $('tree').replaceChildren(h('p', {class: 'error'}, e.message));
+    return;
+  }
+  autoExpandPrimary(chunkTreeData);
+  const ix = index(chunkTreeData);
+  if (state.scope.length && !ix.mod.has(key(state.scope))) state.scope = [];
+  const scopeRef = ix.mod.get(key(state.scope)) || chunkTreeData.ref;
+  const scopeLabel = formatScope(state.scope);
+  $('scope-bar').replaceChildren(
+    h('span', {}, 'Scope:'),
+    h('a', {class: 'scope-val', href: here('module', scopeRef), title: 'Active scope ' + scopeLabel}, scopeLabel),
+    state.scope.length ? button('/', () => { location.hash = here('module', chunkTreeData.ref); }) : null,
+  );
+  $('lens-bar').replaceChildren(...[['modules', 'Modules'], ['files', 'Files'], ['items', 'Items'], ['units', 'Units']].map(([id, lbl]) =>
+    h('button', {
+      type: 'button', role: 'tab', 'aria-selected': side.lens === id ? 'true' : 'false',
+      class: side.lens === id ? 'on' : '',
+      onclick: () => { side.lens = id; showSide(); },
+    }, lbl)));
+  $('filter').placeholder = lensPlaceholders[side.lens] || 'Filter…';
+  if (side.lens === 'items') {
+    $('kind-bar').replaceChildren(...itemKinds.map(([id, lbl]) =>
+      h('button', {
+        type: 'button', class: side.itemKind === id ? 'on' : '',
+        onclick: () => { side.itemKind = id; showSide(); },
+      }, lbl)));
+  } else {
+    $('kind-bar').replaceChildren();
+  }
+  const q = $('filter').value.trim().toLowerCase();
+  let treeEl = null;
+  try {
+    if (side.lens === 'modules') treeEl = renderRootNode(chunkTreeData, ix, q);
+    else if (side.lens === 'files') treeEl = renderFilesLens(await tree('file'), ix, q);
+    else if (side.lens === 'items') treeEl = renderItemsLens(await tree('item'), ix, q);
+    else if (side.lens === 'units') treeEl = renderUnitsLens(await tree('specialization'), ix, q);
+  } catch (e) {
+    treeEl = h('p', {class: 'error'}, e.message);
+  }
+  $('tree').replaceChildren(treeEl || note('Nothing here.'));
+  const sel = $('tree').querySelector('.sel');
+  if (sel && sel.scrollIntoView) sel.scrollIntoView({block: 'nearest'});
+}
+
+@
+
+Tree renderers for each navigator lens, separating project entries from read-only ground modules.
+@<Project@/litar@/Web@/navigator@+
+function containsSelected(node) {
+  if (!state.sel) return false;
+  if (node.ref === state.sel) return true;
+  return subs(node).some(containsSelected);
+}
+function groundFolder(groundRows, q, hasSel) {
+  if (!groundRows.length) return null;
+  const open = Boolean(q) || hasSel || side.groundOpen;
+  const chev = h('button', {
+    type: 'button', class: 'chev', 'aria-label': open ? 'Collapse' : 'Expand',
+    onclick: () => { side.groundOpen = !side.groundOpen; showSide(); },
+  }, open ? '▾' : '▸');
+  const row = h('div', {
+    class: 'row ground-head',
+    title: 'Modules inherited from the read-only ground composition',
+    onclick: e => { if (e.target !== chev) { side.groundOpen = !side.groundOpen; showSide(); } },
+  }, chev, h('span', {}, 'Ground (' + groundRows.length + ')'));
+  return h('li', {class: 'ground-sep'}, row, open ? h('ul', {class: 'tree'}, groundRows) : null);
+}
+function renderRootNode(t, ix, q) {
+  const isMod = s => s.kind === 'module';
+  const order = (a, b) => (isMod(b) - isMod(a)) || a.name.localeCompare(b.name);
+  const allKids = [...subs(t)].sort(order);
+  const localKids = allKids.filter(s => !s.fromGround);
+  const groundKids = allKids.filter(s => s.fromGround);
+  const localRows = renderChildRows(localKids, [], ix, q, false);
+  const groundRows = renderChildRows(groundKids, [], ix, q, false);
+  const hasGroundSel = groundKids.some(containsSelected);
+  const combined = [...localRows];
+  const gFolder = groundFolder(groundRows, q, hasGroundSel);
+  if (gFolder) combined.push(gFolder);
+  const open = Boolean(q) || side.open.has('');
+  const hasKids = combined.length > 0;
+  const chev = h('button', {
+    type: 'button',
+    class: 'chev' + (hasKids ? '' : ' empty'),
+    'aria-label': open ? 'Collapse' : 'Expand',
+    onclick: () => {
+      if (open) side.open.delete(''); else side.open.add('');
+      showSide();
+    },
+  }, open ? '▾' : '▸');
+  const row = h('div', {
+    class: 'row mod-row' + (t.ref === state.sel ? ' sel' : ''),
+    title: t.description || 'Root module /',
+  }, chev, h('a', {href: here('module', t.ref)}, '/'));
+  return h('ul', {class: 'tree'}, h('li', {}, row, open && hasKids ? h('ul', {class: 'tree'}, combined) : null));
+}
+
+function renderChildRows(list, path, ix, q, shown) {
+  const ro = Boolean(currentNode().readOnly);
+  const rows = [];
+  const isMod = s => s.kind === 'module';
+  const order = (a, b) => (isMod(b) - isMod(a)) || a.name.localeCompare(b.name);
+  for (const s of [...list].sort(order)) {
+    const p = [...path, s.name];
+    const mod = isMod(s);
+    const hit = shown || !q || (s.name + '\n' + (s.description || '')).toLowerCase().includes(q);
+    const kids = mod ? renderSubList(s, p, ix, q, hit) : null;
+    if (!hit && !kids) continue;
+    const itemMod = mod ? p : path;
+    const inSc = inScopeMod(itemMod, state.scope, ix.modExp);
+    const pen = (ro || s.readOnly) ? null : h('button', {
+      type: 'button', class: 'pen', title: s.kind === 'file' ? 'Move' : 'Rename', 'aria-label': 'Rename',
+      onclick: e => {
+        e.preventDefault();
+        renameEntry(s.kind === 'file' ? 'file' : 'chunk', s.ref, p, mod);
+      },
+    }, '✎');
+    if (mod) {
+      const id = key(p);
+      const open = Boolean(q) || side.open.has(id);
+      const hasKids = Boolean(kids);
+      const chev = h('button', {
+        type: 'button',
+        class: 'chev' + (hasKids ? '' : ' empty'),
+        'aria-label': open ? 'Collapse' : 'Expand',
+        onclick: () => {
+          if (open) side.open.delete(id); else side.open.add(id);
+          showSide();
+        },
+      }, open ? '▾' : '▸');
+      const row = h('div', {
+        class: 'row mod-row' + (s.ref === state.sel ? ' sel' : '') + (inSc ? '' : ' out-scope'),
+        title: s.description || p.join(ctl('/')),
+      },
+        chev,
+        h('a', {href: here('module', s.ref)}, s.name),
+        s.exported ? h('span', {class: 'tag', title: 'Exported module (.meta exported: true)'}, 'exp') : null,
+        pen);
+      rows.push(h('li', {}, row, open && kids ? kids : null));
+    } else {
+      const row = h('div', {
+        class: 'row' + (s.ref === state.sel ? ' sel' : '') + (inSc ? '' : ' out-scope'),
+        title: s.description || p.join(ctl('/')),
+      },
+        h('span', {class: 'chev empty'}, '·'),
+        h('a', {class: s.kind === 'file' ? 'file' : '', href: here('chunk', s.ref)}, s.name),
+        pen);
+      rows.push(h('li', {}, row));
+    }
+  }
+  return rows;
+}
+
+function renderSubList(t, path, ix, q, shown) {
+  const rows = renderChildRows(subs(t), path, ix, q, shown);
+  return rows.length ? h('ul', {class: 'tree'}, rows) : null;
+}
+
+function renderFilesLens(fileTreeData, chunkIx, q) {
+  const walk = (node, dirPath, shown) => {
+    const rows = [];
+    const sorted = [...subs(node)].sort((a, b) => ((subs(b).length > 0) - (subs(a).length > 0)) || a.name.localeCompare(b.name));
+    for (const s of sorted) {
+      const fullPath = dirPath ? dirPath + '/' + s.name : s.name;
+      const isDir = subs(s).length > 0;
+      const hit = shown || !q || fullPath.toLowerCase().includes(q);
+      const kids = isDir ? walk(s, fullPath, hit) : null;
+      if (!hit && !kids) continue;
+      if (isDir) {
+        const id = 'f:' + fullPath;
+        const open = Boolean(q) || side.open.has(id) || !dirPath;
+        const chev = h('button', {
+          type: 'button', class: 'chev', 'aria-label': open ? 'Collapse' : 'Expand',
+          onclick: () => {
+            if (open) side.open.delete(id); else side.open.add(id);
+            showSide();
+          },
+        }, open ? '▾' : '▸');
+        rows.push(h('li', {}, h('div', {class: 'row mod-row', title: fullPath + '/'}, chev, h('span', {}, s.name + '/')), open && kids ? kids : null));
+      } else {
+        const chunkRef = chunkIx.at.get(key([fullPath])) || chunkIx.fileByPath.get(fullPath) || null;
+        const href = chunkRef ? here('chunk', chunkRef) : here('file', s.ref, fullPath);
+        const sel = (chunkRef && chunkRef === state.sel) || s.ref === state.sel;
+        rows.push(h('li', {}, h('div', {class: 'row' + (sel ? ' sel' : ''), title: fullPath},
+          h('span', {class: 'chev empty'}, '·'),
+          h('a', {class: 'file', href}, s.name))));
+      }
+    }
+    return rows.length ? h('ul', {class: 'tree'}, rows) : null;
+  };
+  return walk(fileTreeData, '', false);
+}
+
+function renderItemsLens(itemTreeData, chunkIx, q) {
+  const isGroundTop = name => {
+    const ref = chunkIx.mod.get(key([name]));
+    return Boolean(ref && chunkIx.byRef.get(ref) && chunkIx.byRef.get(ref).fromGround);
+  };
+  const walk = (list, path, shown) => {
+    const rows = [];
+    const isBranch = s => subs(s).length > 0;
+    const sorted = [...list].sort((a, b) => {
+      const bd = isBranch(b) - isBranch(a);
+      if (bd) return bd;
+      if (!isBranch(a)) {
+        const kd = isKnowledgeItem(b.name) - isKnowledgeItem(a.name);
+        if (kd) return kd;
+      }
+      return a.name.localeCompare(b.name);
+    });
+    for (const s of sorted) {
+      const p = [...path, s.name];
+      const branch = isBranch(s);
+      if (!branch && !matchesItemKind(s.name, side.itemKind)) continue;
+      const hay = (s.name + '\n' + (s.description || '')).toLowerCase();
+      const hit = shown || !q || hay.includes(q);
+      const kids = branch ? walk(subs(s), p, hit) : null;
+      if (!hit && (!kids || !kids.length)) continue;
+      if (branch) {
+        if (!kids || !kids.length) continue;
+        const id = 'i:' + key(p);
+        const open = Boolean(q) || side.itemKind !== 'all' || side.open.has(id) || p.length <= 2;
+        const chev = h('button', {
+          type: 'button', class: 'chev', 'aria-label': open ? 'Collapse' : 'Expand',
+          onclick: () => {
+            if (open) side.open.delete(id); else side.open.add(id);
+            showSide();
+          },
+        }, open ? '▾' : '▸');
+        rows.push(h('li', {}, h('div', {class: 'row mod-row', title: s.description || p.join(ctl('/'))}, chev, h('span', {}, s.name)), open ? h('ul', {class: 'tree'}, kids) : null));
+      } else {
+        const know = isKnowledgeItem(s.name);
+        const kindWord = s.name.includes('-') ? s.name.slice(0, s.name.indexOf('-')) : '';
+        rows.push(h('li', {}, h('div', {class: 'row' + (s.ref === state.sel ? ' sel' : ''), title: s.description ? p.join(ctl('/')) + ' — ' + s.description : p.join(ctl('/'))},
+          h('span', {class: 'chev empty'}, '·'),
+          h('a', {href: here('item', s.ref)}, s.name),
+          kindWord ? h('span', {class: 'kind-tag' + (know ? ' know' : '')}, kindWord) : null)));
+      }
+    }
+    return rows;
+  };
+  const topSubs = subs(itemTreeData);
+  const localTop = topSubs.filter(s => subs(s).length > 0 && !isGroundTop(s.name));
+  const groundTop = topSubs.filter(s => subs(s).length === 0 || isGroundTop(s.name));
+  const localRows = walk(localTop, [], false);
+  const groundRows = walk(groundTop, [], false);
+  const all = [...localRows];
+  const gFolder = groundFolder(groundRows, q, false);
+  if (gFolder) all.push(gFolder);
+  return all.length ? h('ul', {class: 'tree'}, all) : null;
+}
+
+function renderUnitsLens(specTreeData, chunkIx, q) {
+  const isLocalLabel = name => {
+    if (!name.includes(ctl('/'))) return false;
+    const top = name.split(ctl('/'))[0];
+    const ref = chunkIx.mod.get(key([top]));
+    return !(ref && chunkIx.byRef.get(ref) && chunkIx.byRef.get(ref).fromGround);
+  };
+  const subtreeHasLocal = node => isLocalLabel(node.name) || subs(node).some(subtreeHasLocal);
+  const walk = (list, path, shown) => {
+    const rows = [];
+    for (const s of [...list].sort((a, b) => a.name.localeCompare(b.name))) {
+      const p = [...path, s.name];
+      const hit = shown || !q || s.name.toLowerCase().includes(q);
+      const kids = walk(subs(s), p, hit);
+      if (!hit && !kids.length) continue;
+      const id = 'u:' + key(p);
+      const open = Boolean(q) || side.open.has(id) || subtreeHasLocal(s);
+      const hasKids = kids.length > 0;
+      const chev = h('button', {
+        type: 'button', class: 'chev' + (hasKids ? '' : ' empty'), 'aria-label': open ? 'Collapse' : 'Expand',
+        onclick: () => {
+          if (open) side.open.delete(id); else side.open.add(id);
+          showSide();
+        },
+      }, open ? '▾' : '▸');
+      const short = s.name.includes(ctl('/')) ? s.name.split(ctl('/')).slice(-2).join(' / ') : s.name;
+      rows.push(h('li', {}, h('div', {class: 'row' + (hasKids ? ' mod-row' : '') + (s.ref === state.sel ? ' sel' : ''), title: p.slice().reverse().join(ctl(':'))},
+        chev, h('a', {href: here('label', s.ref)}, short)), open && hasKids ? h('ul', {class: 'tree'}, kids) : null));
+    }
+    return rows;
+  };
+  const topSubs = subs(specTreeData);
+  const localTop = topSubs.filter(subtreeHasLocal);
+  const groundTop = topSubs.filter(s => !subtreeHasLocal(s));
+  const localRows = walk(localTop, [], false);
+  const groundRows = walk(groundTop, [], false);
+  const all = [...localRows];
+  const gFolder = groundFolder(groundRows, q, false);
+  if (gFolder) all.push(gFolder);
+  return all.length ? h('ul', {class: 'tree'}, all) : null;
+}
+
+@
+
+@<Project@/litar@/Web@/navigator@+
+const quote = s => /^[\w.\/-]+$/.test(s) ? s : "'" + s.replaceAll("'", "'\\''") + "'";
+async function renameEntry(kind, ref, path, branch) {
+  const file = kind === 'file', old = file ? path[path.length - 1] : path.join(ctl('/'));
+  const oldSpec = file ? (path.length > 1 ? path.slice(0, -1).join(ctl('/')) + ctl('/') + old : old) : old;
+  const v = await ask(file ? 'Move ' + oldSpec : 'Rename ' + old, [{name: 'to', label: 'New path', value: oldSpec,
+    hint: file ? 'A [module' + ctl('/') + ']path in the node.' : 'Names separated by ' + ctl('/') + '; references, filters, and descriptions follow.'}], file ? 'Move' : 'Rename');
+  if (!v || v.to.trim() === oldSpec) return;
+  const to = v.to.trim();
+  const [rawHash] = location.hash.replace(/^#\/?/, '').split('?');
+  const curParts = rawHash.split('/').filter(Boolean).map(decodeURIComponent);
+  const viewing = state.sel === ref || (curParts[2] === (branch ? 'module' : kind === 'item' ? 'item' : 'chunk') && curParts[3] === ref);
+  const follow = async () => {
+    if (kind === 'item') {
+      const names = (to.startsWith(ctl('/')) ? to.slice(2) : to).split(ctl('/')).map(s => s.trim());
+      const ix = index(await tree('item'));
+      const next = branch ? ix.mod.get(key(names)) : ix.at.get(key(names));
+      if (next && viewing) location.hash = here('item', next);
+      else await route();
+      return;
+    }
+    const ix = index(await tree('chunk'));
+    if (file) {
+      let targetMod, targetRel;
+      if (to.includes(ctl('/'))) {
+        const parts = (to.startsWith(ctl('/')) ? to.slice(2) : to).split(ctl('/')).map(s => s.trim());
+        targetMod = parts.slice(0, -1);
+        targetRel = parts[parts.length - 1];
+      } else {
+        targetMod = path.slice(0, -1);
+        targetRel = to;
+      }
+      if (targetRel.endsWith('/')) targetRel = targetRel.replace(/\/+$/, '') + '/' + old.split('/').pop();
+      let next = ix.at.get(key([...targetMod, targetRel]));
+      const modRef = ix.mod.get(key(targetMod));
+      if (!next && modRef) {
+        const sc = await json(uri('scope', state.c, state.n, modRef)).catch(() => null);
+        const targetModStr = formatScope(targetMod);
+        const found = sc && (sc.visibleFiles || []).find(f => f.kind === 'archive' && f.path === targetRel && f.module === targetModStr);
+        if (found) next = found.ref;
+      }
+      if (viewing && next) location.hash = here('chunk', next);
+      else if (viewing && modRef) location.hash = here('module', modRef);
+      else await route();
+      return;
+    }
+    const names = (to.startsWith(ctl('/')) ? to.slice(2) : to).split(ctl('/')).map(s => s.trim());
+    let next = branch ? ix.mod.get(key(names)) : ix.at.get(key(names));
+    const modPath = branch ? names : names.slice(0, -1);
+    const modRef = ix.mod.get(key(modPath));
+    if (!next && !branch && modRef) {
+      const sc = await json(uri('scope', state.c, state.n, modRef)).catch(() => null);
+      const targetModStr = formatScope(modPath);
+      const found = sc && (sc.visibleChunks || []).find(c => c.name === names[names.length - 1] && c.module === targetModStr);
+      if (found) next = found.ref;
+    }
+    if (viewing && next) location.hash = here(branch ? 'module' : 'chunk', next);
+    else if (viewing && modRef) location.hash = here('module', modRef);
+    else await route();
+  };
+  if (file) await act('operate_files', {command: 'mv ' + quote(oldSpec) + ' ' + quote(to)}, follow);
+  else await act('rename', {object: ref, to}, follow);
+}
+
+@
+
+The control character before a letter is text, twice it is itself, and before a blank,
+a dot, or the end of the text it closes the expression; anything else is a control.
+@<Project@/litar@/Web@/block syntax@+
+function scan(text) {
+  const out = [];
+  let buf = '';
+  const flush = () => { if (buf !== '') out.push({text: buf}); buf = ''; };
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i], d = text[i + 1];
+    if (c !== AT || (d !== undefined && (/[A-Za-z]/.test(d) || d.charCodeAt(0) >= 128))) { buf += c; continue; }
+    if (d === AT) { buf += AT; i++; continue; }
+    flush();
+    if (d === undefined || /\s/.test(d) || d === '.') { out.push({ctl: d === '.' ? '.' : ''}); return out; }
+    out.push({ctl: d});
+    i++;
+  }
+  flush();
+  return out;
+}
+const asLabel = l => {
+  if (typeof l !== 'string') return {mod: l.mod || [], name: l.name};
+  const parts = l.split(ctl('/'));
+  return {mod: parts.slice(0, -1), name: parts[parts.length - 1]};
+};
+const fmtLabel = l => {
+  const x = asLabel(l);
+  return (x.mod.length ? x.mod.join(ctl('/')) + ctl('/') : '') + x.name;
+};
+const qualify = (labels, path) => labels.map(asLabel).map((l, idx, arr) => {
+  if (idx === 0) return fmtLabel(l) + ctl(':');
+  const prev = arr[idx - 1];
+  if (key(l.mod) === key(prev.mod)) return l.name + ctl(':');
+  return (l.mod.length ? l.mod.join(ctl('/')) : '') + ctl('/') + l.name + ctl(':');
+}).join('') + path.join(ctl('/'));
+// resolveMod resolves a module path written inside a block of module base.
+function resolveMod(base, rawMod, leadingRoot) {
+  const out = (!leadingRoot && (rawMod[0] === '.' || rawMod[0] === '..')) ? [...base] : [];
+  for (const name of rawMod) {
+    if (name === '..') out.pop();
+    else if (name !== '.') out.push(name);
+  }
+  return out;
+}
+
+@
+
+@<Project@/litar@/Web@/block syntax@+
+function parseBlock(text) {
+  const toks = scan(text);
+  let i = 0;
+  const b = {file: false, exec: false, exported: true, labels: [], path: [], blockMod: [], op: '', body: [], filters: [], items: []};
+  const at = () => toks[i] ? toks[i].ctl : undefined;
+  const isEnd = c => c === '' || c === '.';
+  const name = () => (toks[i] && toks[i].text !== undefined ? toks[i++].text : '').trim();
+  const readModSeg = () => {
+    const first = name();
+    if (at() !== '/') return {rawMod: [], leadingRoot: false, explicitMod: false, name: first};
+    const leadingRoot = first === '';
+    const rawMod = leadingRoot ? [] : [first];
+    while (at() === '/') {
+      i++;
+      const seg = name();
+      if (at() === '/') rawMod.push(seg);
+      else return {rawMod, leadingRoot, explicitMod: true, name: seg};
+    }
+    return {rawMod, leadingRoot, explicitMod: true, name: ''};
+  };
+  const readQName = (inBody, blockMod) => {
+    const labels = [];
+    let seg = readModSeg();
+    while (at() === ':') {
+      let mod = [];
+      if (seg.explicitMod) mod = resolveMod(blockMod, seg.rawMod, seg.leadingRoot);
+      else if (labels.length === 0) mod = inBody ? [...blockMod] : [];
+      else mod = [...labels[labels.length - 1].mod];
+      labels.push({mod, name: seg.name, text: (mod.length ? mod.join(ctl('/')) + ctl('/') : '') + seg.name});
+      i++;
+      seg = readModSeg();
+    }
+    const chunkMod = seg.explicitMod ? resolveMod(blockMod, seg.rawMod, seg.leadingRoot) : [];
+    const path = seg.name ? [...chunkMod, seg.name] : [];
+    return {labels, path};
+  };
+  const operand = (blockMod) => {
+    const q = readQName(true, blockMod);
+    const r = {labels: q.labels, path: q.path, view: [], filters: []};
+    while (at() === '+' || at() === '-') {
+      const op = at();
+      i++;
+      r.view.push({op, name: name()});
+    }
+    return r;
+  };
+  const open = toks[i++];
+  b.file = Boolean(open) && open.ctl !== '<';
+  b.exec = Boolean(open) && open.ctl === '(';
+  if (b.file) {
+    const seg = readModSeg();
+    b.blockMod = seg.explicitMod ? seg.rawMod : [];
+    b.path = [...b.blockMod, seg.name];
+  } else {
+    const q = readQName(false, []);
+    b.labels = q.labels;
+    b.path = q.path;
+    b.blockMod = q.labels.length ? q.labels[0].mod : q.path.slice(0, -1);
+  }
+  const opCtl = at();
+  if (opCtl === '=' || opCtl === '+') { b.op = opCtl; i++; }
+  else return b;
+  for (let tail = false; ;) {
+    const t = toks[i++];
+    if (!t || isEnd(t.ctl)) { if (t && t.ctl === '.') b.exported = false; break; }
+    if (t.text !== undefined) { if (!tail) b.body.push(t.text); }
+    else if (!tail && (t.ctl === '<' || ((t.ctl === '`' || t.ctl === '!') && at() === '<'))) {
+      const noPropagate = t.ctl === '`', declare = t.ctl === '!';
+      if (t.ctl !== '<') i++;
+      const r = operand(b.blockMod);
+      r.noPropagate = noPropagate;
+      r.declare = declare;
+      while (at() === '|') { i++; r.filters.push(operand(b.blockMod)); }
+      if (at() === '>') i++;
+      b.body.push(r);
+    } else if (t.ctl === '|') { tail = true; b.filters.push(operand(b.blockMod)); }
+    else if (t.ctl === '~' || t.ctl === '?') {
+      tail = true;
+      const seg = readModSeg();
+      const mod = t.ctl === '?' ? [...b.blockMod] : (seg.explicitMod ? resolveMod(b.blockMod, seg.rawMod, seg.leadingRoot) : []);
+      const item = [...mod, seg.name];
+      item.defines = t.ctl === '?';
+      b.items.push(item);
+    } else if (!tail) b.body.push(ctl(t.ctl));
+  }
+  return b;
+}
+
+@
+
+References, filters, headers, and items use server-resolved metadata from blockJSON
+so links and inline expansion work for both exported and unexported chunks.
+@<Project@/litar@/Web@/block rendering@+
+function labelStrs(labels) {
+  return (labels || []).map(l => typeof l === 'string' ? l : l.text);
+}
+function targetFor(j, b, r, srv, ctx, isFilter) {
+  const baseLabels = srv ? (srv.labels || []) : labelStrs(r.labels);
+  let labels = baseLabels;
+  let spec = srv ? srv.spec : (ctx.specIx ? ctx.specIx.specRoot : '');
+  if (!isFilter && !r.noPropagate && !b.file && ctx.labels) {
+    const hdr = (j.header && j.header.labels) ? j.header.labels : labelStrs(b.labels);
+    const outer = ctx.labels;
+    const rem = outer.length >= hdr.length ? outer.slice(0, outer.length - hdr.length) : [];
+    if (rem.length > 0) {
+      labels = [...rem, ...baseLabels];
+      spec = findSpec(ctx.specIx, labels, spec);
+    }
+  }
+  const full = srv && labels === baseLabels ? srv.full : qualify(labels, r.path);
+  return {labels, path: r.path, chunk: srv ? srv.chunk : '', spec, full};
+}
+const nameParts = (labels, names) => [
+  labelStrs(labels).map(l => h('span', {class: 'lab'}, l)),
+  names.length > 1 ? h('span', {class: 'mod'}, names.slice(0, -1).join(' / ') + ' / ') : null,
+  names[names.length - 1] || '',
+];
+function chunkLink(r, t) {
+  const marker = r.declare ? '!' : r.noPropagate ? '`' : '';
+  return t.chunk
+    ? h('a', {href: here('chunk', t.chunk, t.spec), title: t.full}, marker, nameParts(r.labels, r.path))
+    : h('a', {class: 'missing', title: 'No block defines ' + t.full}, marker, nameParts(r.labels, r.path));
+}
+const viewOps = {'+': 'adds a file or directory path to the view', '-': 'subtracts a file or directory path from the view'};
+const filterSpan = (j, b, f, srv, ctx) => h('span', {class: 'filter'}, ' | ', chunkLink(f, targetFor(j, b, f, srv, ctx, true)),
+  f.view.map(v => [' ', h('span', {class: 'view', title: viewOps[v.op]}, v.op + v.name)]));
+
+@
+
+@<Project@/litar@/Web@/block rendering@+
+function refSpan(j, b, r, cursor, ctx, line) {
+  const span = h('span', {class: 'ref'});
+  const nextRef = () => (j.refs && cursor.i < j.refs.length) ? j.refs[cursor.i++] : null;
+  if (r.path.length === 0) {
+    return h('span', {class: 'ref'}, r.filters.map(f => filterSpan(j, b, f, nextRef(), ctx)));
+  }
+  const t = targetFor(j, b, r, nextRef(), ctx, false);
+  if (t.chunk) span.append(h('button', {type: 'button', class: 'fold', title: 'Show the blocks of this chunk here', onclick: e => expand(e.currentTarget, line(), t, ctx)}, '▸'));
+  span.append(chunkLink(r, t), ...r.filters.map(f => filterSpan(j, b, f, nextRef(), ctx)));
+  return span;
+}
+async function expand(fold, line, t, ctx) {
+  if (fold.nest) {
+    fold.nest.remove();
+    fold.nest = null;
+    fold.textContent = '▸';
+    return;
+  }
+  fold.textContent = '▾';
+  fold.nest = h('div', {class: 'nested'}, note('Loading…'));
+  line.after(fold.nest);
+  try {
+    fold.nest.replaceChildren(blockList(await blocks('effective', t.chunk, t.spec), {...ctx, labels: t.labels, itemRef: null}));
+  } catch (e) {
+    fold.nest.replaceChildren(h('p', {class: 'error'}, e.message));
+  }
+}
+
+@
+
+@<Project@/litar@/Web@/block rendering@+
+function codeLines(j, b, cursor, ctx) {
+  let line = h('div', {class: 'line'});
+  const code = h('div', {class: 'code'}, line), segs = [...b.body], last = segs.length - 1;
+  if (typeof segs[0] === 'string') segs[0] = segs[0].replace(/^\r?\n/, '');
+  if (typeof segs[last] === 'string') segs[last] = segs[last].replace(/\r?\n$/, '');
+  for (const s of segs) {
+    if (typeof s !== 'string') { const mine = line; line.append(refSpan(j, b, s, cursor, ctx, () => mine)); continue; }
+    s.split('\n').forEach((part, k) => {
+      if (k > 0) code.append(line = h('div', {class: 'line'}));
+      line.append(part);
+    });
+  }
+  return code;
+}
+
+@
+
+@<Project@/litar@/Web@/block rendering@+
+function itemSentences(items, ctx) {
+  const mine = it => Boolean(ctx.itemRef && it.ref === ctx.itemRef);
+  const link = it => {
+    const cls = [mine(it) ? 'on' : '', it.defines ? 'def' : '', isKnowledgeItem(it.name) ? 'know' : ''].join(' ').trim();
+    const tip = it.description ? it.full + ' — ' + it.description : it.full;
+    return h('a', {class: cls, href: it.ref ? here('item', it.ref) : null, title: tip}, it.name);
+  };
+  const sentence = (verb, list) => {
+    if (list.length === 0) return null;
+    const sorted = [...list].sort((a, b) => mine(b) - mine(a) || (isKnowledgeItem(b.name) - isKnowledgeItem(a.name)));
+    const names = (from, to) => sorted.slice(from, to).flatMap((it, k) => [from + k > 0 ? ', ' : '', link(it)]);
+    const out = h('span', {}, verb + ' ', names(0, 8));
+    if (sorted.length > 8) {
+      const comma = document.createTextNode(', ');
+      out.append(comma, h('button', {type: 'button', class: 'more', title: 'Show every item', onclick: e => {
+        comma.remove();
+        e.currentTarget.replaceWith(...names(8));
+      }}, 'and ' + (sorted.length - 8) + ' more'));
+    }
+    out.append('. ');
+    return out;
+  };
+  return h('div', {class: 'items'}, sentence('Defines', items.filter(it => it.defines)), sentence('Uses', items.filter(it => !it.defines)));
+}
+function headName(j, b) {
+  let href = null;
+  if (j.header && j.header.chunk) {
+    href = j.header.isFile ? here('chunk', j.header.chunk) : here('chunk', j.header.chunk, j.header.spec);
+  }
+  const titleText = (j.header && j.header.full) || qualify(b.labels, b.path);
+  return h('a', {class: 'title ' + (b.file ? 'file' : 'chunk'), href, title: titleText}, nameParts(b.labels, b.path));
+}
+
+@
+
+Render each block card with prose comment, header, inline backward context (used by), code body, filter pipeline, and item links.
+@<Project@/litar@/Web@/block rendering@+
+const prose = text => text.split(/\n[ \t]*\n/).map(p =>
+  h('p', {}, /^([ \t]+\S|[ \t]*([-*]|\d+[.)])[ \t])/m.test(p) ? p : p.replace(/[ \t]*\n[ \t]*/g, ' ')));
+async function toggleUsedBy(btn, hdrEl, j, ctx) {
+  if (btn.nest) {
+    btn.nest.remove();
+    btn.nest = null;
+    btn.textContent = '◂ used by ' + j.header.usedBy;
+    return;
+  }
+  btn.textContent = '▾ used by ' + j.header.usedBy;
+  btn.nest = h('div', {class: 'nested'}, note('Loading callers…'));
+  hdrEl.after(btn.nest);
+  try {
+    btn.nest.replaceChildren(
+      h('p', {class: 'note'}, 'Blocks depending on ' + j.header.full + ':'),
+      blockList(await blocks('depend', j.header.chunk, j.header.spec), {...ctx, labels: null, itemRef: null}));
+  } catch (e) {
+    btn.nest.replaceChildren(h('p', {class: 'error'}, e.message));
+  }
+}
+function blockCard(j, ctx) {
+  const card = h('article', {class: 'block'}), owner = j.node || state.n;
+  let b;
+  try { b = parseBlock(j.text); } catch (e) { b = null; }
+  const render = () => {
+    const cursor = {i: 0};
+    const bodyEl = b && b.op ? codeLines(j, b, cursor, ctx) : h('div', {class: 'code'}, h('div', {class: 'line'}, j.text));
+    const pipeEl = b && b.filters.length
+      ? h('div', {class: 'pipe'}, b.filters.map(f => filterSpan(j, b, f, (j.refs && cursor.i < j.refs.length) ? j.refs[cursor.i++] : null, ctx)))
+      : null;
+    const isPrivate = j.exported === false || (b && !b.exported);
+    const hdrEl = h('header', {},
+      b ? headName(j, b) : null,
+      b && b.op ? h('span', {class: 'op', title: b.op === '=' ? 'Sets the chunk' : 'Extends the chunk'}, b.op === '=' ? '≡' : '+≡') : null,
+      b && b.exec ? h('span', {class: 'set', title: 'An executable file'}, 'executable') : null,
+      isPrivate ? h('span', {class: 'set', title: 'Un-exported block (' + ctl('.') + ')'}, 'private') : null,
+      j.node ? h('a', {class: 'owner', href: '#/' + state.c + '/' + j.node, title: 'The node this block belongs to'}, 'from ' + nodeName(j.node)) : null,
+      b && !b.file && j.header && j.header.chunk && j.header.usedBy > 0
+        ? h('button', {type: 'button', class: 'fold-back', title: 'Show blocks that include or depend on this chunk', onclick: e => toggleUsedBy(e.currentTarget, hdrEl, j, ctx)}, '◂ used by ' + j.header.usedBy)
+        : null,
+      blockTools(card, j, b, owner, render));
+    card.replaceChildren(...[
+      j.comment ? h('div', {class: 'comment'}, prose(j.comment)) : null,
+      hdrEl,
+      bodyEl,
+      pipeEl,
+      j.items && j.items.length ? itemSentences(j.items, ctx) : null,
+    ].filter(Boolean));
+  };
+  render();
+  return card;
+}
+const nodeName = ref => (state.flat.find(n => n.ref === ref) || {name: ref}).name;
+
+@
+
+@<Project@/litar@/Web@/block rendering@+
+function blockList(list, ctx) {
+  const box = h('div', {class: 'blocks'});
+  if (list.length === 0) return h('div', {class: 'blocks'}, note('No block.'));
+  let shown = 0;
+  const more = button('', () => add());
+  const add = () => {
+    more.remove();
+    for (const j of list.slice(shown, shown + 40)) box.append(blockCard(j, ctx));
+    shown += 40;
+    if (shown < list.length) {
+      more.textContent = 'Show more (' + (list.length - shown) + ' left)';
+      box.append(more);
+    }
+  };
+  add();
+  return box;
+}
+
+@
+
+The editor holds a block as the archive does: its comment, then its text.
+Ctrl+Enter saves and Escape cancels; Tab types a tab, since code is indented with it.
+@<Project@/litar@/Web@/block actions@+
+function editor(text, save, cancel) {
+  const area = h('textarea', {spellcheck: false, rows: Math.min(40, Math.max(6, text.split('\n').length + 1))});
+  area.value = text;
+  const done = () => save(area.value.endsWith('\n') ? area.value : area.value + '\n');
+  area.addEventListener('keydown', e => {
+    if (e.key === 'Tab' && !e.shiftKey) { e.preventDefault(); area.setRangeText('\t', area.selectionStart, area.selectionEnd, 'end'); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); done(); }
+    else if (e.key === 'Escape') cancel();
+  });
+  return h('div', {class: 'editor'}, area, h('div', {class: 'buttons'},
+    button('Save', done, 'primary'), button('Cancel', cancel),
+    h('span', {class: 'note'}, 'The comment goes before the block. Ctrl+Enter saves, Esc cancels.')));
+}
+function newBlock(where, header) {
+  const box = h('article', {class: 'block'});
+  box.append(editor(header ? header + '\n\n' + AT + '\n' : '', text => act('apply_block', {text}), () => box.remove()));
+  where.prepend(box);
+  box.querySelector('textarea').focus();
+}
+
+@
+
+@<Project@/litar@/Web@/block actions@+
+function blockTools(card, j, b, owner, render) {
+  const ro = Boolean(j.readOnly || isNodeReadOnly(owner));
+  if (ro) {
+    const dis = (label, cls) => h('button', {type: 'button', class: cls || '', disabled: true, title: 'Ground node is read-only'}, label);
+    return h('span', {class: 'tools'}, dis('Edit'), dis('Move'), dis('Delete', 'danger'));
+  }
+  const name = (j.header && j.header.full) || (b ? qualify(b.labels, b.path) : 'this block');
+  const edit = () => {
+    card.replaceChildren(editor((j.comment ? j.comment + '\n' : '') + j.text + '\n',
+      text => act('apply_block', {node: owner, text, overrides: j.ref}), render));
+    card.querySelector('textarea').focus();
+  };
+  const targets = state.flat.filter(n => n.ref !== owner && !n.readOnly);
+  const move = e => {
+    const pick = h('select', {onchange: () => { if (pick.value) act('move_block', {node: owner, block: j.ref, to: pick.value}); }},
+      h('option', {value: ''}, 'Move to…'),
+      targets.map(n => h('option', {value: n.ref}, n.path.join(' / '))));
+    e.currentTarget.replaceWith(pick);
+    pick.focus();
+  };
+  const remove = async () => {
+    if (await sure('Delete this block of ' + name + '?')) act('delete_block', {node: owner, block: j.ref});
+  };
+  const moveBtn = targets.length
+    ? button('Move', move)
+    : h('button', {type: 'button', disabled: true, title: 'No other writable node'}, 'Move');
+  return h('span', {class: 'tools'}, button('Edit', edit), moveBtn, button('Delete', remove, 'danger'));
+}
+
+@
+
+The form of a tool is built from its input schema, so every tool of the server can be called
+from the page, and a new tool needs no change here.
+@<Project@/litar@/Web@/tool forms@+
+let toolResult = null;
+function toolForm(t) {
+  const schema = t.inputSchema || {}, need = new Set(schema.required || []);
+  const fields = Object.entries(schema.properties || {}).map(([k, s]) => {
+    const structured = s.type === 'array' || s.type === 'object', boolean = s.type === 'boolean', nullable = Array.isArray(s.anyOf);
+    const input = h(structured || k === 'text' ? 'textarea' : 'input',
+      {name: k, rows: structured ? 3 : 8, spellcheck: false, placeholder: structured ? 'JSON' : boolean ? 'true or false' : nullable ? 'Leave empty for null' : ''});
+    input.value = k === 'composition' ? state.c || '' : k === 'node' ? state.n || '' : '';
+    const row = h('label', {}, h('span', {}, k, need.has(k) ? null : h('small', {}, ' (optional)')), input, h('small', {}, s.description || ''));
+    return {k, structured, boolean, nullable, input, row};
+  });
+  const out = h('div', {}, toolResult && toolResult.name === t.name ? output(toolResult.text) : null);
+  toolResult = null;
+  return h('form', {onsubmit: async e => {
+    e.preventDefault();
+    try {
+      const args = {};
+      for (const f of fields) {
+        if (f.input.value !== '') args[f.k] = f.structured ? JSON.parse(f.input.value) : f.boolean ? f.input.value.trim() === 'true' : f.input.value;
+        else if (need.has(f.k)) args[f.k] = f.nullable ? null : '';
+      }
+      toolResult = {name: t.name, text: await tool(t.name, args)};
+      cache.clear();
+      await route();
+    } catch (err) {
+      out.replaceChildren(output(err.message, true));
+    }
+  }}, h('p', {class: 'desc'}, t.description || ''), fields.map(f => f.row),
+    h('div', {class: 'buttons'}, h('button', {class: 'primary'}, 'Run ' + t.name)), out);
+}
+
+@
+
+@<Project@/litar@/Web@/tool forms@+
+async function toolsView(name, hint) {
+  if (!state.tools) state.tools = JSON.parse(await fetch('/api/tools').then(answer));
+  const t = state.tools.find(t => t.name === name) || state.tools[0];
+  show(title('Tool', [t.name]),
+    hint ? h('p', {}, hint) : null,
+    h('div', {class: 'split'},
+      h('nav', {}, state.tools.map(x => h('a', {href: here('tools', x.name), class: x === t ? 'on' : ''}, x.name))),
+      toolForm(t)));
+}
+
+@
+
+A location is #/composition/node/view/...[?params], so every view has a link and history works.
+The composition and the node fall back to the first composition and its last node.
+@<Project@/litar@/Web@/routing@+
+const views = {node: nodeView, module: moduleView, chunk: chunkView, file: fileView, item: itemView, label: labelView, search: searchView, eval: evalView, tools: toolsView};
+let lastHash = null, routing = Promise.resolve();
+function route() {
+  return routing = routing.then(showLocation, showLocation);
+}
+async function showLocation() {
+  const [rawPath, rawQuery = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const params = new URLSearchParams(rawQuery);
+  const parts = rawPath.split('/').filter(Boolean).map(decodeURIComponent);
+  const keep = lastHash === location.hash ? $('main').scrollTop : 0;
+  lastHash = location.hash;
+  document.body.classList.remove('nav');
+  try {
+    state.compositions = JSON.parse(await resource('list://composition'));
+    state.c = (state.compositions.find(c => c.ref === parts[0]) || state.compositions[0] || {}).ref || null;
+    state.flat = [];
+    if (state.c) try { flatten(await json(uri('tree', 'node', state.c)), [], 0); } catch (e) { state.flat = []; }
+    state.n = (state.flat.find(n => n.ref === parts[1]) || state.flat[state.flat.length - 1] || {}).ref || null;
+    state.sel = null;
+    const [view, ...args] = parts.slice(2);
+    const asked = view === 'tools' && parts[0] === (state.c || '-') ? args[0] : undefined;
+    showBar(view || '');
+    if (state.n) {
+      if (view === 'search') await searchView(args[0] || '', params);
+      else if (view === 'eval') await evalView(args[0] || '', params);
+      else await (views[view] || nodeView)(...args);
+    } else if (state.c) {
+      await toolsView(asked || 'create_node', 'This composition has no node yet. Create its root node: leave the base empty.');
+    } else {
+      await toolsView(asked || 'import_composition', 'No composition is imported. Import one, or make one with create_composition.');
+    }
+    $('main').scrollTop = keep;
+    if (state.n) await showSide(); else $('tree').replaceChildren();
+  } catch (e) {
+    show(h('p', {class: 'error'}, e.message));
+  }
+}
+
+@
+
+@<Project@/litar@/Web@/routing@+
+function showBar(view) {
+  $('composition').replaceChildren(...state.compositions.map(c =>
+    h('option', {value: c.ref, selected: c.ref === state.c, title: c.description}, c.name.split('/').slice(-2).join('/'))));
+  $('node').replaceChildren(...state.flat.map(n =>
+    h('option', {value: n.ref, selected: n.ref === state.n, title: n.description},
+      '  '.repeat(n.depth) + n.name + (n.readOnly ? ' (ground)' : ''))));
+  $('pages').replaceChildren(...[['', 'Node'], ['eval', 'Evaluate'], ['tools', 'Tools']].map(([v, name]) =>
+    h('a', {href: v ? here(v) : here(), class: (view === v || (v === '' && view === 'node')) ? 'on' : ''}, name)));
+}
+$('composition').addEventListener('change', e => { location.hash = '#/' + e.target.value; });
+$('node').addEventListener('change', e => {
+  const [rawPath, rawQuery = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  const rest = rawPath.split('/').slice(2);
+  location.hash = '#/' + [state.c, e.target.value, ...rest].join('/') + (rawQuery ? '?' + rawQuery : '');
+});
+$('search').addEventListener('submit', e => {
+  e.preventDefault();
+  const q = e.target.elements.q.value.trim();
+  const sc = state.scope.length ? '?scope=' + encodeURIComponent(formatScope(state.scope)) : '';
+  location.hash = (q ? here('search', q) : here('search')) + sc;
+});
+$('filter').addEventListener('input', () => showSide());
+$('menu').addEventListener('click', () => document.body.classList.toggle('nav'));
+
+@
+
+@<Project@/litar@/Web@/routing@+
+let loadedAt = Date.now();
+async function reload(asked) {
+  if (!asked && (Date.now() - loadedAt < 5000 || document.querySelector('.editor, .veil'))) return;
+  loadedAt = Date.now();
+  try {
+    for (const c of state.compositions) await tool('import_composition', {path: c.name});
+    if (asked) toast('Loaded again from disk.');
+  } catch (e) {
+    toast(e.message, true);
+  }
+  cache.clear();
+  await route();
+}
+$('reload').addEventListener('click', () => reload(true));
+window.addEventListener('focus', () => reload(false));
+
+@
+
+@<Project@/litar@/Web@/routing@+
+const setSide = w => document.documentElement.style.setProperty('--side', w + 'px');
+$('grip').addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const move = m => {
+    const w = Math.max(180, Math.min(m.clientX, window.innerWidth - 320));
+    setSide(w);
+    try { localStorage.setItem('side', w); } catch (err) {}
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', () => window.removeEventListener('pointermove', move), {once: true});
+});
+try { if (localStorage.getItem('side')) setSide(localStorage.getItem('side')); } catch (err) {}
+window.addEventListener('hashchange', route);
+route();
+
+@
+
 
 
 
@@ -22767,6 +23136,7 @@ async function nodeView(tab = 'overview') {
         f.kind === 'archive'
           ? h('a', {class: 'file', href: here('chunk', f.ref)}, f.path)
           : (f.dir ? h('span', {class: 'file'}, f.path + '/') : h('a', {class: 'file', href: here('file', f.ref, f.path)}, f.path)),
+        f.module && f.module !== '/' ? h('span', {class: 'meta'}, f.module.split(ctl('/')).join(' / ')) : null,
         f.executable ? h('span', {class: 'badge exp'}, 'executable') : null,
         f.kind === 'mapping' ? h('span', {class: 'badge'}, 'mapping') : null);
       parts.push(h('h2', {}, 'Outputs & files (' + files.length + ')'));
@@ -22819,393 +23189,6 @@ async function importComposition() {
 
 @
 
-Count the leading blocks in node's chain that come from read-only ground nodes.
-@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
-func groundBlockCount(w *World, node *Node) int {
-	if w == nil || node == nil || w.localAt <= 0 {
-		return 0
-	}
-	ground := map[string]bool{}
-	for i := 0; i < w.localAt && i < len(w.Nodes); i++ {
-		ground[w.Nodes[i].pathString()] = true
-	}
-	rev, err := w.ancestry(node.pathString())
-	if err != nil {
-		return 0
-	}
-	total := 0
-	for k := len(rev) - 1; k >= 0; k-- {
-		if ground[rev[k].pathString()] {
-			total += len(rev[k].Own)
-		}
-	}
-	return total
-}
-
-@? function-litar.groundBlockCount @~ ..@/Syntax@/method-litar.Node.pathString @~ ..@/Composition@/method-litar.World.ancestry @~ ..@/Syntax@/type-litar.Node @~ ..@/Syntax@/type-litar.World @
-
-Extract the first paragraph of a prose comment as a single-line summary.
-@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
-func firstParagraph(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return ""
-	}
-	var lines []string
-	for _, line := range strings.Split(s, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			if len(lines) > 0 {
-				break
-			}
-			continue
-		}
-		lines = append(lines, trimmed)
-	}
-	return strings.Join(lines, " ")
-}
-
-@? function-litar.firstParagraph @
-
-Map each defined item key to the first-paragraph summary of its defining block's prose comment.
-@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
-func itemDescMap(na *nodeAnalysis) map[string]string {
-	out := map[string]string{}
-	for i, b := range na.chain {
-		if na.isOverridden(i) || len(b.Defines) == 0 {
-			continue
-		}
-		desc := firstParagraph(b.Comment)
-		if desc == "" {
-			continue
-		}
-		for _, it := range b.Defines {
-			k := it.key()
-			if out[k] == "" {
-				out[k] = desc
-			}
-		}
-	}
-	return out
-}
-
-@? function-litar.itemDescMap @~ .@/function-litar.firstParagraph @~ ..@/Syntax@/method-litar.Item.key @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Composition@/type-litar.nodeAnalysis @
-
-Classify modules and base chunks as originating from a ground composition (fromGround) or exclusively read-only ground entries (readOnly).
-@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
-func moduleGroundInfo(na *nodeAnalysis, groundBlocks int) (modFromGround, modReadOnly, leafFromGround, leafReadOnly map[string]bool) {
-	modFromGround = map[string]bool{}
-	modReadOnly = map[string]bool{}
-	leafFromGround = map[string]bool{}
-	leafReadOnly = map[string]bool{}
-	if groundBlocks <= 0 {
-		return
-	}
-	modHasGround := map[string]bool{}
-	modHasLocal := map[string]bool{}
-	modHasLocalBase := map[string]bool{}
-	metaFromGround := map[string]bool{}
-	metaFromLocal := map[string]bool{}
-	leafHasGround := map[string]bool{}
-	leafHasLocal := map[string]bool{}
-	markModPrefixes := func(m ModulePath, isGround bool) {
-		for k := 1; k <= len(m); k++ {
-			mk := moduleKey(m[:k])
-			if isGround {
-				modHasGround[mk] = true
-			} else {
-				modHasLocal[mk] = true
-			}
-		}
-	}
-	for i, b := range na.chain {
-		if na.isOverridden(i) {
-			continue
-		}
-		isG := i < groundBlocks
-		if b.isMeta() {
-			mk := moduleKey(b.Ref.Module)
-			if isG {
-				metaFromGround[mk] = true
-			} else {
-				metaFromLocal[mk] = true
-			}
-			markModPrefixes(b.Ref.Module, isG)
-			continue
-		}
-		markModPrefixes(b.Module(), isG)
-		bk := b.Ref.base().key()
-		if isG {
-			markModPrefixes(b.Ref.Module, true)
-			leafHasGround[bk] = true
-		} else if len(b.Ref.Labels) == 0 || modulesEqual(b.Module(), b.Ref.Module) {
-			leafHasLocal[bk] = true
-			if len(b.Ref.Labels) == 0 {
-				for k := 1; k <= len(b.Ref.Module); k++ {
-					modHasLocalBase[moduleKey(b.Ref.Module[:k])] = true
-				}
-			}
-		}
-		for _, pt := range b.Parts {
-			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 {
-				dk := pt.Ref.base().key()
-				if isG {
-					leafHasGround[dk] = true
-				} else {
-					leafHasLocal[dk] = true
-				}
-			}
-		}
-	}
-	for _, m := range na.mappings {
-		markModPrefixes(m.Module, m.ReadOnly)
-	}
-	for mk := range modHasGround {
-		if !modHasLocal[mk] {
-			modReadOnly[mk] = true
-		}
-		if metaFromGround[mk] || (!metaFromLocal[mk] && !modHasLocalBase[mk]) {
-			modFromGround[mk] = true
-		}
-	}
-	for bk := range leafHasGround {
-		leafFromGround[bk] = true
-		if !leafHasLocal[bk] {
-			leafReadOnly[bk] = true
-		}
-	}
-	return
-}
-
-@? function-litar.moduleGroundInfo @~ ..@/Composition@/function-litar.moduleKey @~ ..@/Syntax@/function-litar.modulesEqual @~ ..@/Syntax@/method-litar.BaseChunk.key @~ ..@/Syntax@/method-litar.Block.Module @~ ..@/Syntax@/method-litar.Block.isMeta @~ ..@/Syntax@/method-litar.ChunkRef.base @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/Composition@/type-litar.nodeAnalysis @
-
-Sort items in a module summary so knowledge items (concept-, topic-, option-, term-) appear before code items.
-@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
-func itemKindRank(name Name) int {
-	s := string(name)
-	switch {
-	case strings.HasPrefix(s, "concept-"):
-		return 0
-	case strings.HasPrefix(s, "topic-"):
-		return 1
-	case strings.HasPrefix(s, "option-"), strings.HasPrefix(s, "term-"):
-		return 2
-	default:
-		return 3
-	}
-}
-
-@? function-litar.itemKindRank @~ ..@/Syntax@/type-litar.Name @
-
-Render tree://chunk with ground provenance flags (fromGround and readOnly) for the requested node.
-@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/methods@+
-func (a *agent) renderChunkTree(uri string) (string, string, []byte, error) {
-	w, refs, err := a.refParts(strings.TrimPrefix(uri, "tree://chunk/"), 2)
-	if err != nil {
-		return "", "", nil, err
-	}
-	n, err := nodeByRef(w, refs[1])
-	if err != nil {
-		return "", "", nil, err
-	}
-	chain, maps, err := w.chainAndMappings(n)
-	if err != nil {
-		return "", "", nil, err
-	}
-	if _, err := describeModules(chain); err != nil {
-		return "", "", nil, err
-	}
-	tree := buildChunkTreeWithGround(analyzeNode(chain, maps), false, groundBlockCount(w, n))
-	raw, err := json.Marshal(tree)
-	if err != nil {
-		return "", "", nil, err
-	}
-	return string(raw), mimeOf(uri), nil, nil
-}
-
-@? method-litar.agent.renderChunkTree @~ ..@/Composition@/function-litar.analyzeNode @~ .@/function-litar.buildChunkTreeWithGround @~ .@/function-litar.describeModules @~ .@/function-litar.groundBlockCount @~ .@/function-litar.mimeOf @~ .@/function-litar.nodeByRef @~ .@/method-litar.agent.refParts @~ ..@/Composition@/method-litar.World.chainAndMappings @~ .@/type-litar.agent @
-
-Build the exported or full chunk/module tree, annotating ground provenance when groundBlocks > 0.
-@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
-func buildChunkTreeWithGround(na *nodeAnalysis, includeUnexported bool, groundBlocks int) treeJSON {
-	root := newNest()
-	expMap := na.chunkExportedMap()
-	modFromGround, modReadOnly, leafFromGround, leafReadOnly := moduleGroundInfo(na, groundBlocks)
-	leafKind := map[string]string{}
-	addMod := func(mod ModulePath) *nest {
-		cur := root
-		for _, part := range mod {
-			cur = cur.addSub(string(part))
-		}
-		return cur
-	}
-	addLeaf := func(base BaseChunk, kind string) {
-		if base.Chunk == "" || base.Chunk == ".meta" {
-			return
-		}
-		bk := base.key()
-		if !includeUnexported && !expMap[bk] {
-			return
-		}
-		cur := addMod(base.Module)
-		cur.addLeaf(string(base.Chunk))
-		if kind == "file" || leafKind[bk] == "" {
-			leafKind[bk] = kind
-		}
-	}
-	for i, b := range na.chain {
-		if na.isOverridden(i) {
-			continue
-		}
-		addMod(b.Module())
-		addMod(b.Ref.Module)
-		if b.isMeta() {
-			continue
-		}
-		if b.IsFile {
-			addLeaf(b.Ref.base(), "file")
-		} else {
-			addLeaf(b.Ref.base(), "chunk")
-		}
-		for _, pt := range b.Parts {
-			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 {
-				db := pt.Ref.base()
-				if !na.isFileBase(db) {
-					addLeaf(db, "chunk")
-				}
-			}
-		}
-	}
-	for _, m := range na.mappings {
-		addMod(m.Module)
-	}
-
-	var build func(n *nest, name string, path ModulePath) treeJSON
-	build = func(n *nest, name string, path ModulePath) treeJSON {
-		mk := moduleKey(path)
-		t := treeJSON{
-			Name:        name,
-			Description: modDescOf(na.meta, path),
-			Kind:        "module",
-			Exported:    na.modExp[mk],
-			FromGround:  len(path) > 0 && modFromGround[mk],
-			ReadOnly:    len(path) > 0 && modReadOnly[mk],
-			SubTrees:    emptySub(),
-		}
-		for _, e := range n.order {
-			if e.module {
-				sub := append(copyModule(path), Name(e.name))
-				t.SubTrees = append(t.SubTrees, build(n.subs[e.name], e.name, sub))
-			} else {
-				bc := BaseChunk{Module: path, Chunk: Name(e.name)}
-				bk := bc.key()
-				k := leafKind[bk]
-				if k == "" {
-					k = "chunk"
-				}
-				t.SubTrees = append(t.SubTrees, treeJSON{
-					Name:       e.name,
-					Kind:       k,
-					Exported:   expMap[bk],
-					FromGround: leafFromGround[bk],
-					ReadOnly:   leafReadOnly[bk],
-					SubTrees:   emptySub(),
-					Leaf:       true,
-				})
-			}
-		}
-		return t
-	}
-	tree := build(root, "/", nil)
-	assignRefs(&tree, "module", "chunk", false)
-	return tree
-}
-
-@? function-litar.buildChunkTreeWithGround @~ .@/function-litar.assignRefs @~ ..@/Syntax@/function-litar.copyModule @~ .@/function-litar.emptySub @~ .@/function-litar.modDescOf @~ .@/function-litar.moduleGroundInfo @~ ..@/Composition@/function-litar.moduleKey @~ .@/function-litar.newNest @~ ..@/Syntax@/method-litar.BaseChunk.key @~ ..@/Syntax@/method-litar.Block.Module @~ ..@/Syntax@/method-litar.Block.isMeta @~ ..@/Syntax@/method-litar.ChunkRef.base @~ .@/method-litar.nest.addLeaf @~ .@/method-litar.nest.addSub @~ ..@/Composition@/method-litar.nodeAnalysis.chunkExportedMap @~ ..@/Composition@/method-litar.nodeAnalysis.isFileBase @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Syntax@/type-litar.BaseChunk @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/Syntax@/type-litar.Name @~ .@/type-litar.nest @~ ..@/Composition@/type-litar.nodeAnalysis @~ .@/type-litar.treeJSON @
-
-Collect module-owned base chunks (including private @@. chunks and archive files) for 'mod'.
-@<Project@/litar@/MCP@/collect own chunks of 'mod' from 'na'@=
-ownChunkMap := map[string]BaseChunk{}
-ownChunkKind := map[string]string{}
-for i, b := range na.chain {
-	if na.isOverridden(i) || b.isMeta() {
-		continue
-	}
-	if b.IsFile {
-		if modulesEqual(b.Ref.Module, mod) {
-			bc := b.Ref.base()
-			ownChunkMap[bc.key()] = bc
-			ownChunkKind[bc.key()] = "file"
-		}
-		continue
-	}
-	if len(b.Ref.Labels) == 0 && modulesEqual(b.Ref.Module, mod) {
-		bc := b.Ref.base()
-		ownChunkMap[bc.key()] = bc
-		if ownChunkKind[bc.key()] == "" {
-			ownChunkKind[bc.key()] = "chunk"
-		}
-	}
-	for _, pt := range b.Parts {
-		if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" && len(pt.Ref.Labels) == 0 && modulesEqual(pt.Ref.Module, mod) {
-			bc := pt.Ref.base()
-			if !na.isFileBase(bc) {
-				ownChunkMap[bc.key()] = bc
-				if ownChunkKind[bc.key()] == "" {
-					ownChunkKind[bc.key()] = "chunk"
-				}
-			}
-		}
-	}
-}
-ownBCs := make([]BaseChunk, 0, len(ownChunkMap))
-for _, bc := range ownChunkMap {
-	ownBCs = append(ownBCs, bc)
-}
-slices.SortFunc(ownBCs, compareBaseChunks)
-ownChunks := make([]scopeChunkJSON, len(ownBCs))
-for i, bc := range ownBCs {
-	k := ownChunkKind[bc.key()]
-	if k == "" {
-		k = "chunk"
-	}
-	ownChunks[i] = scopeChunkJSON{
-		Name:     string(bc.Chunk),
-		Module:   formatModule(bc.Module),
-		Full:     bc.String(),
-		Ref:      chunkRefOfBase(bc.Module, bc.Chunk),
-		Kind:     k,
-		Exported: expMap[bc.key()],
-	}
-}
-@~ .@/function-litar.chunkRefOfBase @~ ..@/Composition@/function-litar.compareBaseChunks @~ ..@/Syntax@/function-litar.formatModule @~ ..@/Syntax@/function-litar.modulesEqual @~ ..@/Syntax@/method-litar.BaseChunk.String @~ ..@/Syntax@/method-litar.BaseChunk.key @~ ..@/Syntax@/method-litar.Block.isMeta @~ ..@/Syntax@/method-litar.ChunkRef.base @~ ..@/Composition@/method-litar.nodeAnalysis.isFileBase @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Syntax@/type-litar.BaseChunk @~ .@/type-litar.scopeChunkJSON @.
-
-Collect resolved specialization label chains whose leftmost label belongs to 'mod'.
-@<Project@/litar@/MCP@/collect own specialization units of 'mod' from 'na'@=
-seenSpecs := map[string]bool{}
-var ownSpecs []specEntryJSON
-for _, ch := range na.specializationChains(nil) {
-	if len(ch) == 0 || !modulesEqual(ch[0].Module, mod) {
-		continue
-	}
-	r := labelsRefOf(ch)
-	if seenSpecs[r] {
-		continue
-	}
-	seenSpecs[r] = true
-	ownSpecs = append(ownSpecs, specEntryJSON{
-		Labels: labelStrings(ch),
-		Text:   formatLabelChain(ch),
-		Ref:    r,
-	})
-}
-slices.SortFunc(ownSpecs, func(a, b specEntryJSON) int {
-	if c := cmp.Compare(len(a.Labels), len(b.Labels)); c != 0 {
-		return c
-	}
-	return cmp.Compare(a.Text, b.Text)
-})
-@~ .@/function-litar.formatLabelChain @~ .@/function-litar.labelStrings @~ .@/function-litar.labelsRefOf @~ ..@/Syntax@/function-litar.modulesEqual @~ ..@/Composition@/method-litar.nodeAnalysis.specializationChains @~ .@/type-litar.specEntryJSON @.
 
 
 
@@ -23276,108 +23259,130 @@ Styles for the multi-lens sidebar, collapsible ground group, node overview dashb
 
 @
 
-Verify additive overview metadata: ground provenance (fromGround/readOnly), item descriptions on tree://item, blocks://, and scope://, module ownChunks/ownSpecs/definedItems/counts, and header usedBy counts.
-@<Project@/litar@/Tests@/mcp test@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
-func TestMCPOverviewMetadata(t *testing.T) {
-	ctx := context.Background()
-	session := connectMCP(t, ctx)
+Core types: names, chunk references, blocks, nodes, worlds, and their helpers.
+@[Project@/litar@/Syntax@/litar/internal/litar/types.go@=
+@<.@/types@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
 
-	rootDir := t.TempDir()
-	gDir := filepath.Join(rootDir, "ground")
-	pDir := filepath.Join(rootDir, "proj")
-	if err := os.MkdirAll(gDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.MkdirAll(pDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(gDir, "composer.json"), `{"description":"g","ground":null,"nodes":[{"name":"G","archive":"g.la","description":"g","mappings":[],"base":[]}]}`)
-	writeFile(t, filepath.Join(gDir, "g.la"), ""+
-		"@@<Lib@@/.meta@@=\n{\"description\":\"ground library\"}\n@@.\n"+
-		"@@<Lib@@/tpl@@=\n@@!@@<.@@/slot@@>\n@@\n"+
-		"@@<Lib@@/slot@@=@@\n")
-	writeFile(t, filepath.Join(pDir, "composer.json"), `{"description":"p","ground":"../ground","nodes":[{"name":"App","archive":"a.la","description":"a","mappings":[],"base":["G"]}]}`)
-	writeFile(t, filepath.Join(pDir, "a.la"), ""+
-		"@@<App@@/.meta@@=\n{\"description\":\"application\",\"exported\":true}\n@@.\n"+
-		"Core idea of the app.\n"+
-		"@@<App@@/concepts@@=\n@@? concept-core @@\n"+
-		"Main greeting routine.\n"+
-		"@@<App@@/run@@:Lib@@/slot@@=\n@@<.@@/helper@@>\n@@? function-run @@~ .@@/concept-core @@\n"+
-		"@@<App@@/helper@@=\nhi\n@@.\n"+
-		"@@[out.txt@@=\n@@<App@@/run@@:Lib@@/tpl@@>\n@@\n")
+The parser of archives, expressions, module paths, and items.
+@[Project@/litar@/Syntax@/litar/internal/litar/parse.go@=
+@<.@/parse@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
 
-	c := callTool(t, ctx, session, "import_composition", map[string]any{"path": pDir})
-	nRef := refOf("node", "G", "App")
+Module scope visibility, .meta extraction, four-step specialization inference, and cross-level overriding.
+@[Project@/litar@/Composition@/litar/internal/litar/scope.go@=
+@<.@/scope@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
 
-	// 1. tree://chunk marks Lib fromGround=true, readOnly=true and App fromGround=false, readOnly=false.
-	var ct treeJSON
-	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "tree://chunk/"+c+"/"+nRef)), &ct); err != nil {
-		t.Fatal(err)
-	}
-	libMod, ok := findTree(ct, "Lib")
-	if !ok || !libMod.FromGround || !libMod.ReadOnly {
-		t.Fatalf("expected Lib fromGround=true readOnly=true: %+v", libMod)
-	}
-	appMod, ok := findTree(ct, "App")
-	if !ok || appMod.FromGround || appMod.ReadOnly {
-		t.Fatalf("expected App fromGround=false readOnly=false: %+v", appMod)
-	}
+The evaluator: expands references through specialization, detects cycles, and runs filters.
+@[Project@/litar@/Evaluation@/litar/internal/litar/eval.go@=
+@<.@/eval@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
 
-	// 2. tree://item populates defining comment descriptions on item leaves.
-	var it treeJSON
-	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "tree://item/"+c+"/"+nRef)), &it); err != nil {
-		t.Fatal(err)
-	}
-	coreItem, ok := findTree(it, "App", "concept-core")
-	if !ok || coreItem.Description != "Core idea of the app." {
-		t.Fatalf("item description in tree://item: %+v", coreItem)
-	}
+Filters: the file catalog and views, shebang parsing, and running filter scripts.
+@[Project@/litar@/Evaluation@/litar/internal/litar/filter.go@=
+@<.@/filter@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
 
-	// 3. scope:// reports blockCount, ownChunks (including private helper), ownSpecs, and definedItems ranked with concept- first.
-	var sc scopeJSON
-	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "scope://"+c+"/"+nRef+"/"+appMod.Ref)), &sc); err != nil {
-		t.Fatal(err)
-	}
-	if sc.BlockCount != 3 || sc.SubtreeBlockCount != 3 {
-		t.Fatalf("unexpected App block counts: %+v", sc)
-	}
-	hasPrivHelper := false
-	for _, ch := range sc.OwnChunks {
-		if ch.Name == "helper" && !ch.Exported && ch.Kind == "chunk" {
-			hasPrivHelper = true
-		}
-	}
-	if !hasPrivHelper {
-		t.Fatalf("expected private helper in ownChunks: %+v", sc.OwnChunks)
-	}
-	if len(sc.OwnSpecs) != 1 || sc.OwnSpecs[0].Text != "App@@/run" {
-		t.Fatalf("unexpected ownSpecs: %+v", sc.OwnSpecs)
-	}
-	if len(sc.DefinedItems) != 2 || sc.DefinedItems[0].Name != "concept-core" || sc.DefinedItems[0].Description != "Core idea of the app." {
-		t.Fatalf("unexpected definedItems: %+v", sc.DefinedItems)
-	}
+The filter cache: the output of a filter run kept on disk under everything the run reads,
+so a later run with the same script, input, and view files is not started again.
+@[Project@/litar@/Evaluation@/litar/internal/litar/cache.go@=
+@<.@/cache@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
 
-	// 4. blocks://module includes item description and header usedBy count on helper.
-	var modBlocks []blockJSON
-	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "blocks://module/"+c+"/"+nRef+"/"+appMod.Ref)), &modBlocks); err != nil {
-		t.Fatal(err)
-	}
-	foundUsedBy := false
-	foundItemDesc := false
-	for _, b := range modBlocks {
-		if b.Header != nil && b.Header.Full == "App@@/helper" && b.Header.UsedBy == 1 {
-			foundUsedBy = true
-		}
-		for _, item := range b.Items {
-			if item.Name == "concept-core" && !item.Defines && item.Description == "Core idea of the app." {
-				foundItemDesc = true
-			}
-		}
-	}
-	if !foundUsedBy || !foundItemDesc {
-		t.Fatalf("expected usedBy=1 on App@@/helper (%v) and item description on concept-core ref (%v): %+v", foundUsedBy, foundItemDesc, modBlocks)
-	}
-}
+The FUSE view that shows a filter the files of its view.
+@[Project@/litar@/Evaluation@/litar/internal/litar/fuse.go@=
+@<.@/fuse@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
 
-@~ .@/function-litar.callTool @~ .@/function-litar.connectMCP @~ .@/function-litar.findTree @~ .@/function-litar.readResource @~ ..@/MCP@/function-litar.refOf @~ .@/function-litar.writeFile @~ ..@/MCP@/type-litar.blockJSON @~ ..@/MCP@/type-litar.scopeJSON @~ ..@/MCP@/type-litar.treeJSON @.
+Linux FUSE mount, detach, and availability checks.
+@[Project@/litar@/Evaluation@/litar/internal/litar/fuse_linux.go@=
+@<.@/fuse linux@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
+
+macOS (macFUSE) mount, detach, and availability checks.
+@[Project@/litar@/Evaluation@/litar/internal/litar/fuse_darwin.go@=
+@<.@/fuse darwin@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
+
+Compositions: composer.json, grounds, the node graph, and archive edits with compaction.
+@[Project@/litar@/Composition@/litar/internal/litar/compose.go@=
+@<.@/compose@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
+
+Listings: literal, effective, depend, and reference outputs, and module, chunk, and item trees.
+@[Project@/litar@/Rewrite@/litar/internal/litar/list.go@=
+@<.@/list@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
+
+Renaming a chunk or a module and operating the files of a node: both rewrite names in place
+in every block that holds them, so the blocks keep their content and their comments.
+@[Project@/litar@/Rewrite@/litar/internal/litar/rewrite.go@=
+@<.@/rewrite@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
+
+The MCP server: its tools, resources, and the trees it renders.
+@[Project@/litar@/MCP@/litar/internal/litar/mcp.go@=
+@<.@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
+
+The parsed command line: choosing the action, and dispatch to the print, listing, and agent modes.
+@[Project@/litar@/CLI@/litar/internal/litar/cli.go@=
+@<.@/cli@:Project@/litar@/litar@:Language@/Go@/File@/file@>
+@
+
+
+@<Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+
+@<Project@/litar@/CLI@/litar command@:@/command@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Web@/litar-web@:@/command@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Syntax@/types@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Syntax@/parse@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Composition@/scope@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Evaluation@/eval@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Evaluation@/filter@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Evaluation@/cache@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Evaluation@/fuse@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Evaluation@/fuse linux@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Evaluation@/fuse darwin@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Composition@/compose@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Rewrite@/list@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Rewrite@/rewrite@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/CLI@/cli@:Project@/litar@/litar@:Language@/Go@/File@/file@+@
+
+@<Project@/litar@/Tests@/parse test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
+
+@<Project@/litar@/Tests@/scope test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
+
+@<Project@/litar@/Tests@/eval test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
+
+@<Project@/litar@/Tests@/filter test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
+
+@<Project@/litar@/Tests@/compose test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
+
+@<Project@/litar@/Tests@/meta test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
+
+@<Project@/litar@/Tests@/rewrite test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
+
+@<Project@/litar@/Tests@/mcp test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
+
+@<Project@/litar@/Tests@/cli test@:Project@/litar@/litar@:Language@/Go@/File@/file@+@.
+
 

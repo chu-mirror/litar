@@ -346,7 +346,7 @@ const sure = (question, ok = 'Delete') => ask(question, [], ok);
 const subs = t => t['sub-trees'] || [];
 const key = names => names.join('\0');
 function index(t) {
-  const ix = {at: new Map(), mod: new Map(), byRef: new Map(), modExp: new Map(), modules: []};
+  const ix = {at: new Map(), mod: new Map(), byRef: new Map(), modExp: new Map(), fileByPath: new Map(), modules: []};
   if (t && t.ref) {
     ix.mod.set('', t.ref);
     ix.modExp.set('', Boolean(t.exported));
@@ -358,6 +358,7 @@ function index(t) {
       const p = [...path, s.name];
       const branch = s.kind ? s.kind === 'module' : subs(s).length > 0;
       (branch ? ix.mod : ix.at).set(key(p), s.ref);
+      if (s.kind === 'file') ix.fileByPath.set(s.name, ix.fileByPath.has(s.name) ? null : s.ref);
       ix.byRef.set(s.ref, {path: p, branch, kind: s.kind || (branch ? 'module' : 'chunk'), exported: Boolean(s.exported), fromGround: Boolean(s.fromGround), readOnly: Boolean(s.readOnly), description: s.description || ''});
       if (branch) {
         ix.modExp.set(key(p), Boolean(s.exported));
@@ -635,7 +636,7 @@ function renderFilesLens(fileTreeData, chunkIx, q) {
         }, open ? '▾' : '▸');
         rows.push(h('li', {}, h('div', {class: 'row mod-row', title: fullPath + '/'}, chev, h('span', {}, s.name + '/')), open && kids ? kids : null));
       } else {
-        const chunkRef = chunkIx.at.get(key([fullPath]));
+        const chunkRef = chunkIx.at.get(key([fullPath])) || chunkIx.fileByPath.get(fullPath) || null;
         const href = chunkRef ? here('chunk', chunkRef) : here('file', s.ref, fullPath);
         const sel = (chunkRef && chunkRef === state.sel) || s.ref === state.sel;
         rows.push(h('li', {}, h('div', {class: 'row' + (sel ? ' sel' : ''), title: fullPath},
@@ -1797,6 +1798,7 @@ async function nodeView(tab = 'overview') {
         f.kind === 'archive'
           ? h('a', {class: 'file', href: here('chunk', f.ref)}, f.path)
           : (f.dir ? h('span', {class: 'file'}, f.path + '/') : h('a', {class: 'file', href: here('file', f.ref, f.path)}, f.path)),
+        f.module && f.module !== '/' ? h('span', {class: 'meta'}, f.module.split(ctl('/')).join(' / ')) : null,
         f.executable ? h('span', {class: 'badge exp'}, 'executable') : null,
         f.kind === 'mapping' ? h('span', {class: 'badge'}, 'mapping') : null);
       parts.push(h('h2', {}, 'Outputs & files (' + files.length + ')'));

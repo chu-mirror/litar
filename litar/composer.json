@@ -8,17 +8,17 @@
             "description": "The litar tool: archive parser, scope analyzer, composer, evaluator, filters, CLI, FUSE view, and MCP server, with its unit tests and build files.",
             "mappings": [
                 {
-                    "path": "litar/mod/",
-                    "origin": "mod",
-                    "exported": true
-                },
-                {
                     "path": "Project@/litar@/Tests@/litar/internal/litar/testdata/examples/",
                     "origin": "../examples"
                 },
                 {
                     "path": "Project@/litar@/Tests@/litar/internal/litar/testdata/grounds/standard/",
                     "origin": "../standard"
+                },
+                {
+                    "path": "Project@/litar@/litar/mod/",
+                    "origin": "mod",
+                    "exported": true
                 }
             ],
             "base": [

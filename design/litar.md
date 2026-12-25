@@ -261,7 +261,7 @@ This limitation is chunk-wise; so even if `spec2@:chunk` already means `spec2@:s
 it's still possible to have `spec2@:another chunk` evaluate to itself.
 
 A list of labels like `spec3@:spec2@:spec1` is called a specialization chain.
-Any existing label has a unique chain corresponding to it.
+Any existing label has a unique chain corresponding to it for each chunk it specializes.
 
 When evaluating a specialized chunk,
 we apply all matching blocks in order of blocks,
@@ -309,10 +309,10 @@ Sometimes, we want to keep some chunks from propagation.
 @
 ```
 
-Marker `@\`` stops specialization on `chunk` from propagating to `ref chunk`.
+Marker `` @` `` stops specialization on `chunk` from propagating to `ref chunk`.
 After the first round of evaluation of `@<label@:chunk@>`,
 it gets `@<ref chunk@>` rather than `@<label@:ref chunk@>`.
-`@\`` may appear only immediately before any legal reference to a chunk.
+`` @` `` may appear only immediately before any legal reference to a chunk.
 
 ## Module
 
@@ -536,13 +536,13 @@ litar infers which chunks exist in `Scope(M)` in four steps:
    - *upward unspecialized containment* (after saturating the rule above): if `(L, C)` has chain `Chain`
      and an unspecialized block `@<P@=` or `@<P@+` in `Scope(M)`—not followed by a later `@=` block on `P`
      in `Scope(M)` with leftmost label `L` or resolved header chain a suffix of `Chain`—contains an unspecialized
-     reference `@<C...@>` without `@\`` (not a `@|filter`), assign `(L, P)` the chain `Chain`;
+     reference `@<C...@>` without `` @` `` (not a `@|filter`), assign `(L, P)` the chain `Chain`;
    - *downward propagation* (after saturating the two rules above): if `(L, P)` has chain `Chain`,
      consider the effective matching blocks of `Chain @: P` in `Scope(M)`—those blocks in `Scope(M)`
      applied to `P` whose resolved header chain `H` is a suffix of `Chain` (including empty `H` on
      unspecialized `@<P@=` or `@<P@+`), discarding any preceded by a later matching `@=` block.
      For each such effective block where `H` is a proper suffix of `Chain` (`Chain = R @: H` with `R` non-empty),
-     propagate each non-empty suffix `R'` of `R` to every chunk reference without `@\`` in that block
+     propagate each non-empty suffix `R'` of `R` to every chunk reference without `` @` `` in that block
      (not `@|filter`s) whose base chunk `C` is in `Scope(M)`—assigning `(leftmost(R'), C)` chain `R'`
      on an unspecialized `@<C...@>`, or `R' @: S_chain` on a specialized `@<S...@>`
      that resolves in `Scope(M)` to `S_chain @: C`.
@@ -679,7 +679,7 @@ how to decide what files a filter can access, etc.
 
 The rule of evaluation is completed now that filters are introduced.
 Here is a little addition: evaluation also keeps indentation.
-If only spaces and tabs precede a reference (including `@!@<...@>`, `@\`@<...@>`) on its line,
+If only spaces and tabs precede a reference (including `@!@<...@>`, `` @` ``@<...@>`) on its line,
 the content replacing it is indented at the same level:
 each of its non-empty lines after the first is preceded by the same spaces and tabs.
 This little tuning makes the evaluation more intuitive,

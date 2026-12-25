@@ -8,10 +8,12 @@ import (
 	"sync"
 )
 
-var fileCache = struct {
-	sync.Mutex
+var fileCache = &evalFileCache{files: map[string]cachedFile{}}
+
+type evalFileCache struct {
+	mu    sync.Mutex
 	files map[string]cachedFile
-}{files: map[string]cachedFile{}}
+}
 
 type cycleError struct {
 	chain []string
@@ -23,17 +25,16 @@ type frame struct {
 }
 
 type Evaluator struct {
-	mu        sync.Mutex
-	na        *nodeAnalysis
-	byBase    map[string][]int
-	fileBases map[string]bool
-	stack     []frame
-	deps      []map[string]dependency
-	fuseErr   error
-	stderr    io.Writer
-	composer  string
-	node      string
-	fuse      *fuseClient
+	mu       sync.Mutex
+	na       *nodeAnalysis
+	byBase   map[string][]int
+	stack    []frame
+	deps     []map[string]dependency
+	fuseErr  error
+	stderr   io.Writer
+	composer string
+	node     string
+	fuse     *fuseClient
 }
 
 type cachedFile struct {
@@ -48,6 +49,19 @@ type dependency struct {
 	isView      bool
 	uncacheable bool
 	sum         [sha256.Size]byte
+}
+
+func (c *evalFileCache) get(key string) (cachedFile, bool) {
+	c.mu.Lock()
+	cf, ok := c.files[key]
+	c.mu.Unlock()
+	return cf, ok
+}
+
+func (c *evalFileCache) put(key string, cf cachedFile) {
+	c.mu.Lock()
+	c.files[key] = cf
+	c.mu.Unlock()
 }
 
 func (e *cycleError) Error() string {
@@ -68,6 +82,16 @@ func (e *Evaluator) takeFuseErr() error {
 	return err
 }
 
+func (e *Evaluator) closeFuse() {
+	e.mu.Lock()
+	fc := e.fuse
+	e.fuse = nil
+	e.mu.Unlock()
+	if fc != nil {
+		fc.close()
+	}
+}
+
 func (e *Evaluator) Eval(ref ChunkRef, filters []Filter) (string, error) {
 	e.mu.Lock()
 	defer func() {
@@ -82,18 +106,14 @@ func (e *Evaluator) Eval(ref ChunkRef, filters []Filter) (string, error) {
 }
 
 func (e *Evaluator) evalLocked(ref ChunkRef, filters []Filter) (string, error) {
-	if e.na.err != nil {
-		return "", e.na.err
+	if err := e.na.check(); err != nil {
+		return "", err
 	}
 	var (
 		text    string
 		evalMod ModulePath
-		err     error
 	)
-	if ref.Chunk == "" {
-		text = ""
-		evalMod = nil
-	} else {
+	if ref.Chunk != "" {
 		rc, _, err := e.na.resolveTopLevel(ref)
 		if err != nil {
 			return "", err
@@ -102,29 +122,14 @@ func (e *Evaluator) evalLocked(ref ChunkRef, filters []Filter) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		if len(rc.chain) > 0 {
-			evalMod = rc.chain[0].Module
-		} else {
-			evalMod = rc.base.Module
-		}
+		evalMod = rc.module()
 	}
-	if len(filters) == 0 {
-		return text, nil
-	}
-	s := e.na.scopeFor(evalMod)
 	for _, f := range filters {
-		if e.fileBases[f.Ref.base().key()] {
-			return "", fmt.Errorf("file '%s' cannot be used as a filter", f.Ref.base())
+		fRC, err := e.na.resolveFilter(evalMod, f)
+		if err != nil {
+			return "", err
 		}
-		fChain, fBase, ok := s.resolveRef(f.Ref)
-		if !ok {
-			rc, _, rerr := e.na.resolveTopLevel(f.Ref)
-			if rerr != nil {
-				return "", fmt.Errorf("chunk '%s' is not defined", f.Ref.String())
-			}
-			fChain, fBase = rc.chain, rc.base
-		}
-		text, err = e.runSingleFilterLocked(text, resolvedChunk{chain: fChain, base: fBase}, f.View, evalMod)
+		text, err = e.runSingleFilterLocked(text, fRC, f.View, evalMod)
 		if err != nil {
 			return "", err
 		}
@@ -136,10 +141,8 @@ func (e *Evaluator) expandLocked(rc resolvedChunk) (string, error) {
 	if !e.isArchiveFile(rc) {
 		return e.expandChunkLocked(rc)
 	}
-	cacheKey := rc.base.key()
-	fileCache.Lock()
-	cached, ok := fileCache.files[cacheKey]
-	fileCache.Unlock()
+	cacheKey := rc.baseKey()
+	cached, ok := fileCache.get(cacheKey)
 	if ok && e.unchanged(cached.deps) {
 		e.addDeps(cached.deps)
 		return cached.text, nil
@@ -164,16 +167,30 @@ func (e *Evaluator) expandFileLocked(rc resolvedChunk, cacheKey string) (string,
 		}
 	}
 	if cacheable {
-		fileCache.Lock()
-		fileCache.files[cacheKey] = cachedFile{text: text, deps: deps}
-		fileCache.Unlock()
+		fileCache.put(cacheKey, cachedFile{text: text, deps: deps})
 	}
 	return text, nil
 }
 
+func (e *Evaluator) effectiveBlockIndices(rc resolvedChunk) []int {
+	var eff []int
+	for _, idx := range e.byBase[rc.baseKey()] {
+		b := e.na.block(idx)
+		h := e.na.resolved(idx).header()
+		if !rc.matchesHeader(h) {
+			continue
+		}
+		if b.Op == OpSet {
+			eff = eff[:0]
+		}
+		eff = append(eff, idx)
+	}
+	return eff
+}
+
 func (e *Evaluator) expandChunkLocked(rc resolvedChunk) (string, error) {
-	key := canonicalChunkKey(rc.chain, rc.base)
-	name := formatCanonicalChunk(rc.chain, rc.base)
+	key := rc.key()
+	name := rc.String()
 	for i, fr := range e.stack {
 		if fr.key == key {
 			chain := make([]string, 0, len(e.stack)-i+1)
@@ -188,25 +205,14 @@ func (e *Evaluator) expandChunkLocked(rc resolvedChunk) (string, error) {
 	e.stack = append(e.stack, frame{key: key, name: name})
 	defer func() { e.stack = e.stack[:len(e.stack)-1] }()
 
-	var eff []int
-	for _, idx := range e.byBase[rc.base.key()] {
-		b := e.na.chain[idx]
-		h := e.na.blocks[idx].headerChain
-		if !isChainSuffix(h, rc.chain) {
-			continue
-		}
-		if b.Op == OpSet {
-			eff = eff[:0]
-		}
-		eff = append(eff, idx)
-	}
+	eff := e.effectiveBlockIndices(rc)
 	if len(eff) == 0 {
 		return "", fmt.Errorf("chunk '%s' is not defined", name)
 	}
 
 	var acc string
 	for _, idx := range eff {
-		b := e.na.chain[idx]
+		b := e.na.block(idx)
 		text, err := e.expandBlock(idx, rc)
 		if err != nil {
 			return "", err
@@ -224,10 +230,7 @@ func (e *Evaluator) expandChunkLocked(rc resolvedChunk) (string, error) {
 }
 
 func (e *Evaluator) isArchiveFile(rc resolvedChunk) bool {
-	if len(rc.chain) > 0 {
-		return false
-	}
-	return e.fileBases[rc.base.key()]
+	return e.na.isFileChunk(rc)
 }
 
 func (e *Evaluator) recording() map[string]dependency {
@@ -298,28 +301,7 @@ func (e *Evaluator) unchanged(deps map[string]dependency) bool {
 
 func (e *Evaluator) chunkSum(rc resolvedChunk) [sha256.Size]byte {
 	h := sha256.New()
-	for _, idx := range e.byBase[rc.base.key()] {
-		b := e.na.chain[idx]
-		rb := e.na.blocks[idx]
-		if isChainSuffix(rb.headerChain, rc.chain) {
-			fmt.Fprintf(h, "%d:%s\x00%s\x00", len(b.Raw), b.Raw, canonicalChunkKey(rb.headerChain, b.Ref.base()))
-			for pi, pt := range b.Parts {
-				if pt.Ref == nil {
-					continue
-				}
-				if pt.Ref.Chunk != "" {
-					pr := rb.partRefs[pi]
-					fmt.Fprintf(h, "r%d:%s\x00", pi, canonicalChunkKey(pr.chain, pr.base))
-				}
-				for fi, fr := range rb.partFilters[pi] {
-					fmt.Fprintf(h, "pf%d:%d:%s\x00", pi, fi, canonicalChunkKey(fr.chain, fr.base))
-				}
-			}
-			for fi, fr := range rb.blkFilters {
-				fmt.Fprintf(h, "bf%d:%s\x00", fi, canonicalChunkKey(fr.chain, fr.base))
-			}
-		}
-	}
+	e.na.hashMatchedBlocks(h, e.byBase[rc.baseKey()], rc)
 	var sum [sha256.Size]byte
 	copy(sum[:], h.Sum(nil))
 	return sum
@@ -327,7 +309,7 @@ func (e *Evaluator) chunkSum(rc resolvedChunk) [sha256.Size]byte {
 
 func (e *Evaluator) viewSum(evalMod ModulePath, view []ViewOp) ([sha256.Size]byte, bool) {
 	h := sha256.New()
-	files, err := e.na.scopeFor(evalMod).applyView(view)
+	files, err := e.na.viewFiles(evalMod, view)
 	if err != nil {
 		fmt.Fprintf(h, "error %s\n", err)
 	}
@@ -344,15 +326,10 @@ func (e *Evaluator) viewSum(evalMod ModulePath, view []ViewOp) ([sha256.Size]byt
 }
 
 func (e *Evaluator) expandBlock(idx int, applied resolvedChunk) (string, error) {
-	b := e.na.chain[idx]
-	rb := e.na.blocks[idx]
-	h := rb.headerChain
-	rem := applied.chain[:len(applied.chain)-len(h)]
-
-	evalMod := applied.base.Module
-	if len(applied.chain) > 0 {
-		evalMod = applied.chain[0].Module
-	}
+	b := e.na.block(idx)
+	rb := e.na.resolved(idx)
+	rem := applied.remainder(rb.header())
+	evalMod := applied.module()
 
 	var sb strings.Builder
 	indent, blank := "", true
@@ -367,21 +344,20 @@ func (e *Evaluator) expandBlock(idx int, applied resolvedChunk) (string, error) 
 			err  error
 		)
 		if part.Ref.Chunk != "" {
-			innerRC := rb.partRefs[pi]
-			targetChain := innerRC.chain
-			if !part.Ref.NoPropagate && len(rem) > 0 {
-				targetChain = append(copyChain(rem), innerRC.chain...)
-				if hasDuplicateLabel(targetChain) {
-					return "", fmt.Errorf("cyclic specialization chain '%s' on chunk '%s'", formatCanonicalChunk(targetChain, innerRC.base), innerRC.base)
+			targetRC := rb.partRef(pi)
+			if !part.Ref.NoPropagate {
+				targetRC, err = targetRC.propagate(rem)
+				if err != nil {
+					return "", err
 				}
 			}
-			text, err = e.expandLocked(resolvedChunk{chain: targetChain, base: innerRC.base})
+			text, err = e.expandLocked(targetRC)
 			if err != nil {
 				return "", err
 			}
 		}
 		if len(part.Ref.Filters) > 0 {
-			fRCs := rb.partFilters[pi]
+			fRCs := rb.partFiltersAt(pi)
 			for fi, f := range part.Ref.Filters {
 				text, err = e.runSingleFilterLocked(text, fRCs[fi], f.View, evalMod)
 				if err != nil {
@@ -398,7 +374,7 @@ func (e *Evaluator) expandBlock(idx int, applied resolvedChunk) (string, error) 
 	text := sb.String()
 	for fi, f := range b.Filters {
 		var err error
-		text, err = e.runSingleFilterLocked(text, rb.blkFilters[fi], f.View, evalMod)
+		text, err = e.runSingleFilterLocked(text, rb.blockFilter(fi), f.View, evalMod)
 		if err != nil {
 			return "", err
 		}
@@ -412,9 +388,9 @@ func (e *Evaluator) runSingleFilterLocked(text string, fRC resolvedChunk, view [
 		return "", err
 	}
 	e.recordView(evalMod, view)
-	filterName := formatCanonicalChunk(fRC.chain, fRC.base)
+	filterName := fRC.String()
 	e.mu.Unlock()
-	out, runErr := executeFilter(e, script, text, filterName, evalMod, view)
+	out, runErr := e.executeFilter(script, text, filterName, evalMod, view)
 	e.mu.Lock()
 	if fuse := e.takeFuseErr(); fuse != nil {
 		return "", fuse
@@ -428,7 +404,7 @@ func (e *Evaluator) runSingleFilterLocked(text string, fRC resolvedChunk, view [
 func (e *Evaluator) readFileChunk(mod ModulePath, path Name) ([]byte, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	text, err := e.expandLocked(resolvedChunk{base: BaseChunk{Module: mod, Chunk: path}})
+	text, err := e.expandLocked(fileResolvedChunk(mod, path))
 	if err != nil {
 		if e.fuseErr == nil {
 			e.fuseErr = err
@@ -471,31 +447,34 @@ func (e *Evaluator) fuseSession() (*fuseClient, error) {
 	return existing, nil
 }
 
+func (e *Evaluator) mountView(slot string, files []viewFile) (*mount, error) {
+	if err := validateViewTree(files); err != nil {
+		return nil, err
+	}
+	fc, err := e.fuseSession()
+	if err != nil {
+		return nil, err
+	}
+	return fc.mount(slot, files)
+}
+
 func NewEvaluator(chain []Block, mappings []Mapping, stderr io.Writer) *Evaluator {
 	if stderr == nil {
 		stderr = io.Discard
 	}
 	na := analyzeNode(chain, mappings)
 	byBase := make(map[string][]int, len(chain))
-	fileBases := map[string]bool{}
 	for i, b := range chain {
-		if na.overridden != nil && na.overridden[i] {
-			continue
-		}
-		if b.Ref.Chunk == ".meta" {
+		if na.isOverridden(i) || b.isMeta() {
 			continue
 		}
 		bk := b.Ref.base().key()
 		byBase[bk] = append(byBase[bk], i)
-		if b.IsFile {
-			fileBases[bk] = true
-		}
 	}
 	return &Evaluator{
-		na:        na,
-		byBase:    byBase,
-		fileBases: fileBases,
-		stderr:    stderr,
+		na:     na,
+		byBase: byBase,
+		stderr: stderr,
 	}
 }
 

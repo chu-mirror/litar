@@ -8,33 +8,6 @@ import (
 	"strings"
 )
 
-const (
-	spanHeader     spanRole = iota // the qualified name of a @< block header
-	spanRef                        // a reference in content
-	spanFilter                     // a filter of a pipeline
-	spanFileHeader                 // the [module@/]path of a @[ or @( file header
-	spanViewPath                   // a path operand of @+ or @- in a filter view
-	spanItemDef                    // an item name after @?
-	spanItemRef                    // a [module@/]item reference after @~
-)
-
-type spanRole int
-
-type nameSpan struct {
-	start, end int
-	role       spanRole
-	ref        ChunkRef
-	name       Name
-	item       Item
-	rawText    string
-}
-
-type spanScanner struct {
-	p        parser
-	blockMod ModulePath
-	spans    []nameSpan
-}
-
 type renaming struct {
 	module bool
 	items  bool
@@ -73,227 +46,13 @@ type fileIndex struct {
 	modExp map[string]bool
 }
 
-func (s *spanScanner) header() error {
-	p := &s.p
-	if len(p.src) < 2 {
-		return p.fail("unterminated block")
-	}
-	file := p.src[1] != '<'
-	p.i = 2
-	start := p.i
-	if !file {
-		ref, _, n, err := p.parseQName(qOpt{})
-		if err != nil {
-			return err
-		}
-		if len(ref.Labels) > 0 {
-			s.blockMod = ref.Labels[0].Module
-		} else {
-			s.blockMod = ref.Module
-		}
-		s.spans = append(s.spans, nameSpan{
-			start:   start,
-			end:     p.i,
-			role:    spanHeader,
-			ref:     ref,
-			rawText: string(p.src[start:p.i]),
-		})
-		p.i += n
-		return nil
-	}
-	rawMod, _, explicitMod, filePath, _, n, err := p.parseModSeg(qOpt{fileName: true})
-	if err != nil {
-		return err
-	}
-	s.blockMod = rawMod
-	s.spans = append(s.spans, nameSpan{
-		start:   start,
-		end:     p.i,
-		role:    spanFileHeader,
-		ref:     ChunkRef{Module: rawMod, ExplicitMod: explicitMod, Chunk: filePath},
-		name:    filePath,
-		rawText: string(p.src[start:p.i]),
-	})
-	p.i += n
-	return nil
-}
-
-func (s *spanScanner) body() error {
-	p := &s.p
-	for p.i < len(p.src) {
-		kind, n, ok := p.atControl()
-		if !ok {
-			p.i++
-			continue
-		}
-		if n == 2 && kind == '@' {
-			p.i += 2
-			continue
-		}
-		if _, end := isEndControl(kind, n); end {
-			return nil
-		}
-		switch {
-		case n == 2 && kind == '<':
-			p.i += n
-			if err := s.reference(); err != nil {
-				return err
-			}
-		case n == 2 && (kind == '`' || kind == '!'):
-			p.i += n
-			kNext, nNext, okNext := p.atControl()
-			if !okNext || nNext != 2 || kNext != '<' {
-				return nil
-			}
-			p.i += nNext
-			if err := s.reference(); err != nil {
-				return err
-			}
-		case n == 2 && kind == '|':
-			p.i += n
-			if err := s.filters(); err != nil {
-				return err
-			}
-		case n == 2 && (kind == '~' || kind == '?'):
-			p.i += n
-			return s.items(kind)
-		default:
-			return nil
-		}
-	}
-	return nil
-}
-
-func (s *spanScanner) reference() error {
-	p := &s.p
-	start := p.i
-	ref, kind, n, err := p.parseQName(qOpt{
-		dotOK:          true,
-		inBodyOrFilter: true,
-		blockMod:       s.blockMod,
-	})
-	if err != nil {
-		return err
-	}
-	if ref.Chunk != "" {
-		s.spans = append(s.spans, nameSpan{
-			start:   start,
-			end:     p.i,
-			role:    spanRef,
-			ref:     ref,
-			rawText: string(p.src[start:p.i]),
-		})
-	}
-	if kind == '|' && n == 2 {
-		p.i += n
-		if err := s.filters(); err != nil {
-			return err
-		}
-	}
-	p.i += 2
-	return nil
-}
-
-func (s *spanScanner) filters() error {
-	p := &s.p
-	for {
-		start := p.i
-		ref, kind, n, err := p.parseQName(qOpt{
-			dotOK:          true,
-			inBodyOrFilter: true,
-			blockMod:       s.blockMod,
-		})
-		if err != nil {
-			return err
-		}
-		s.spans = append(s.spans, nameSpan{
-			start:   start,
-			end:     p.i,
-			role:    spanFilter,
-			ref:     ref,
-			rawText: string(p.src[start:p.i]),
-		})
-		for isViewOp(kind, n) {
-			p.i += n
-			start = p.i
-			var name Name
-			if name, kind, n, err = p.readName(false); err != nil {
-				return err
-			}
-			if name != "/" {
-				s.spans = append(s.spans, nameSpan{
-					start:   start,
-					end:     p.i,
-					role:    spanViewPath,
-					name:    name,
-					rawText: string(p.src[start:p.i]),
-				})
-			}
-		}
-		if kind != '|' || n != 2 {
-			return nil
-		}
-		p.i += n
-	}
-}
-
-func (s *spanScanner) items(mark byte) error {
-	p := &s.p
-	for {
-		start := p.i
-		var (
-			kind byte
-			n    int
-			err  error
-		)
-		if mark == '?' {
-			var name Name
-			name, kind, n, err = p.readName(false)
-			if err != nil {
-				return err
-			}
-			s.spans = append(s.spans, nameSpan{
-				start:   start,
-				end:     p.i,
-				role:    spanItemDef,
-				item:    Item{Module: copyModule(s.blockMod), Name: name},
-				rawText: string(p.src[start:p.i]),
-			})
-		} else {
-			rawMod, leadingRoot, explicitMod, name, k2, n2, err2 := p.parseModSeg(qOpt{dotOK: true})
-			if err2 != nil {
-				return err2
-			}
-			kind, n = k2, n2
-			var itemMod ModulePath
-			if explicitMod {
-				itemMod, err = resolveRelModule(s.blockMod, rawMod, leadingRoot)
-				if err != nil {
-					return err
-				}
-			}
-			s.spans = append(s.spans, nameSpan{
-				start:   start,
-				end:     p.i,
-				role:    spanItemRef,
-				item:    Item{Module: itemMod, ExplicitMod: explicitMod, Name: name},
-				rawText: string(p.src[start:p.i]),
-			})
-		}
-		if (kind != '~' && kind != '?') || n != 2 {
-			return nil
-		}
-		p.i += n
-		mark = kind
-	}
-}
-
 func (w *World) subtree(n *Node) []*Node {
-	root := nodePath(*n)
+	root := n.path()
+	local := w.localNodes()
 	var nodes []*Node
-	for i := w.localAt; i < len(w.Nodes); i++ {
-		if hasPathPrefix(nodePath(w.Nodes[i]), root) {
-			nodes = append(nodes, &w.Nodes[i])
+	for i := range local {
+		if hasPathPrefix(local[i].path(), root) {
+			nodes = append(nodes, &local[i])
 		}
 	}
 	return nodes
@@ -326,7 +85,7 @@ func (w *World) rewriteNodes(nodes []*Node, edit func(Block, nameSpan) (string, 
 		if len(n.Base) > 0 {
 			if rev, aerr := w.ancestry(formatNodePath(n.Base)); aerr == nil {
 				for idx := len(rev) - 1; idx >= 0; idx-- {
-					p := formatNodePath(nodePath(*rev[idx]))
+					p := rev[idx].pathString()
 					if updated, ok := ownByPath[p]; ok {
 						base = append(base, updated...)
 					} else {
@@ -341,15 +100,13 @@ func (w *World) rewriteNodes(nodes []*Node, edit func(Block, nameSpan) (string, 
 		if err != nil {
 			return err
 		}
-		ownByPath[formatNodePath(nodePath(*n))] = arch.Blocks
+		ownByPath[n.pathString()] = arch.Blocks
 		all = append(all, pending{n: n, data: data, arch: arch})
 	}
 	for _, p := range all {
-		if err := writeFileKeepMode(p.n.Archive, p.data); err != nil {
-			return fmt.Errorf("could not write '%s'", p.n.Archive)
+		if err := p.n.writeArchive(p.data, p.arch); err != nil {
+			return err
 		}
-		p.n.Own = p.arch.Blocks
-		p.n.Trailing = p.arch.Trailing
 	}
 	return nil
 }
@@ -434,14 +191,7 @@ func (r renaming) edit(bl Block, sp nameSpan) (string, bool) {
 		// Keep a relative reference written with ./ or ../ untouched if it still resolves to the exact same target and labels.
 		if relMod, wasRel := rawUsesRelativeChunkMod(sp.rawText); wasRel && rawLabelsIndependentOfBlockMod(sp.rawText) {
 			if resolved, err := resolveRelModule(newMod, relMod, false); err == nil {
-				labelsUnchanged := len(to.Labels) == len(sp.ref.Labels)
-				for i := range to.Labels {
-					if !labelsEqual(to.Labels[i], sp.ref.Labels[i]) {
-						labelsUnchanged = false
-						break
-					}
-				}
-				if labelsUnchanged && to.Chunk == sp.ref.Chunk && modulesEqual(resolved, to.Module) {
+				if chainsEqual(to.Labels, sp.ref.Labels) && to.Chunk == sp.ref.Chunk && modulesEqual(resolved, to.Module) {
 					return "", false
 				}
 			}
@@ -484,7 +234,7 @@ func (r renaming) what() string {
 }
 
 func (r renaming) moves(bl Block) bool {
-	if !bl.IsFile && bl.Ref.Chunk == ".meta" {
+	if bl.isMeta() {
 		if r.module && !r.items {
 			_, ok := r.applyModule(bl.Ref.Module)
 			return ok
@@ -534,7 +284,7 @@ func (r renaming) applyItem(it Item) (Item, bool) {
 }
 
 func (w *World) baseChunks(n *Node, r renaming, taken map[string]bool) error {
-	rev, err := w.ancestry(formatNodePath(nodePath(*n)))
+	rev, err := w.ancestry(n.pathString())
 	if err != nil {
 		return err
 	}
@@ -546,7 +296,7 @@ func (w *World) baseChunks(n *Node, r renaming, taken map[string]bool) error {
 			if _, ok := r.applyRef(bl.Ref); ok || len(r.refs(bl)) > 0 || r.carried(bl) {
 				return fmt.Errorf("%s '%s' is referenced in node '%s'", r.what(), formatModule(ModulePath(r.from)), base.Name)
 			}
-			if bl.IsFile || bl.Ref.Chunk != ".meta" {
+			if !bl.isMeta() {
 				taken[bl.Ref.base().key()] = true
 			}
 		}
@@ -590,28 +340,17 @@ func (w *World) checkRename(n *Node, r renaming) error {
 					return fmt.Errorf("'%s' is a file", name)
 				}
 				found = found || sub == n
-				if (bl.IsFile || bl.Ref.Chunk != ".meta") && !baseChunksEqual(to.base(), bl.Ref.base()) {
+				if !bl.isMeta() && !baseChunksEqual(to.base(), bl.Ref.base()) {
 					moved = append(moved, to)
-				} else if bl.IsFile || bl.Ref.Chunk != ".meta" {
+				} else if !bl.isMeta() {
 					taken[bl.Ref.base().key()] = true
 				}
-			} else if bl.IsFile || bl.Ref.Chunk != ".meta" {
+			} else if !bl.isMeta() {
 				taken[bl.Ref.base().key()] = true
 			}
-			for _, part := range bl.Parts {
-				if part.Ref == nil {
-					continue
-				}
-				if part.Ref.Chunk != "" {
-					noteRef(sub, part.Ref.ChunkRef)
-				}
-				for _, f := range part.Ref.Filters {
-					noteRef(sub, f.Ref)
-				}
-			}
-			for _, f := range bl.Filters {
-				noteRef(sub, f.Ref)
-			}
+			bl.forEachUse(func(u ChunkRef, _, _, _ bool) {
+				noteRef(sub, u)
+			})
 		}
 	}
 	if !found {
@@ -668,15 +407,6 @@ func (m fileMove) apply(p string) (string, bool) {
 	return p, false
 }
 
-func (ms fileMoves) apply(p string) (string, bool) {
-	for _, m := range ms {
-		if to, ok := m.apply(p); ok {
-			return to, true
-		}
-	}
-	return p, false
-}
-
 func (ms fileMoves) matchesBlock(mod ModulePath, p string) bool {
 	for _, m := range ms {
 		if m.hasMod && !modulesEqual(m.mod, mod) {
@@ -715,7 +445,7 @@ func (ms fileMoves) edit(bl Block, sp nameSpan) (string, bool) {
 
 func (w *World) indexFiles(n *Node) (fileIndex, error) {
 	ix := fileIndex{}
-	rev, err := w.ancestry(formatNodePath(nodePath(*n)))
+	rev, err := w.ancestry(n.pathString())
 	if err != nil {
 		return ix, err
 	}
@@ -1003,24 +733,27 @@ func (ix fileIndex) planMoves(sources []string, tMod ModulePath, tHasMod bool, t
 		if dir && strings.HasPrefix(to+"/", p+"/") {
 			return nil, fmt.Errorf("cannot move '%s' into itself", p)
 		}
-		if sHasMod {
+		addMove := func(mod ModulePath) {
 			exported := false
 			for _, f := range files {
-				if f.exported {
+				if modulesEqual(f.mod, mod) && f.exported {
 					exported = true
 					break
 				}
 			}
 			moves = append(moves, fileMove{
-				mod:       sMod,
+				mod:       mod,
 				hasMod:    true,
 				from:      p,
 				to:        to,
 				dir:       dir,
 				exported:  exported,
-				ambiguous: ix.hasOtherModAt(sMod, p, dir),
+				ambiguous: ix.hasOtherModAt(mod, p, dir),
 				modExp:    ix.modExp,
 			})
+		}
+		if sHasMod {
+			addMove(sMod)
 			continue
 		}
 		seenMods := map[string]bool{}
@@ -1030,23 +763,7 @@ func (ix fileIndex) planMoves(sources []string, tMod ModulePath, tHasMod bool, t
 				continue
 			}
 			seenMods[mk] = true
-			exported := false
-			for _, f2 := range files {
-				if modulesEqual(f2.mod, f.mod) && f2.exported {
-					exported = true
-					break
-				}
-			}
-			moves = append(moves, fileMove{
-				mod:       f.mod,
-				hasMod:    true,
-				from:      p,
-				to:        to,
-				dir:       dir,
-				exported:  exported,
-				ambiguous: ix.hasOtherModAt(f.mod, p, dir),
-				modExp:    ix.modExp,
-			})
+			addMove(f.mod)
 		}
 	}
 	return moves, nil
@@ -1126,7 +843,7 @@ func (r renaming) movesDefinedItemAcrossModules(bl Block) bool {
 
 func (w *World) checkItems(n *Node, r renaming) error {
 	name := formatModule(ModulePath(r.from))
-	rev, err := w.ancestry(formatNodePath(nodePath(*n)))
+	rev, err := w.ancestry(n.pathString())
 	if err != nil {
 		return err
 	}
@@ -1225,7 +942,7 @@ func (w *World) OverrideBlock(nodeName, ref, text string) error {
 	if err != nil {
 		return err
 	}
-	return store(n, data, next)
+	return n.writeArchive(data, next)
 }
 
 func (w *World) DeleteBlock(nodeName, ref string) error {
@@ -1271,33 +988,19 @@ func (w *World) MoveBlock(nodeName, ref, toName string) error {
 	if err != nil {
 		return err
 	}
-	if err := store(to, intoData, intoArch); err != nil {
+	if err := to.writeArchive(intoData, intoArch); err != nil {
 		return err
 	}
-	return store(n, fromData, fromArch)
+	return n.writeArchive(fromData, fromArch)
 }
 
 func (r renaming) refs(bl Block) []ChunkRef {
 	var out []ChunkRef
-	add := func(ref ChunkRef) {
+	bl.forEachUse(func(ref ChunkRef, _, _, _ bool) {
 		if to, ok := r.applyRef(ref); ok {
 			out = append(out, to)
 		}
-	}
-	for _, part := range bl.Parts {
-		if part.Ref == nil {
-			continue
-		}
-		if part.Ref.Chunk != "" {
-			add(part.Ref.ChunkRef)
-		}
-		for _, f := range part.Ref.Filters {
-			add(f.Ref)
-		}
-	}
-	for _, f := range bl.Filters {
-		add(f.Ref)
-	}
+	})
 	return out
 }
 
@@ -1315,46 +1018,12 @@ func (w *World) compacted(n *Node, text string) ([]byte, *Archive, error) {
 	return compactOwn(base, &next)
 }
 
-func rawUsesRelativeChunkMod(raw string) (ModulePath, bool) {
-	p := &parser{src: []byte(raw), expr: true}
-	var rawMod ModulePath
-	var leadingRoot, explicitMod bool
-	var err error
-	for {
-		var kind byte
-		var n int
-		rawMod, leadingRoot, explicitMod, _, kind, n, err = p.parseModSeg(qOpt{allowEOF: true, dotOK: true})
-		if err != nil {
-			return nil, false
-		}
-		if kind == ':' && n == 2 {
-			p.i += 2
-			continue
-		}
-		break
-	}
-	if !explicitMod || leadingRoot || !hasRel(rawMod) {
-		return nil, false
-	}
-	return rawMod, true
-}
-
-func rawLabelsIndependentOfBlockMod(raw string) bool {
-	p := &parser{src: []byte(raw), expr: true}
-	first := true
-	for {
-		rawMod, leadingRoot, explicitMod, _, kind, n, err := p.parseModSeg(qOpt{allowEOF: true, dotOK: true})
-		if err != nil || kind != ':' || n != 2 {
-			return true
-		}
-		if first && !explicitMod {
-			return false
-		}
-		if explicitMod && !leadingRoot && len(rawMod) > 0 && isRelName(rawMod[0]) {
-			return false
-		}
-		first = false
-		p.i += 2
+func newRenaming(from, to []Name, module, items bool) renaming {
+	return renaming{
+		module: module,
+		items:  items && !module,
+		from:   from,
+		to:     to,
 	}
 }
 
@@ -1367,40 +1036,6 @@ func formatMappingPath(mod ModulePath, relPath string, trailingSlash bool) strin
 		return p
 	}
 	return encodeModule(mod) + "@/" + encodeName(Name(p))
-}
-
-func parseFileOpArg(arg string) (mod ModulePath, hasMod bool, p string, trailingSlash bool, err error) {
-	if strings.Contains(arg, "@/") {
-		pr := &parser{src: []byte(arg), expr: true}
-		rawMod, _, explicitMod, name, _, n, perr := pr.parseModSeg(qOpt{allowEOF: true, fileName: true})
-		if perr != nil || n != 0 || pr.i != len(pr.src) {
-			return nil, false, "", false, fmt.Errorf("invalid path '%s'", arg)
-		}
-		s := string(name)
-		trailingSlash = strings.HasSuffix(s, "/")
-		rel, cerr := cleanPath(s)
-		if cerr != nil {
-			return nil, false, "", false, fmt.Errorf("invalid path '%s'", arg)
-		}
-		return rawMod, explicitMod, rel, trailingSlash, nil
-	}
-	trailingSlash = strings.HasSuffix(arg, "/")
-	rel, cerr := cleanPath(arg)
-	if cerr != nil {
-		return nil, false, "", false, cerr
-	}
-	return nil, false, rel, trailingSlash, nil
-}
-
-func scanSpans(raw string) ([]nameSpan, error) {
-	s := &spanScanner{p: parser{src: []byte(raw)}}
-	if err := s.header(); err != nil {
-		return nil, err
-	}
-	if err := s.body(); err != nil {
-		return nil, err
-	}
-	return s.spans, nil
 }
 
 func encodeName(n Name) string {
@@ -1574,32 +1209,7 @@ func ownBlock(n *Node, ref string) (int, error) {
 }
 
 func joinBlocks(b *strings.Builder, blocks []Block) {
-	for i, bl := range blocks {
-		b.WriteString(bl.Comment)
-		b.WriteString(bl.Raw)
-		if endsWithBareAt(bl.Raw) {
-			b.WriteByte('\n')
-		} else if strings.HasSuffix(bl.Raw, "@.") {
-			nextText := ""
-			if i+1 < len(blocks) {
-				nextText = blocks[i+1].Comment
-				if nextText == "" {
-					nextText = blocks[i+1].Raw
-				}
-			}
-			if nextText == "" || !startsWithLineBreak(nextText) {
-				b.WriteByte('\n')
-			}
-		}
-	}
-}
-
-func store(n *Node, data []byte, arch *Archive) error {
-	if err := writeFileKeepMode(n.Archive, data); err != nil {
-		return fmt.Errorf("could not write '%s'", n.Archive)
-	}
-	n.Own, n.Trailing = arch.Blocks, arch.Trailing
-	return nil
+	writeBlockSeq(b, blocks, "", true)
 }
 
 func encodeItem(it Item) string {

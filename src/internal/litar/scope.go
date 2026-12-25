@@ -3,6 +3,7 @@ package litar
 import (
 	"cmp"
 	"fmt"
+	"io"
 	"os"
 	"slices"
 	"strconv"
@@ -12,6 +13,17 @@ import (
 type resolvedChunk struct {
 	chain []Label
 	base  BaseChunk
+}
+
+type matchedBlock struct {
+	idx    int
+	header []Label
+}
+
+type nodeFileIndex struct {
+	order     []string
+	byPath    map[string]scopeFile
+	conflicts map[string]error
 }
 
 type chainEntry struct {
@@ -70,6 +82,8 @@ type nodeAnalysis struct {
 	chain      []Block
 	mappings   []Mapping
 	meta       map[string]moduleMeta
+	modExp     map[string]bool
+	fileBases  map[string]BaseChunk
 	overridden []bool
 	scopes     map[string]*scopeState
 	blocks     []resolvedBlock
@@ -79,6 +93,119 @@ type nodeAnalysis struct {
 type ownCandidate struct {
 	label  Label
 	target ChunkRef
+}
+
+func (rc resolvedChunk) key() string {
+	return canonicalChunkKey(rc.chain, rc.base)
+}
+
+func (rc resolvedChunk) String() string {
+	return formatCanonicalChunk(rc.chain, rc.base)
+}
+
+func (rc resolvedChunk) module() ModulePath {
+	if len(rc.chain) > 0 {
+		return rc.chain[0].Module
+	}
+	return rc.base.Module
+}
+
+func (rc resolvedChunk) isBase() bool {
+	return len(rc.chain) == 0
+}
+
+func (rc resolvedChunk) baseKey() string {
+	return rc.base.key()
+}
+
+func (rc resolvedChunk) matchesHeader(header []Label) bool {
+	return isChainSuffix(header, rc.chain)
+}
+
+func (rc resolvedChunk) remainder(header []Label) []Label {
+	return rc.chain[:len(rc.chain)-len(header)]
+}
+
+func (rc resolvedChunk) propagate(prefix []Label) (resolvedChunk, error) {
+	if len(prefix) == 0 {
+		return rc, nil
+	}
+	target := append(copyChain(prefix), rc.chain...)
+	if hasDuplicateLabel(target) {
+		return resolvedChunk{}, fmt.Errorf("cyclic specialization chain '%s' on chunk '%s'", formatCanonicalChunk(target, rc.base), rc.base)
+	}
+	return resolvedChunk{chain: target, base: rc.base}, nil
+}
+
+func (ix nodeFileIndex) entries() []scopeFile {
+	out := make([]scopeFile, 0, len(ix.order))
+	for _, p := range ix.order {
+		out = append(out, ix.byPath[p])
+	}
+	return out
+}
+
+func (ix nodeFileIndex) lookup(path string) (scopeFile, error) {
+	if err := ix.conflicts[path]; err != nil {
+		return scopeFile{}, err
+	}
+	sf, ok := ix.byPath[path]
+	if !ok {
+		return scopeFile{}, fmt.Errorf("file '%s' is not defined", path)
+	}
+	return sf, nil
+}
+
+func (sf scopeFile) isDir() bool {
+	return sf.dir && !sf.archive
+}
+
+func (sf scopeFile) isMapping() bool {
+	return sf.mapping && !sf.archive
+}
+
+func (sf scopeFile) filePath() string {
+	return sf.path
+}
+
+func (sf scopeFile) fileModule() ModulePath {
+	return sf.module
+}
+
+func (sf scopeFile) fileOrigin() string {
+	return sf.origin
+}
+
+func (rb resolvedBlock) header() []Label {
+	return rb.headerChain
+}
+
+func (rb resolvedBlock) partRef(pi int) resolvedChunk {
+	return rb.partRefs[pi]
+}
+
+func (rb resolvedBlock) partFiltersAt(pi int) []resolvedChunk {
+	return rb.partFilters[pi]
+}
+
+func (rb resolvedBlock) blockFilter(fi int) resolvedChunk {
+	return rb.blkFilters[fi]
+}
+
+func (s *scopeState) recordDeclaredRefs(b Block, allFileChunks map[string]BaseChunk) {
+	for _, pt := range b.Parts {
+		if pt.Ref == nil || !pt.Ref.Declare || pt.Ref.Chunk == "" {
+			continue
+		}
+		if len(pt.Ref.Labels) == 0 {
+			db := pt.Ref.base()
+			if _, isFile := allFileChunks[db.key()]; !isFile {
+				s.baseChunks[db.key()] = db
+			}
+		} else {
+			s.specHeaders = append(s.specHeaders, pt.Ref.ChunkRef)
+		}
+	}
 }
 
 func (s *scopeState) addScopeFile(sf scopeFile) {
@@ -159,8 +286,7 @@ func (s *scopeState) resolveRef(ref ChunkRef) ([]Label, BaseChunk, bool) {
 		return ent.chain, b, true
 	}
 	k := ref.Labels[0]
-	rest := ChunkRef{Labels: ref.Labels[1:], Module: ref.Module, Chunk: ref.Chunk}
-	rChain, _, ok := s.resolveRef(rest)
+	rChain, _, ok := s.resolveRef(ref.tail())
 	if !ok {
 		return nil, BaseChunk{}, false
 	}
@@ -184,8 +310,7 @@ func (s *scopeState) resolveHeader(ref ChunkRef) ([]Label, BaseChunk, bool) {
 		return nil, b, true
 	}
 	l := ref.Labels[0]
-	target := ChunkRef{Labels: ref.Labels[1:], Module: ref.Module, Chunk: ref.Chunk}
-	tChain, b, ok := s.resolveRef(target)
+	tChain, b, ok := s.resolveRef(ref.tail())
 	if !ok {
 		return nil, BaseChunk{}, false
 	}
@@ -234,8 +359,7 @@ func (s *scopeState) step2a(_ []Block) bool {
 	changed := false
 	for _, ref := range s.specHeaders {
 		l := ref.Labels[0]
-		target := ChunkRef{Labels: ref.Labels[1:], Module: ref.Module, Chunk: ref.Chunk}
-		if tChain, b, ok := s.resolveRef(target); ok {
+		if tChain, b, ok := s.resolveRef(ref.tail()); ok {
 			if s.assign(l, b, append([]Label{l}, tChain...)) {
 				changed = true
 			}
@@ -300,58 +424,64 @@ func (s *scopeState) followedByMatchingSet(chain []Block, pos int, pk string, l 
 	return false
 }
 
-func (s *scopeState) step2c(chain []Block) bool {
-	type effBlk struct {
-		idx int
-		h   []Label
+func (s *scopeState) effectiveMatches(chain []Block, pk string, pChain []Label) []matchedBlock {
+	var eff []matchedBlock
+	for _, pos := range s.posByBase[pk] {
+		idx := s.blockIdxs[pos]
+		b := chain[idx]
+		h, ok := s.resolvePosHeader(chain, pos)
+		if !ok || !isChainSuffix(h, pChain) {
+			continue
+		}
+		if b.Op == OpSet {
+			eff = eff[:0]
+		}
+		eff = append(eff, matchedBlock{idx: idx, header: h})
 	}
+	return eff
+}
+
+func (s *scopeState) propagateBlockRefs(b Block, prefix []Label, emit func(c BaseChunk, ch []Label) bool) bool {
 	changed := false
-	entries := s.sortedEntries()
-	for _, ent := range entries {
+	for _, pt := range b.Parts {
+		if pt.Ref == nil || pt.Ref.NoPropagate || pt.Ref.Chunk == "" {
+			continue
+		}
+		inner := pt.Ref.ChunkRef
+		if len(inner.Labels) == 0 {
+			c := inner.base()
+			if _, ok := s.baseChunks[c.key()]; ok && emit(c, prefix) {
+				changed = true
+			}
+		} else if sChain, c, ok := s.resolveRef(inner); ok {
+			if emit(c, append(copyChain(prefix), sChain...)) {
+				changed = true
+			}
+		}
+	}
+	return changed
+}
+
+func (s *scopeState) step2c(chain []Block) bool {
+	changed := false
+	for _, ent := range s.sortedEntries() {
 		pk := ent.base.key()
 		if !s.baseHasPropRef[pk] {
 			continue
 		}
 		pChain := ent.chain
-		var eff []effBlk
-		for _, pos := range s.posByBase[pk] {
-			idx := s.blockIdxs[pos]
-			b := chain[idx]
-			h, ok := s.resolvePosHeader(chain, pos)
-			if !ok || !isChainSuffix(h, pChain) {
+		for _, eb := range s.effectiveMatches(chain, pk, pChain) {
+			if len(eb.header) >= len(pChain) {
 				continue
 			}
-			if b.Op == OpSet {
-				eff = eff[:0]
-			}
-			eff = append(eff, effBlk{idx: idx, h: h})
-		}
-		for _, eb := range eff {
-			if len(eb.h) >= len(pChain) {
-				continue
-			}
-			r := pChain[:len(pChain)-len(eb.h)]
+			r := pChain[:len(pChain)-len(eb.header)]
 			b := chain[eb.idx]
 			for k := len(r) - 1; k >= 0; k-- {
 				rPrime := r[k:]
-				for _, pt := range b.Parts {
-					if pt.Ref == nil || pt.Ref.NoPropagate || pt.Ref.Chunk == "" {
-						continue
-					}
-					inner := pt.Ref.ChunkRef
-					if len(inner.Labels) == 0 {
-						c := inner.base()
-						if _, ok := s.baseChunks[c.key()]; ok {
-							if s.assign(rPrime[0], c, rPrime) {
-								changed = true
-							}
-						}
-					} else if sChain, c, ok := s.resolveRef(inner); ok {
-						combined := append(copyChain(rPrime), sChain...)
-						if s.assign(rPrime[0], c, combined) {
-							changed = true
-						}
-					}
+				if s.propagateBlockRefs(b, rPrime, func(c BaseChunk, ch []Label) bool {
+					return s.assign(rPrime[0], c, ch)
+				}) {
+					changed = true
 				}
 			}
 		}
@@ -371,7 +501,7 @@ func (s *scopeState) instantiateOwnModuleRefs(chain []Block) {
 		if !modulesEqual(l.Module, n) {
 			return
 		}
-		target := ChunkRef{Labels: ref.Labels[1:], Module: ref.Module, Chunk: ref.Chunk}
+		target := ref.tail()
 		if len(target.Labels) > 0 {
 			specCands = append(specCands, ownCandidate{label: l, target: target})
 		} else {
@@ -388,20 +518,11 @@ func (s *scopeState) instantiateOwnModuleRefs(chain []Block) {
 		if !isModuleAncestorOrSelf(n, s.mod) {
 			continue
 		}
-		for _, pt := range b.Parts {
-			if pt.Ref == nil {
-				continue
+		b.forEachUse(func(ref ChunkRef, declare, _, _ bool) {
+			if !declare {
+				addCand(n, ref)
 			}
-			if !pt.Ref.Declare {
-				addCand(n, pt.Ref.ChunkRef)
-			}
-			for _, f := range pt.Ref.Filters {
-				addCand(n, f.Ref)
-			}
-		}
-		for _, f := range b.Filters {
-			addCand(n, f.Ref)
-		}
+		})
 	}
 
 	runSpecPass := func() bool {
@@ -589,10 +710,6 @@ func (s *scopeState) freshReach(chain []Block, start BaseChunk) map[string]bool 
 		return false
 	}
 
-	type effBlk struct {
-		idx int
-		h   []Label
-	}
 	for {
 		// 2b upward for fresh
 		for {
@@ -634,44 +751,14 @@ func (s *scopeState) freshReach(chain []Block, start BaseChunk) map[string]bool 
 				continue
 			}
 			pChain := fChains[pk]
-			var eff []effBlk
-			for _, pos := range s.posByBase[pk] {
-				idx := s.blockIdxs[pos]
-				b := chain[idx]
-				h, ok := s.resolvePosHeader(chain, pos)
-				if !ok || !isChainSuffix(h, pChain) {
+			for _, eb := range s.effectiveMatches(chain, pk, pChain) {
+				if len(eb.header) >= len(pChain) {
 					continue
 				}
-				if b.Op == OpSet {
-					eff = eff[:0]
-				}
-				eff = append(eff, effBlk{idx: idx, h: h})
-			}
-			for _, eb := range eff {
-				if len(eb.h) >= len(pChain) {
-					continue
-				}
-				r := pChain[:len(pChain)-len(eb.h)]
 				// Only r[0:] starts with fresh; shorter suffixes have non-fresh leftmost labels already closed in s.
-				rPrime := r
-				b := chain[eb.idx]
-				for _, pt := range b.Parts {
-					if pt.Ref == nil || pt.Ref.NoPropagate || pt.Ref.Chunk == "" {
-						continue
-					}
-					inner := pt.Ref.ChunkRef
-					if len(inner.Labels) == 0 {
-						c := inner.base()
-						if _, ok := s.baseChunks[c.key()]; ok {
-							if assignFresh(c, rPrime) {
-								downChanged = true
-							}
-						}
-					} else if sChain, c, ok := s.resolveRef(inner); ok {
-						if assignFresh(c, append(copyChain(rPrime), sChain...)) {
-							downChanged = true
-						}
-					}
+				r := pChain[:len(pChain)-len(eb.header)]
+				if s.propagateBlockRefs(chain[eb.idx], r, assignFresh) {
+					downChanged = true
 				}
 			}
 		}
@@ -718,7 +805,7 @@ func (na *nodeAnalysis) validate(allFileChunks map[string]BaseChunk) error {
 
 	// 2. Lexically check every non-overridden block against Scope(b.Module()).
 	for i, b := range na.chain {
-		if na.overridden[i] || b.Ref.Chunk == ".meta" {
+		if na.overridden[i] || b.isMeta() {
 			continue
 		}
 		m := b.Module()
@@ -812,35 +899,186 @@ func (na *nodeAnalysis) validate(allFileChunks map[string]BaseChunk) error {
 	return nil
 }
 
+func (s *scopeState) resolveAdHoc(ref ChunkRef) ([]Label, BaseChunk, bool) {
+	if len(ref.Labels) == 0 {
+		return nil, BaseChunk{}, false
+	}
+	l := ref.Labels[0]
+	tChain, base, ok := s.resolveRef(ref.tail())
+	if !ok {
+		return nil, BaseChunk{}, false
+	}
+	if s.chains[lbKey(l, base)] != nil {
+		return nil, BaseChunk{}, false
+	}
+	combined := append([]Label{l}, tChain...)
+	if hasDuplicateLabel(combined) {
+		return nil, BaseChunk{}, false
+	}
+	return combined, base, true
+}
+
+func (s *scopeState) resolveUseOrRaw(u ChunkRef) []Label {
+	if ch, _, ok := s.resolveRef(u); ok {
+		return ch
+	}
+	return u.Labels
+}
+
+func (s *scopeState) canPropagateNeeded(base BaseChunk, header, rNeeded []Label) bool {
+	neededOnB := append(copyChain(rNeeded), header...)
+	if hasDuplicateLabel(neededOnB) {
+		return false
+	}
+	if len(neededOnB) == 0 {
+		return true
+	}
+	if ent := s.chains[lbKey(neededOnB[0], base)]; ent != nil && !ent.conflict {
+		return isChainSuffix(header, ent.chain) && chainsEqual(ent.chain[:len(ent.chain)-len(header)], rNeeded)
+	}
+	return true
+}
+
+func (s *scopeState) applyView(ops []ViewOp) ([]viewFile, error) {
+	if s.fileConflict != nil {
+		return nil, s.fileConflict
+	}
+	selected := map[string]bool{}
+	for _, op := range ops {
+		arg := string(op.Name)
+		if arg == "/" {
+			if op.Kind == ViewAdd {
+				for _, sf := range s.files {
+					selected[sf.path] = true
+				}
+			} else {
+				clear(selected)
+			}
+			continue
+		}
+		if err := validFilePath(arg); err != nil {
+			return nil, err
+		}
+		matched := 0
+		prefix := arg + "/"
+		for _, sf := range s.files {
+			if sf.path == arg || strings.HasPrefix(sf.path, prefix) {
+				matched++
+				if op.Kind == ViewAdd {
+					selected[sf.path] = true
+				} else {
+					delete(selected, sf.path)
+				}
+			}
+		}
+		if matched == 0 {
+			return nil, fmt.Errorf("file '%s' is not defined", arg)
+		}
+	}
+	var out []viewFile
+	for _, sf := range s.files {
+		if !selected[sf.path] {
+			continue
+		}
+		out = append(out, viewFile{
+			module:     sf.module,
+			path:       sf.path,
+			executable: sf.executable && sf.archive,
+			origin:     sf.origin,
+			archive:    sf.archive,
+			dir:        sf.dir && !sf.archive,
+			readOnly:   sf.readOnly,
+		})
+	}
+	return out, nil
+}
+
 func (na *nodeAnalysis) scopeFor(mod ModulePath) *scopeState {
+	if na.scopes == nil {
+		na.scopes = map[string]*scopeState{}
+	}
 	if s := na.scopes[moduleKey(mod)]; s != nil {
 		return s
 	}
-	// If queried for an unknown module path, build an inherited scope view on demand.
-	modExp := make(map[string]bool, len(na.meta))
-	for k, m := range na.meta {
-		modExp[k] = m.Exported
+	overridden := na.overridden
+	if overridden == nil {
+		overridden = make([]bool, len(na.chain))
 	}
-	allFiles := map[string]BaseChunk{}
-	for _, b := range na.chain {
-		if b.IsFile {
-			fb := b.Ref.base()
-			allFiles[fb.key()] = fb
-		}
-	}
-	s := buildScope(mod, na.chain, na.mappings, na.overridden, modExp, allFiles)
+	s := buildScope(mod, na.chain, na.mappings, overridden, na.modExp, na.fileBases)
 	na.scopes[moduleKey(mod)] = s
 	return s
 }
 
-func (na *nodeAnalysis) resolveTopLevel(ref ChunkRef) (resolvedChunk, *scopeState, error) {
-	var targetMod ModulePath
-	if len(ref.Labels) > 0 {
-		targetMod = ref.Labels[0].Module
-	} else {
-		targetMod = ref.Module
+func (na *nodeAnalysis) check() error {
+	return na.err
+}
+
+func (na *nodeAnalysis) isOverridden(idx int) bool {
+	return idx >= 0 && idx < len(na.overridden) && na.overridden[idx]
+}
+
+func (na *nodeAnalysis) isFileBase(b BaseChunk) bool {
+	_, ok := na.fileBases[b.key()]
+	return ok
+}
+
+func (na *nodeAnalysis) isFileChunk(rc resolvedChunk) bool {
+	return rc.isBase() && na.isFileBase(rc.base)
+}
+
+func (na *nodeAnalysis) block(idx int) Block {
+	return na.chain[idx]
+}
+
+func (na *nodeAnalysis) resolved(idx int) resolvedBlock {
+	return na.blocks[idx]
+}
+
+func (na *nodeAnalysis) viewFiles(mod ModulePath, ops []ViewOp) ([]viewFile, error) {
+	return na.scopeFor(mod).applyView(ops)
+}
+
+func (na *nodeAnalysis) resolveFilter(evalMod ModulePath, f Filter) (resolvedChunk, error) {
+	if na.isFileBase(f.Ref.base()) {
+		return resolvedChunk{}, fmt.Errorf("file '%s' cannot be used as a filter", f.Ref.base())
 	}
-	s := na.scopeFor(targetMod)
+	if fChain, fBase, ok := na.scopeFor(evalMod).resolveRef(f.Ref); ok {
+		return resolvedChunk{chain: fChain, base: fBase}, nil
+	}
+	rc, _, err := na.resolveTopLevel(f.Ref)
+	if err != nil {
+		return resolvedChunk{}, fmt.Errorf("chunk '%s' is not defined", f.Ref.String())
+	}
+	return rc, nil
+}
+
+func (na *nodeAnalysis) hashMatchedBlocks(w io.Writer, indices []int, rc resolvedChunk) {
+	for _, idx := range indices {
+		b := na.chain[idx]
+		rb := na.blocks[idx]
+		if !isChainSuffix(rb.headerChain, rc.chain) {
+			continue
+		}
+		fmt.Fprintf(w, "%d:%s\x00%s\x00", len(b.Raw), b.Raw, canonicalChunkKey(rb.headerChain, b.Ref.base()))
+		for pi, pt := range b.Parts {
+			if pt.Ref == nil {
+				continue
+			}
+			if pt.Ref.Chunk != "" {
+				fmt.Fprintf(w, "r%d:%s\x00", pi, rb.partRefs[pi].key())
+			}
+			for fi, fr := range rb.partFilters[pi] {
+				fmt.Fprintf(w, "pf%d:%d:%s\x00", pi, fi, fr.key())
+			}
+		}
+		for fi, fr := range rb.blkFilters {
+			fmt.Fprintf(w, "bf%d:%s\x00", fi, fr.key())
+		}
+	}
+}
+
+func (na *nodeAnalysis) resolveTopLevel(ref ChunkRef) (resolvedChunk, *scopeState, error) {
+	s := na.scopeFor(ref.module())
 	if ref.Chunk == "" {
 		return resolvedChunk{}, s, nil
 	}
@@ -855,29 +1093,14 @@ func (na *nodeAnalysis) resolveTopLevel(ref ChunkRef) (resolvedChunk, *scopeStat
 	}
 	// Allow ad-hoc top-level specialization (e.g. -p 'ad_hoc@:template') when the label has no
 	// conflicting chain yet and its target resolves in Scope(targetMod).
-	if len(ref.Labels) > 0 {
-		l := ref.Labels[0]
-		target := ChunkRef{Labels: ref.Labels[1:], Module: ref.Module, Chunk: ref.Chunk}
-		if tChain, base, ok := s.resolveRef(target); ok {
-			if ent := s.chains[lbKey(l, base)]; ent == nil {
-				combined := append([]Label{l}, tChain...)
-				if !hasDuplicateLabel(combined) {
-					return resolvedChunk{chain: combined, base: base}, s, nil
-				}
-			}
-		}
+	if chain, base, ok := s.resolveAdHoc(ref); ok {
+		return resolvedChunk{chain: chain, base: base}, s, nil
 	}
 	return resolvedChunk{}, s, fmt.Errorf("chunk '%s' is not defined", ref.String())
 }
 
 func (na *nodeAnalysis) resolveQueryChain(ref ChunkRef) (resolvedChunk, error) {
-	var targetMod ModulePath
-	if len(ref.Labels) > 0 {
-		targetMod = ref.Labels[0].Module
-	} else {
-		targetMod = ref.Module
-	}
-	s := na.scopeFor(targetMod)
+	s := na.scopeFor(ref.module())
 	base := ref.base()
 	if len(ref.Labels) > 0 {
 		if ent := s.chains[lbKey(ref.Labels[0], base)]; ent != nil && ent.conflict {
@@ -887,19 +1110,13 @@ func (na *nodeAnalysis) resolveQueryChain(ref ChunkRef) (resolvedChunk, error) {
 	if chain, b, ok := s.resolveRef(ref); ok {
 		return resolvedChunk{chain: chain, base: b}, nil
 	}
-	if len(ref.Labels) > 0 {
-		l := ref.Labels[0]
-		target := ChunkRef{Labels: ref.Labels[1:], Module: ref.Module, Chunk: ref.Chunk}
-		if tChain, b, ok := s.resolveRef(target); ok {
-			if ent := s.chains[lbKey(l, b)]; ent == nil {
-				return resolvedChunk{chain: append([]Label{l}, tChain...), base: b}, nil
-			}
-		}
+	if chain, b, ok := s.resolveAdHoc(ref); ok {
+		return resolvedChunk{chain: chain, base: b}, nil
 	}
 	return resolvedChunk{chain: copyChain(ref.Labels), base: base}, nil
 }
 
-func (na *nodeAnalysis) blockHeaderChain(idx int) []Label {
+func (na *nodeAnalysis) headerChain(idx int) []Label {
 	b := na.chain[idx]
 	if len(b.Ref.Labels) == 0 {
 		return nil
@@ -911,7 +1128,250 @@ func (na *nodeAnalysis) blockHeaderChain(idx int) []Label {
 	if h, _, ok := s.resolveHeader(b.Ref); ok {
 		return h
 	}
+	if len(b.Ref.Labels) >= 2 {
+		tailRef := ChunkRef{
+			Labels: b.Ref.Labels[len(b.Ref.Labels)-1:],
+			Module: b.Ref.Module,
+			Chunk:  b.Ref.Chunk,
+		}
+		if tChain, _, ok := s.resolveRef(tailRef); ok {
+			combined := append(copyChain(b.Ref.Labels[:len(b.Ref.Labels)-1]), tChain...)
+			if !hasDuplicateLabel(combined) {
+				return combined
+			}
+		}
+	}
 	return b.Ref.Labels
+}
+
+func (na *nodeAnalysis) matchingBlocks(ref ChunkRef) ([]Block, error) {
+	rc, err := na.resolveQueryChain(ref)
+	if err != nil {
+		return nil, err
+	}
+	var out []Block
+	for i, b := range na.chain {
+		if !baseChunksEqual(b.Ref.base(), rc.base) {
+			continue
+		}
+		if b.IsFile && len(rc.chain) > 0 {
+			continue
+		}
+		if isChainSuffix(na.headerChain(i), rc.chain) {
+			out = append(out, b)
+		}
+	}
+	return out, nil
+}
+
+func (na *nodeAnalysis) effectiveBlocks(ref ChunkRef) ([]Block, bool, error) {
+	matched, err := na.matchingBlocks(ref)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(matched) == 0 {
+		return nil, false, nil
+	}
+	var eff []Block
+	for _, b := range matched {
+		if b.Op == OpSet {
+			eff = []Block{b}
+		} else {
+			eff = append(eff, b)
+		}
+	}
+	return eff, true, nil
+}
+
+func (na *nodeAnalysis) blockDepends(idx int, qRC resolvedChunk) bool {
+	b := na.chain[idx]
+	if b.isMeta() {
+		return false
+	}
+	s := na.scopeFor(b.Module())
+	h := na.headerChain(idx)
+	depends := false
+	b.forEachUse(func(u ChunkRef, _, noProp, isFilter bool) {
+		if depends || !baseChunksEqual(u.base(), qRC.base) {
+			return
+		}
+		uChain := s.resolveUseOrRaw(u)
+		if isChainSuffix(qRC.chain, uChain) {
+			depends = true
+			return
+		}
+		if !isFilter && !b.IsFile && !noProp && isChainSuffix(uChain, qRC.chain) {
+			rNeeded := qRC.chain[:len(qRC.chain)-len(uChain)]
+			if s.canPropagateNeeded(b.Ref.base(), h, rNeeded) {
+				depends = true
+			}
+		}
+	})
+	return depends
+}
+
+func (na *nodeAnalysis) dependentBlocks(query ChunkRef) []Block {
+	qRC, err := na.resolveQueryChain(query)
+	if err != nil {
+		qRC = resolvedChunk{chain: query.Labels, base: query.base()}
+	}
+	var got []Block
+	for i, b := range na.chain {
+		if na.blockDepends(i, qRC) {
+			got = append(got, b)
+		}
+	}
+	return got
+}
+
+func (na *nodeAnalysis) blocksByHeaderChain(labels []Label) []Block {
+	var got []Block
+	for i, b := range na.chain {
+		if chainsEqual(na.headerChain(i), labels) {
+			got = append(got, b)
+		}
+	}
+	return got
+}
+
+func (na *nodeAnalysis) specializationChains(only *ChunkRef) [][]Label {
+	var chains [][]Label
+	note := func(chain []Label, base BaseChunk) {
+		if only == nil || baseChunksEqual(base, only.base()) {
+			chains = append(chains, chain)
+		}
+	}
+	scopeKeys := make([]string, 0, len(na.scopes))
+	for k := range na.scopes {
+		scopeKeys = append(scopeKeys, k)
+	}
+	slices.Sort(scopeKeys)
+	for _, sk := range scopeKeys {
+		for _, ent := range na.scopes[sk].sortedEntries() {
+			note(ent.chain, ent.base)
+		}
+	}
+	for i, b := range na.chain {
+		note(na.headerChain(i), b.Ref.base())
+		s := na.scopeFor(b.Module())
+		b.forEachUse(func(u ChunkRef, _, _, _ bool) {
+			note(s.resolveUseOrRaw(u), u.base())
+		})
+	}
+	return chains
+}
+
+func (na *nodeAnalysis) collectFiles() nodeFileIndex {
+	ix := nodeFileIndex{
+		byPath:    map[string]scopeFile{},
+		conflicts: map[string]error{},
+	}
+	// Record path conflicts in every scope (not only the root scope).
+	scopeKeys := make([]string, 0, len(na.scopes))
+	for k := range na.scopes {
+		scopeKeys = append(scopeKeys, k)
+	}
+	slices.Sort(scopeKeys)
+	for _, sk := range scopeKeys {
+		s := na.scopes[sk]
+		if s.fileConflict == nil {
+			continue
+		}
+		sArchive := map[string]bool{}
+		sMapping := map[string]bool{}
+		for i, b := range na.chain {
+			if na.isOverridden(i) || !b.IsFile || !inScope(b.Ref.Module, b.Exported, s.mod, na.modExp) {
+				continue
+			}
+			p := string(b.Path)
+			if sArchive[p] || sMapping[p] {
+				if ix.conflicts[p] == nil {
+					ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+				}
+			}
+			sArchive[p] = true
+		}
+		for _, m := range na.mappings {
+			if !inScope(m.Module, m.Exported, s.mod, na.modExp) {
+				continue
+			}
+			p := m.RelPath
+			if sArchive[p] {
+				if ix.conflicts[p] == nil {
+					ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+				}
+			} else if sMapping[p] {
+				if ix.conflicts[p] == nil {
+					ix.conflicts[p] = fmt.Errorf("conflicting files at path '%s'", p)
+				}
+			}
+			sMapping[p] = true
+		}
+	}
+	rootScope := na.scopeFor(nil)
+	for _, sf := range rootScope.files {
+		ix.byPath[sf.path] = sf
+		ix.order = append(ix.order, sf.path)
+	}
+	// Also include un-exported modularized files/mappings; flag disjoint-scope
+	// path ambiguity so file:// and delete_file never silently hit the wrong module.
+	for i, b := range na.chain {
+		if na.isOverridden(i) || !b.IsFile {
+			continue
+		}
+		p := string(b.Path)
+		if existing, exists := ix.byPath[p]; !exists {
+			ix.byPath[p] = scopeFile{
+				module:     b.Ref.Module,
+				path:       p,
+				executable: b.Executable,
+				archive:    true,
+				blockIdx:   i,
+			}
+			ix.order = append(ix.order, p)
+		} else if !modulesEqual(existing.module, b.Ref.Module) {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' exists in multiple modules; access it as a modularized chunk", p)
+			}
+		} else if !existing.archive {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+			}
+		}
+	}
+	for _, m := range na.mappings {
+		p := m.RelPath
+		if existing, exists := ix.byPath[p]; !exists {
+			isDir := m.TrailingSlash
+			if !isDir && m.Origin != "" {
+				if st, err := os.Stat(m.Origin); err == nil && st.IsDir() {
+					isDir = true
+				}
+			}
+			ix.byPath[p] = scopeFile{
+				module:   m.Module,
+				path:     p,
+				mapping:  true,
+				dir:      isDir,
+				origin:   m.Origin,
+				readOnly: m.ReadOnly,
+			}
+			ix.order = append(ix.order, p)
+		} else if !modulesEqual(existing.module, m.Module) {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' exists in multiple modules; access it as a modularized chunk", p)
+			}
+		} else if existing.archive {
+			if ix.conflicts[p] == nil {
+				ix.conflicts[p] = fmt.Errorf("file '%s' is defined as both an archive file and a mapping", p)
+			}
+		}
+	}
+	return ix
+}
+
+func fileResolvedChunk(mod ModulePath, path Name) resolvedChunk {
+	return resolvedChunk{base: BaseChunk{Module: mod, Chunk: path}}
 }
 
 func moduleKey(m ModulePath) string {
@@ -959,7 +1419,7 @@ func extractModuleMeta(chain []Block) (map[string]moduleMeta, map[string]bool, [
 	modExp := map[string]bool{}
 	lastMetaIdx := map[string]int{}
 	for i, b := range chain {
-		if b.IsFile || b.Ref.Chunk != ".meta" {
+		if !b.isMeta() {
 			continue
 		}
 		if len(b.Ref.Labels) > 0 {
@@ -968,14 +1428,11 @@ func extractModuleMeta(chain []Block) (map[string]moduleMeta, map[string]bool, [
 		if b.Op != OpSet {
 			return nil, nil, nil, fmt.Errorf("'.meta' is paired only with @=")
 		}
-		var sb strings.Builder
-		for _, pt := range b.Parts {
-			if pt.Ref != nil {
-				return nil, nil, nil, fmt.Errorf("'.meta' cannot contain chunk references")
-			}
-			sb.WriteString(pt.Text)
+		text, err := metaTextFromParts(b.Parts)
+		if err != nil {
+			return nil, nil, nil, err
 		}
-		m, err := parseMetaJSON(sb.String())
+		m, err := parseMetaJSON(text)
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("meta chunk '%s': %w", b.Ref.String(), err)
 		}
@@ -986,10 +1443,8 @@ func extractModuleMeta(chain []Block) (map[string]moduleMeta, map[string]bool, [
 	}
 	overridden := make([]bool, len(chain))
 	for i, b := range chain {
-		if !b.IsFile && b.Ref.Chunk == ".meta" {
-			if lastMetaIdx[moduleKey(b.Ref.Module)] != i {
-				overridden[i] = true
-			}
+		if b.isMeta() && lastMetaIdx[moduleKey(b.Ref.Module)] != i {
+			overridden[i] = true
 		}
 	}
 	return meta, modExp, overridden, nil
@@ -1033,17 +1488,9 @@ func collectAllModules(chain []Block, mappings []Mapping) []ModulePath {
 	for _, b := range chain {
 		addMod(b.Module())
 		addRef(b.Ref)
-		for _, pt := range b.Parts {
-			if pt.Ref != nil {
-				addRef(pt.Ref.ChunkRef)
-				for _, f := range pt.Ref.Filters {
-					addRef(f.Ref)
-				}
-			}
-		}
-		for _, f := range b.Filters {
-			addRef(f.Ref)
-		}
+		b.forEachUse(func(ref ChunkRef, _, _, _ bool) {
+			addRef(ref)
+		})
 		for _, it := range b.Items {
 			addMod(it.Module)
 		}
@@ -1075,12 +1522,12 @@ func initialOverridden(chain []Block, metaOverridden []bool) []bool {
 			lastFile[k] = i
 			continue
 		}
-		if b.Ref.Chunk == ".meta" || b.Op != OpSet {
+		if b.isMeta() || b.Op != OpSet {
 			continue
 		}
 		base := b.Ref.base()
 		for prev := 0; prev < i; prev++ {
-			if overridden[prev] || chain[prev].IsFile || chain[prev].Ref.Chunk == ".meta" {
+			if overridden[prev] || chain[prev].IsFile || chain[prev].isMeta() {
 				continue
 			}
 			if !baseChunksEqual(chain[prev].Ref.base(), base) {
@@ -1139,14 +1586,14 @@ func computeOverridden(
 		}
 		refined := false
 		for i, b := range chain {
-			if overridden[i] || b.IsFile || b.Ref.Chunk == ".meta" {
+			if overridden[i] || b.IsFile || b.isMeta() {
 				continue
 			}
 			baseI := b.Ref.base()
 			hasLaterSet := false
 			for j := i + 1; j < len(chain); j++ {
 				bj := chain[j]
-				if !overridden[j] && !bj.IsFile && bj.Ref.Chunk != ".meta" && bj.Op == OpSet && baseChunksEqual(bj.Ref.base(), baseI) {
+				if !overridden[j] && !bj.IsFile && !bj.isMeta() && bj.Op == OpSet && baseChunksEqual(bj.Ref.base(), baseI) {
 					hasLaterSet = true
 					break
 				}
@@ -1158,7 +1605,7 @@ func computeOverridden(
 			hiBase, _, okIBase := si.resolveHeader(b.Ref)
 			for j := i + 1; j < len(chain); j++ {
 				bj := chain[j]
-				if overridden[j] || bj.IsFile || bj.Ref.Chunk == ".meta" || bj.Op != OpSet {
+				if overridden[j] || bj.IsFile || bj.isMeta() || bj.Op != OpSet {
 					continue
 				}
 				if !baseChunksEqual(bj.Ref.base(), baseI) {
@@ -1224,40 +1671,16 @@ func analyzeNode(chain []Block, rawMappings []Mapping) *nodeAnalysis {
 
 	hasOwnCandBlock := make([]bool, len(chain))
 	for i, b := range chain {
-		if b.Ref.Chunk == ".meta" {
+		if b.isMeta() {
 			continue
 		}
 		n := b.Module()
-		check := func(r ChunkRef) bool {
-			return r.Chunk != "" && len(r.Labels) > 0 && modulesEqual(r.Labels[0].Module, n)
-		}
 		found := false
-		for _, pt := range b.Parts {
-			if pt.Ref == nil {
-				continue
-			}
-			if !pt.Ref.Declare && check(pt.Ref.ChunkRef) {
+		b.forEachUse(func(r ChunkRef, declare, _, _ bool) {
+			if !found && !declare && len(r.Labels) > 0 && modulesEqual(r.Labels[0].Module, n) {
 				found = true
-				break
 			}
-			for _, f := range pt.Ref.Filters {
-				if check(f.Ref) {
-					found = true
-					break
-				}
-			}
-			if found {
-				break
-			}
-		}
-		if !found {
-			for _, f := range b.Filters {
-				if check(f.Ref) {
-					found = true
-					break
-				}
-			}
-		}
+		})
 		hasOwnCandBlock[i] = found
 	}
 
@@ -1266,7 +1689,7 @@ func analyzeNode(chain []Block, rawMappings []Mapping) *nodeAnalysis {
 	// Check ordinary chunk vs file/mapping same-name collisions in any module.
 	ordByBase := map[string]BaseChunk{}
 	for i, b := range chain {
-		if b.Ref.Chunk == ".meta" {
+		if b.isMeta() {
 			continue
 		}
 		if !b.IsFile && len(b.Ref.Labels) == 0 {
@@ -1274,21 +1697,25 @@ func analyzeNode(chain []Block, rawMappings []Mapping) *nodeAnalysis {
 			ordByBase[base.key()] = base
 		}
 		if !overridden[i] {
-			for _, pt := range b.Parts {
-				if pt.Ref != nil && pt.Ref.Declare && len(pt.Ref.Labels) == 0 && pt.Ref.Chunk != "" {
-					base := pt.Ref.base()
+			b.forEachUse(func(r ChunkRef, declare, _, isFilter bool) {
+				if !isFilter && declare && len(r.Labels) == 0 {
+					base := r.base()
 					ordByBase[base.key()] = base
 				}
-			}
+			})
 		}
 	}
 	for k, fb := range fileByBase {
 		if _, collision := ordByBase[k]; collision {
 			return &nodeAnalysis{
-				chain:    chain,
-				mappings: mappings,
-				meta:     meta,
-				err:      fmt.Errorf("'%s' is defined as both a file and an ordinary chunk", fb),
+				chain:      chain,
+				mappings:   mappings,
+				meta:       meta,
+				modExp:     modExp,
+				fileBases:  fileByBase,
+				overridden: overridden,
+				scopes:     scopes,
+				err:        fmt.Errorf("'%s' is defined as both a file and an ordinary chunk", fb),
 			}
 		}
 	}
@@ -1297,6 +1724,8 @@ func analyzeNode(chain []Block, rawMappings []Mapping) *nodeAnalysis {
 		chain:      chain,
 		mappings:   mappings,
 		meta:       meta,
+		modExp:     modExp,
+		fileBases:  fileByBase,
 		overridden: overridden,
 		scopes:     scopes,
 		blocks:     make([]resolvedBlock, len(chain)),
@@ -1309,7 +1738,7 @@ func scopeFingerprint(mod ModulePath, chain []Block, mappings []Mapping, overrid
 	var b strings.Builder
 	var num [20]byte
 	for i, bl := range chain {
-		if overridden[i] || bl.Ref.Chunk == ".meta" {
+		if overridden[i] || bl.isMeta() {
 			continue
 		}
 		if inScope(bl.Module(), bl.Exported, mod, modExp) {
@@ -1343,7 +1772,7 @@ func buildScope(mod ModulePath, chain []Block, mappings []Mapping, overridden []
 		filesByPath:    map[string]scopeFile{},
 	}
 	for i, b := range chain {
-		if overridden[i] || b.Ref.Chunk == ".meta" {
+		if overridden[i] || b.isMeta() {
 			continue
 		}
 		if inScope(b.Module(), b.Exported, mod, modExp) {
@@ -1374,18 +1803,7 @@ func buildScope(mod ModulePath, chain []Block, mappings []Mapping, overridden []
 				archive:    true,
 				blockIdx:   idx,
 			})
-			for _, pt := range b.Parts {
-				if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" {
-					if len(pt.Ref.Labels) == 0 {
-						db := pt.Ref.base()
-						if _, isFile := allFileChunks[db.key()]; !isFile {
-							s.baseChunks[db.key()] = db
-						}
-					} else {
-						s.specHeaders = append(s.specHeaders, pt.Ref.ChunkRef)
-					}
-				}
-			}
+			s.recordDeclaredRefs(b, allFileChunks)
 			continue
 		}
 		base := b.Ref.base()
@@ -1401,22 +1819,14 @@ func buildScope(mod ModulePath, chain []Block, mappings []Mapping, overridden []
 		for _, pt := range b.Parts {
 			if pt.Ref != nil && !pt.Ref.NoPropagate && pt.Ref.Chunk != "" {
 				s.baseHasPropRef[bk] = true
-			}
-			if pt.Ref != nil && pt.Ref.Declare && pt.Ref.Chunk != "" {
-				if len(pt.Ref.Labels) == 0 {
-					db := pt.Ref.base()
-					if _, isFile := allFileChunks[db.key()]; !isFile {
-						s.baseChunks[db.key()] = db
-					}
-				} else {
-					s.specHeaders = append(s.specHeaders, pt.Ref.ChunkRef)
-				}
+				break
 			}
 		}
+		s.recordDeclaredRefs(b, allFileChunks)
 	}
 	for pos, idx := range s.blockIdxs {
 		b := chain[idx]
-		if b.IsFile || b.Ref.Chunk == ".meta" || len(b.Ref.Labels) > 0 {
+		if b.IsFile || b.isMeta() || len(b.Ref.Labels) > 0 {
 			continue
 		}
 		p := b.Ref.base()

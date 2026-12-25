@@ -137,10 +137,28 @@ type Archive struct {
 }
 
 func (b Block) Module() ModulePath {
-	if len(b.Ref.Labels) > 0 {
-		return b.Ref.Labels[0].Module
+	return b.Ref.module()
+}
+
+func (b Block) isMeta() bool {
+	return !b.IsFile && b.Ref.Chunk == ".meta"
+}
+
+func (b Block) forEachUse(fn func(ref ChunkRef, declare, noProp, isFilter bool)) {
+	for _, pt := range b.Parts {
+		if pt.Ref == nil {
+			continue
+		}
+		if pt.Ref.Chunk != "" {
+			fn(pt.Ref.ChunkRef, pt.Ref.Declare, pt.Ref.NoPropagate, false)
+		}
+		for _, f := range pt.Ref.Filters {
+			fn(f.Ref, false, false, true)
+		}
 	}
-	return b.Ref.Module
+	for _, f := range b.Filters {
+		fn(f.Ref, false, false, true)
+	}
 }
 
 func (l Label) String() string {
@@ -177,6 +195,17 @@ func (c BaseChunk) key() string {
 
 func (r ChunkRef) base() BaseChunk {
 	return BaseChunk{Module: r.Module, Chunk: r.Chunk}
+}
+
+func (r ChunkRef) module() ModulePath {
+	if len(r.Labels) > 0 {
+		return r.Labels[0].Module
+	}
+	return r.Module
+}
+
+func (r ChunkRef) tail() ChunkRef {
+	return ChunkRef{Labels: r.Labels[1:], Module: r.Module, Chunk: r.Chunk}
 }
 
 func (r ChunkRef) String() string {
@@ -217,6 +246,17 @@ func (it Item) key() string {
 	b.WriteByte(0)
 	writeLenStr(&b, string(it.Name))
 	return b.String()
+}
+
+func (n Node) path() []string {
+	p := make([]string, len(n.Base)+1)
+	copy(p, n.Base)
+	p[len(n.Base)] = n.Name
+	return p
+}
+
+func (n Node) pathString() string {
+	return formatNodePath(n.path())
 }
 
 func labelsEqual(a, b Label) bool {
@@ -416,10 +456,7 @@ func joinLines(lines []string) string {
 }
 
 func nodePath(n Node) []string {
-	p := make([]string, len(n.Base)+1)
-	copy(p, n.Base)
-	p[len(n.Base)] = n.Name
-	return p
+	return n.path()
 }
 
 func formatNodePath(p []string) string {

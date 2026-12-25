@@ -11,84 +11,8 @@ type namedLine struct {
 	desc string
 }
 
-func resolveBlockHeaderForList(na *nodeAnalysis, idx int) []Label {
-	b := na.chain[idx]
-	if len(b.Ref.Labels) == 0 {
-		return nil
-	}
-	if idx < len(na.blocks) && len(na.blocks[idx].headerChain) > 0 {
-		return na.blocks[idx].headerChain
-	}
-	s := na.scopeFor(b.Module())
-	if h, _, ok := s.resolveHeader(b.Ref); ok {
-		return h
-	}
-	if len(b.Ref.Labels) >= 2 {
-		tailRef := ChunkRef{
-			Labels: b.Ref.Labels[len(b.Ref.Labels)-1:],
-			Module: b.Ref.Module,
-			Chunk:  b.Ref.Chunk,
-		}
-		if tChain, _, ok := s.resolveRef(tailRef); ok {
-			combined := append(copyChain(b.Ref.Labels[:len(b.Ref.Labels)-1]), tChain...)
-			if !hasDuplicateLabel(combined) {
-				return combined
-			}
-		}
-	}
-	return b.Ref.Labels
-}
-
-func matchingBlocksWith(na *nodeAnalysis, ref ChunkRef) ([]Block, error) {
-	rc, err := na.resolveQueryChain(ref)
-	if err != nil {
-		return nil, err
-	}
-	var out []Block
-	for i, b := range na.chain {
-		if !baseChunksEqual(b.Ref.base(), rc.base) {
-			continue
-		}
-		if b.IsFile && len(rc.chain) > 0 {
-			continue
-		}
-		h := resolveBlockHeaderForList(na, i)
-		if isChainSuffix(h, rc.chain) {
-			out = append(out, b)
-		}
-	}
-	return out, nil
-}
-
-func matchingBlocks(blocks []Block, ref ChunkRef) ([]Block, error) {
-	return matchingBlocksWith(analyzeNode(blocks, nil), ref)
-}
-
-func effectiveBlocksWith(na *nodeAnalysis, ref ChunkRef) ([]Block, bool, error) {
-	matched, err := matchingBlocksWith(na, ref)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(matched) == 0 {
-		return nil, false, nil
-	}
-	var eff []Block
-	for _, b := range matched {
-		if b.Op == OpSet {
-			eff = []Block{b}
-		} else {
-			eff = append(eff, b)
-		}
-	}
-	return eff, true, nil
-}
-
-func effectiveBlocks(blocks []Block, ref ChunkRef) ([]Block, bool, error) {
-	return effectiveBlocksWith(analyzeNode(blocks, nil), ref)
-}
-
 func Literal(blocks []Block, ref ChunkRef) (string, error) {
-	got, err := matchingBlocks(blocks, ref)
+	got, err := analyzeNode(blocks, nil).matchingBlocks(ref)
 	if err != nil {
 		return "", err
 	}
@@ -99,7 +23,7 @@ func Literal(blocks []Block, ref ChunkRef) (string, error) {
 }
 
 func Effective(blocks []Block, ref ChunkRef) (string, error) {
-	got, ok, err := effectiveBlocks(blocks, ref)
+	got, ok, err := analyzeNode(blocks, nil).effectiveBlocks(ref)
 	if err != nil {
 		return "", err
 	}
@@ -110,81 +34,11 @@ func Effective(blocks []Block, ref ChunkRef) (string, error) {
 }
 
 func blockDependsWith(na *nodeAnalysis, idx int, qRC resolvedChunk) bool {
-	b := na.chain[idx]
-	if b.Ref.Chunk == ".meta" && !b.IsFile {
-		return false
-	}
-	s := na.scopeFor(b.Module())
-	h := resolveBlockHeaderForList(na, idx)
-
-	resolveUse := func(u ChunkRef) []Label {
-		if ch, _, ok := s.resolveRef(u); ok {
-			return ch
-		}
-		return u.Labels
-	}
-
-	checkFilter := func(fRef ChunkRef) bool {
-		if !baseChunksEqual(fRef.base(), qRC.base) {
-			return false
-		}
-		fChain := resolveUse(fRef)
-		return isChainSuffix(qRC.chain, fChain)
-	}
-
-	for _, pt := range b.Parts {
-		if pt.Ref == nil {
-			continue
-		}
-		if pt.Ref.Chunk != "" && baseChunksEqual(pt.Ref.base(), qRC.base) {
-			sChain := resolveUse(pt.Ref.ChunkRef)
-			if isChainSuffix(qRC.chain, sChain) {
-				return true
-			}
-			open := !b.IsFile && !pt.Ref.NoPropagate
-			if open && isChainSuffix(sChain, qRC.chain) {
-				rNeeded := qRC.chain[:len(qRC.chain)-len(sChain)]
-				neededOnB := append(copyChain(rNeeded), h...)
-				if !hasDuplicateLabel(neededOnB) {
-					ok := true
-					if len(neededOnB) > 0 {
-						if ent := s.chains[lbKey(neededOnB[0], b.Ref.base())]; ent != nil && !ent.conflict {
-							ok = isChainSuffix(h, ent.chain) && chainsEqual(ent.chain[:len(ent.chain)-len(h)], rNeeded)
-						}
-					}
-					if ok {
-						return true
-					}
-				}
-			}
-		}
-		for _, f := range pt.Ref.Filters {
-			if checkFilter(f.Ref) {
-				return true
-			}
-		}
-	}
-	for _, f := range b.Filters {
-		if checkFilter(f.Ref) {
-			return true
-		}
-	}
-	return false
+	return na.blockDepends(idx, qRC)
 }
 
 func Depend(blocks []Block, query ChunkRef) string {
-	na := analyzeNode(blocks, nil)
-	qRC, err := na.resolveQueryChain(query)
-	if err != nil {
-		qRC = resolvedChunk{chain: query.Labels, base: query.base()}
-	}
-	var got []Block
-	for i, b := range blocks {
-		if blockDependsWith(na, i, qRC) {
-			got = append(got, b)
-		}
-	}
-	return FormatBlocks(got)
+	return FormatBlocks(analyzeNode(blocks, nil).dependentBlocks(query))
 }
 
 func Refer(blocks []Block, item Item) string {
@@ -265,7 +119,7 @@ func Chunks(blocks []Block, mod ModulePath) string {
 		rows = append(rows, namedLine{name: string(name)})
 	}
 	for _, b := range blocks {
-		if !b.IsFile && b.Ref.Chunk == ".meta" {
+		if b.isMeta() {
 			continue
 		}
 		add(b.Ref.Module, b.Ref.Chunk)

@@ -38,7 +38,7 @@ func Main(opts Options) int {
 		DetachMounts()
 		os.Exit(128 + int(sig.(syscall.Signal)))
 	}()
-	filterCacheDir = cacheDirFromEnv()
+	initFilterCache()
 	return run(opts, os.Stdin, os.Stdout, os.Stderr)
 }
 
@@ -128,7 +128,41 @@ func run(opts Options, stdin io.Reader, stdout, stderr io.Writer) int {
 	return 0
 }
 
+func newNodeEvaluator(world *World, node string, cliMaps []Mapping, stderr io.Writer) (*Evaluator, error) {
+	var (
+		n   *Node
+		err error
+	)
+	if node == "" {
+		n, err = world.root()
+	} else {
+		n, err = world.lookup(node)
+	}
+	if err != nil {
+		return nil, err
+	}
+	chain, maps, err := world.chainAndMappings(n)
+	if err != nil {
+		return nil, err
+	}
+	maps = append(maps, cliMaps...)
+	ev := NewEvaluator(chain, maps, stderr)
+	ev.setIdentity(world.Composer, n.pathString())
+	return ev, nil
+}
+
 func dispatch(world *World, node, mode, operand string, cliMaps []Mapping, stderr io.Writer) (string, error) {
+	if mode == "print" {
+		ref, filters, err := ParsePrint(operand)
+		if err != nil {
+			return "", err
+		}
+		ev, err := newNodeEvaluator(world, node, cliMaps, stderr)
+		if err != nil {
+			return "", err
+		}
+		return ev.Eval(ref, filters)
+	}
 	if node == "" {
 		var err error
 		node, err = world.rootName()
@@ -141,19 +175,6 @@ func dispatch(world *World, node, mode, operand string, cliMaps []Mapping, stder
 		return "", err
 	}
 	switch mode {
-	case "print":
-		ref, filters, err := ParsePrint(operand)
-		if err != nil {
-			return "", err
-		}
-		maps, err := world.Mappings(node)
-		if err != nil {
-			return "", err
-		}
-		maps = append(maps, cliMaps...)
-		ev := NewEvaluator(chain, maps, stderr)
-		ev.setIdentity(world.Composer, node)
-		return ev.Eval(ref, filters)
 	case "literal":
 		ref, err := ParseChunkRef(operand)
 		if err != nil {
@@ -215,23 +236,9 @@ func parseCLIMappings(specs []string) ([]Mapping, error) {
 }
 
 func runCommand(world *World, node, command string, cliMaps []Mapping, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	if node == "" {
-		var err error
-		node, err = world.rootName()
-		if err != nil {
-			return 1, err
-		}
-	}
-	chain, err := world.Chain(node)
+	ev, err := newNodeEvaluator(world, node, cliMaps, stderr)
 	if err != nil {
 		return 1, err
 	}
-	maps, err := world.Mappings(node)
-	if err != nil {
-		return 1, err
-	}
-	maps = append(maps, cliMaps...)
-	ev := NewEvaluator(chain, maps, stderr)
-	ev.setIdentity(world.Composer, node)
 	return ev.RunCommand(command, stdin, stdout, stderr)
 }

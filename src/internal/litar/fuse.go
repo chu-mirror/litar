@@ -211,6 +211,10 @@ func (m *mount) close() {
 	m.slot = ""
 }
 
+func (m *mount) path() string {
+	return m.dir
+}
+
 func (e *mountError) Error() string {
 	return "could not mount the filter view: " + e.err.Error()
 }
@@ -797,14 +801,7 @@ func (c *fuseClient) close() {
 	c.mu.Unlock()
 }
 
-func (e *Evaluator) mountView(slot string, files []viewFile) (*mount, error) {
-	if _, _, err := buildVTree(files, 2); err != nil {
-		return nil, err
-	}
-	fc, err := e.fuseSession()
-	if err != nil {
-		return nil, err
-	}
+func (c *fuseClient) mount(slot string, files []viewFile) (*mount, error) {
 	wire := make([]wireViewFile, len(files))
 	for i, f := range files {
 		wire[i] = wireViewFile{
@@ -817,10 +814,10 @@ func (e *Evaluator) mountView(slot string, files []viewFile) (*mount, error) {
 			Body:       f.body,
 		}
 	}
-	resp, err := fc.roundTrip(fuseReq{
+	resp, err := c.roundTrip(fuseReq{
 		Op:       "mount",
 		Slot:     slot,
-		MtimeDir: mtimeStateDir(fc.baseDir),
+		MtimeDir: mtimeStateDir(c.baseDir),
 		Files:    wire,
 	})
 	if err != nil {
@@ -829,7 +826,7 @@ func (e *Evaluator) mountView(slot string, files []viewFile) (*mount, error) {
 	if !resp.OK {
 		return nil, errors.New(resp.Error)
 	}
-	return &mount{dir: resp.Dir, slot: slot, client: fc}, nil
+	return &mount{dir: resp.Dir, slot: slot, client: c}, nil
 }
 
 func (d *fuseDaemon) handleConn(conn net.Conn) {
@@ -1212,6 +1209,11 @@ func buildVTree(files []viewFile, startIno uint64) (*vdir, uint64, error) {
 	return root, next, nil
 }
 
+func validateViewTree(files []viewFile) error {
+	_, _, err := buildVTree(files, 2)
+	return err
+}
+
 func assignInos(root *vdir, start uint64) uint64 {
 	root.ino = start
 	next := start + 1
@@ -1365,8 +1367,8 @@ func fuseBaseDir() (string, error) {
 }
 
 func mtimeStateDir(baseDir string) string {
-	if filterCacheDir != "" {
-		return filepath.Join(filterCacheDir, "mtimes")
+	if dir := cacheSubdir("mtimes"); dir != "" {
+		return dir
 	}
 	if base, err := os.UserCacheDir(); err == nil && base != "" {
 		return filepath.Join(base, "litar", "mtimes")

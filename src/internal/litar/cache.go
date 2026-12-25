@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,15 +11,8 @@ import (
 
 var filterCacheDir string
 
-type countingWriter struct {
-	w io.Writer
-	n int
-}
-
-func (c *countingWriter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	c.n += n
-	return n, err
+func initFilterCache() {
+	filterCacheDir = cacheDirFromEnv()
 }
 
 func cacheDirFromEnv() string {
@@ -86,6 +78,13 @@ func writeCachedOutput(key, out string) {
 	if err != nil || os.Rename(f.Name(), path) != nil {
 		os.Remove(f.Name())
 	}
+}
+
+func cacheSubdir(name string) string {
+	if filterCacheDir == "" {
+		return ""
+	}
+	return filepath.Join(filterCacheDir, name)
 }
 
 func filterEnv() []string {

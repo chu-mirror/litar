@@ -8,6 +8,16 @@ import (
 	"strings"
 )
 
+const (
+	spanHeader     spanRole = iota // the qualified name of a @< block header
+	spanRef                        // a reference in content
+	spanFilter                     // a filter of a pipeline
+	spanFileHeader                 // the [module@/]path of a @[ or @( file header
+	spanViewPath                   // a path operand of @+ or @- in a filter view
+	spanItemDef                    // an item name after @?
+	spanItemRef                    // a [module@/]item reference after @~
+)
+
 type ParseError struct {
 	Msg  string
 	File string
@@ -44,6 +54,23 @@ type body struct {
 type moduleMeta struct {
 	Description string `json:"description"`
 	Exported    bool   `json:"exported"`
+}
+
+type spanRole int
+
+type nameSpan struct {
+	start, end int
+	role       spanRole
+	ref        ChunkRef
+	name       Name
+	item       Item
+	rawText    string
+}
+
+type spanScanner struct {
+	p        parser
+	blockMod ModulePath
+	spans    []nameSpan
 }
 
 func (e *ParseError) Error() string {
@@ -505,10 +532,8 @@ func (p *parser) parseBlock() (Block, error) {
 	if ref.Chunk == "" {
 		return Block{}, p.fail("empty name")
 	}
-	if !isFileChunkAllowed(ref) {
-		if len(ref.Labels) > 0 {
-			return Block{}, p.failAt(startLine, "'.meta' cannot be specialized")
-		}
+	if ref.Chunk == ".meta" && len(ref.Labels) > 0 {
+		return Block{}, p.failAt(startLine, "'.meta' cannot be specialized")
 	}
 	if n != 2 || (kind != '=' && kind != '+') {
 		if n == 0 {
@@ -525,13 +550,7 @@ func (p *parser) parseBlock() (Block, error) {
 func (p *parser) finishBlock(ref ChunkRef, op Op, isFile bool, startLine int) (Block, error) {
 	p.i += 2
 	p.consumeLayout()
-	var blockMod ModulePath
-	if len(ref.Labels) > 0 {
-		blockMod = ref.Labels[0].Module
-	} else {
-		blockMod = ref.Module
-	}
-	b, err := p.parseBody(blockMod)
+	b, err := p.parseBody(ref.module())
 	if err != nil {
 		return Block{}, err
 	}
@@ -542,14 +561,11 @@ func (p *parser) finishBlock(ref ChunkRef, op Op, isFile bool, startLine int) (B
 		if len(b.items) > 0 {
 			return Block{}, p.failAt(startLine, "'.meta' cannot carry items")
 		}
-		var sb strings.Builder
-		for _, pt := range b.parts {
-			if pt.Ref != nil {
-				return Block{}, p.failAt(startLine, "'.meta' cannot contain chunk references")
-			}
-			sb.WriteString(pt.Text)
+		text, err := metaTextFromParts(b.parts)
+		if err != nil {
+			return Block{}, p.failAt(startLine, err.Error())
 		}
-		if _, err := parseMetaJSON(sb.String()); err != nil {
+		if _, err := parseMetaJSON(text); err != nil {
 			return Block{}, p.failAt(startLine, fmt.Sprintf("invalid '.meta' JSON: %v", err))
 		}
 	}
@@ -635,8 +651,226 @@ func (a *Archive) Text() string {
 	return b.String()
 }
 
-func isFileChunkAllowed(ref ChunkRef) bool {
-	return ref.Chunk != ".meta" || len(ref.Labels) == 0
+func (s *spanScanner) header() error {
+	p := &s.p
+	if len(p.src) < 2 {
+		return p.fail("unterminated block")
+	}
+	file := p.src[1] != '<'
+	p.i = 2
+	start := p.i
+	if !file {
+		ref, _, n, err := p.parseQName(qOpt{})
+		if err != nil {
+			return err
+		}
+		s.blockMod = ref.module()
+		s.spans = append(s.spans, nameSpan{
+			start:   start,
+			end:     p.i,
+			role:    spanHeader,
+			ref:     ref,
+			rawText: string(p.src[start:p.i]),
+		})
+		p.i += n
+		return nil
+	}
+	rawMod, _, explicitMod, filePath, _, n, err := p.parseModSeg(qOpt{fileName: true})
+	if err != nil {
+		return err
+	}
+	s.blockMod = rawMod
+	s.spans = append(s.spans, nameSpan{
+		start:   start,
+		end:     p.i,
+		role:    spanFileHeader,
+		ref:     ChunkRef{Module: rawMod, ExplicitMod: explicitMod, Chunk: filePath},
+		name:    filePath,
+		rawText: string(p.src[start:p.i]),
+	})
+	p.i += n
+	return nil
+}
+
+func (s *spanScanner) body() error {
+	p := &s.p
+	for p.i < len(p.src) {
+		kind, n, ok := p.atControl()
+		if !ok {
+			p.i++
+			continue
+		}
+		if n == 2 && kind == '@' {
+			p.i += 2
+			continue
+		}
+		if _, end := isEndControl(kind, n); end {
+			return nil
+		}
+		switch {
+		case n == 2 && kind == '<':
+			p.i += n
+			if err := s.reference(); err != nil {
+				return err
+			}
+		case n == 2 && (kind == '`' || kind == '!'):
+			p.i += n
+			kNext, nNext, okNext := p.atControl()
+			if !okNext || nNext != 2 || kNext != '<' {
+				return nil
+			}
+			p.i += nNext
+			if err := s.reference(); err != nil {
+				return err
+			}
+		case n == 2 && kind == '|':
+			p.i += n
+			if err := s.filters(); err != nil {
+				return err
+			}
+		case n == 2 && (kind == '~' || kind == '?'):
+			p.i += n
+			return s.items(kind)
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
+func (s *spanScanner) reference() error {
+	p := &s.p
+	start := p.i
+	ref, kind, n, err := p.parseQName(qOpt{
+		dotOK:          true,
+		inBodyOrFilter: true,
+		blockMod:       s.blockMod,
+	})
+	if err != nil {
+		return err
+	}
+	if ref.Chunk != "" {
+		s.spans = append(s.spans, nameSpan{
+			start:   start,
+			end:     p.i,
+			role:    spanRef,
+			ref:     ref,
+			rawText: string(p.src[start:p.i]),
+		})
+	}
+	if kind == '|' && n == 2 {
+		p.i += n
+		if err := s.filters(); err != nil {
+			return err
+		}
+	}
+	p.i += 2
+	return nil
+}
+
+func (s *spanScanner) filters() error {
+	p := &s.p
+	for {
+		start := p.i
+		ref, kind, n, err := p.parseQName(qOpt{
+			dotOK:          true,
+			inBodyOrFilter: true,
+			blockMod:       s.blockMod,
+		})
+		if err != nil {
+			return err
+		}
+		s.spans = append(s.spans, nameSpan{
+			start:   start,
+			end:     p.i,
+			role:    spanFilter,
+			ref:     ref,
+			rawText: string(p.src[start:p.i]),
+		})
+		for isViewOp(kind, n) {
+			p.i += n
+			start = p.i
+			var name Name
+			if name, kind, n, err = p.readName(false); err != nil {
+				return err
+			}
+			if name != "/" {
+				s.spans = append(s.spans, nameSpan{
+					start:   start,
+					end:     p.i,
+					role:    spanViewPath,
+					name:    name,
+					rawText: string(p.src[start:p.i]),
+				})
+			}
+		}
+		if kind != '|' || n != 2 {
+			return nil
+		}
+		p.i += n
+	}
+}
+
+func (s *spanScanner) items(mark byte) error {
+	p := &s.p
+	for {
+		start := p.i
+		var (
+			kind byte
+			n    int
+			err  error
+		)
+		if mark == '?' {
+			var name Name
+			name, kind, n, err = p.readName(false)
+			if err != nil {
+				return err
+			}
+			s.spans = append(s.spans, nameSpan{
+				start:   start,
+				end:     p.i,
+				role:    spanItemDef,
+				item:    Item{Module: copyModule(s.blockMod), Name: name},
+				rawText: string(p.src[start:p.i]),
+			})
+		} else {
+			rawMod, leadingRoot, explicitMod, name, k2, n2, err2 := p.parseModSeg(qOpt{dotOK: true})
+			if err2 != nil {
+				return err2
+			}
+			kind, n = k2, n2
+			var itemMod ModulePath
+			if explicitMod {
+				itemMod, err = resolveRelModule(s.blockMod, rawMod, leadingRoot)
+				if err != nil {
+					return err
+				}
+			}
+			s.spans = append(s.spans, nameSpan{
+				start:   start,
+				end:     p.i,
+				role:    spanItemRef,
+				item:    Item{Module: itemMod, ExplicitMod: explicitMod, Name: name},
+				rawText: string(p.src[start:p.i]),
+			})
+		}
+		if (kind != '~' && kind != '?') || n != 2 {
+			return nil
+		}
+		p.i += n
+		mark = kind
+	}
+}
+
+func metaTextFromParts(parts []Part) (string, error) {
+	var sb strings.Builder
+	for _, pt := range parts {
+		if pt.Ref != nil {
+			return "", fmt.Errorf("'.meta' cannot contain chunk references")
+		}
+		sb.WriteString(pt.Text)
+	}
+	return sb.String(), nil
 }
 
 func parseMetaJSON(text string) (moduleMeta, error) {
@@ -896,4 +1130,81 @@ func ParseMappingPath(spec string) (mod ModulePath, relPath string, trailingSlas
 		return nil, "", false, err
 	}
 	return rawMod, rel, hasSlash, nil
+}
+
+func scanSpans(raw string) ([]nameSpan, error) {
+	s := &spanScanner{p: parser{src: []byte(raw)}}
+	if err := s.header(); err != nil {
+		return nil, err
+	}
+	if err := s.body(); err != nil {
+		return nil, err
+	}
+	return s.spans, nil
+}
+
+func rawUsesRelativeChunkMod(raw string) (ModulePath, bool) {
+	p := &parser{src: []byte(raw), expr: true}
+	var rawMod ModulePath
+	var leadingRoot, explicitMod bool
+	var err error
+	for {
+		var kind byte
+		var n int
+		rawMod, leadingRoot, explicitMod, _, kind, n, err = p.parseModSeg(qOpt{allowEOF: true, dotOK: true})
+		if err != nil {
+			return nil, false
+		}
+		if kind == ':' && n == 2 {
+			p.i += 2
+			continue
+		}
+		break
+	}
+	if !explicitMod || leadingRoot || !hasRel(rawMod) {
+		return nil, false
+	}
+	return rawMod, true
+}
+
+func rawLabelsIndependentOfBlockMod(raw string) bool {
+	p := &parser{src: []byte(raw), expr: true}
+	first := true
+	for {
+		rawMod, leadingRoot, explicitMod, _, kind, n, err := p.parseModSeg(qOpt{allowEOF: true, dotOK: true})
+		if err != nil || kind != ':' || n != 2 {
+			return true
+		}
+		if first && !explicitMod {
+			return false
+		}
+		if explicitMod && !leadingRoot && len(rawMod) > 0 && isRelName(rawMod[0]) {
+			return false
+		}
+		first = false
+		p.i += 2
+	}
+}
+
+func parseFileOpArg(arg string) (mod ModulePath, hasMod bool, p string, trailingSlash bool, err error) {
+	if strings.Contains(arg, "@/") {
+		pr := &parser{src: []byte(arg), expr: true}
+		rawMod, _, explicitMod, name, _, n, perr := pr.parseModSeg(qOpt{allowEOF: true, fileName: true})
+		if perr != nil || n != 0 || pr.i != len(pr.src) {
+			return nil, false, "", false, fmt.Errorf("invalid path '%s'", arg)
+		}
+		s := string(name)
+		trailingSlash = strings.HasSuffix(s, "/")
+		rel, cerr := cleanPath(s)
+		if cerr != nil {
+			return nil, false, "", false, fmt.Errorf("invalid path '%s'", arg)
+		}
+		return rawMod, explicitMod, rel, trailingSlash, nil
+	}
+	trailingSlash = strings.HasSuffix(arg, "/")
+	rel, cerr := cleanPath(arg)
+	if cerr != nil {
+		return nil, false, "", false, cerr
+	}
+	return nil, false, rel, trailingSlash, nil
 }

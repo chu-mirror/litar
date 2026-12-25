@@ -84,7 +84,7 @@ func (w *World) lookup(ref string) (*Node, error) {
 
 func (w *World) findIndex(ref string) (int, error) {
 	for i := range w.Nodes {
-		if formatNodePath(nodePath(w.Nodes[i])) == ref {
+		if w.Nodes[i].pathString() == ref {
 			return i, nil
 		}
 	}
@@ -120,7 +120,7 @@ func (w *World) rootName() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return formatNodePath(nodePath(*n)), nil
+	return n.pathString(), nil
 }
 
 func (w *World) ancestry(ref string) ([]*Node, error) {
@@ -137,7 +137,7 @@ func (w *World) ancestry(ref string) ([]*Node, error) {
 	var rev []*Node
 	seen := map[string]bool{}
 	for {
-		key := formatNodePath(nodePath(*n))
+		key := n.pathString()
 		if seen[key] {
 			return nil, fmt.Errorf("cycle in node bases: %s", key)
 		}
@@ -151,6 +151,20 @@ func (w *World) ancestry(ref string) ([]*Node, error) {
 			return nil, err
 		}
 	}
+}
+
+func (w *World) chainAndMappings(n *Node) ([]Block, []Mapping, error) {
+	rev, err := w.ancestry(n.pathString())
+	if err != nil {
+		return nil, nil, err
+	}
+	var blocks []Block
+	var maps []Mapping
+	for i := len(rev) - 1; i >= 0; i-- {
+		blocks = append(blocks, rev[i].Own...)
+		maps = append(maps, rev[i].Mappings...)
+	}
+	return blocks, effectiveMappings(maps), nil
 }
 
 func (w *World) Chain(name string) ([]Block, error) {
@@ -177,8 +191,12 @@ func (w *World) Mappings(name string) ([]Mapping, error) {
 	return effectiveMappings(maps), nil
 }
 
+func (w *World) localNodes() []Node {
+	return w.Nodes[w.localAt:]
+}
+
 func (w *World) save() error {
-	local := w.Nodes[w.localAt:]
+	local := w.localNodes()
 	raw := make([]composerNode, len(local))
 	for i, n := range local {
 		maps := make([]composerMapping, len(n.Mappings))
@@ -248,7 +266,7 @@ func (w *World) CreateNode(name, archive, description string, base []string) err
 		if n.Archive == ident {
 			removeCreated()
 			label := formatNodePath(append(copyPath(base), name))
-			return fmt.Errorf("nodes '%s' and '%s' share archive '%s'", formatNodePath(nodePath(n)), label, ident)
+			return fmt.Errorf("nodes '%s' and '%s' share archive '%s'", n.pathString(), label, ident)
 		}
 	}
 	data, err := os.ReadFile(resolved)
@@ -284,11 +302,11 @@ func (w *World) DeleteNode(name string) error {
 	if err != nil {
 		return err
 	}
-	targetPath := nodePath(*target)
+	targetPath := target.path()
 	keep := append([]Node{}, w.Nodes[:w.localAt]...)
 	var archives []string
-	for _, n := range w.Nodes[w.localAt:] {
-		if hasPathPrefix(nodePath(n), targetPath) {
+	for _, n := range w.localNodes() {
+		if hasPathPrefix(n.path(), targetPath) {
 			archives = append(archives, n.Archive)
 			continue
 		}
@@ -355,6 +373,15 @@ func (w *World) baseBlocks(n *Node) ([]Block, error) {
 	return w.Chain(formatNodePath(n.Base))
 }
 
+func (n *Node) writeArchive(data []byte, arch *Archive) error {
+	if err := writeFileKeepMode(n.Archive, data); err != nil {
+		return fmt.Errorf("could not write '%s'", n.Archive)
+	}
+	n.Own = arch.Blocks
+	n.Trailing = arch.Trailing
+	return nil
+}
+
 func (w *World) storeCompact(n *Node) error {
 	base, err := w.baseBlocks(n)
 	if err != nil {
@@ -364,12 +391,7 @@ func (w *World) storeCompact(n *Node) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFileKeepMode(n.Archive, data); err != nil {
-		return fmt.Errorf("could not write '%s'", n.Archive)
-	}
-	n.Own = arch.Blocks
-	n.Trailing = arch.Trailing
-	return nil
+	return n.writeArchive(data, arch)
 }
 
 func (w *World) rewriteOwn(n *Node, keep func(Block, int) bool) error {
@@ -442,11 +464,9 @@ func (w *World) DumpArchives() error {
 		all = append(all, pending{n: n, data: data, arch: arch})
 	}
 	for _, p := range all {
-		if err := writeFileKeepMode(p.n.Archive, p.data); err != nil {
-			return fmt.Errorf("could not write '%s'", p.n.Archive)
+		if err := p.n.writeArchive(p.data, p.arch); err != nil {
+			return err
 		}
-		p.n.Own = p.arch.Blocks
-		p.n.Trailing = p.arch.Trailing
 	}
 	return nil
 }
@@ -631,7 +651,7 @@ func validateGraph(nodes []Node) error {
 		if strings.Contains(n.Name, "/") {
 			return fmt.Errorf("invalid node name '%s'", n.Name)
 		}
-		key := formatNodePath(nodePath(n))
+		key := n.pathString()
 		if _, ok := seen[key]; ok {
 			return fmt.Errorf("duplicate node '%s'", n.Name)
 		}
@@ -731,7 +751,7 @@ func nodesFrom(composerPath string, raw []composerNode) ([]Node, error) {
 func distinctArchives(nodes []Node) error {
 	archives := map[string]string{}
 	for _, n := range nodes {
-		label := formatNodePath(nodePath(n))
+		label := n.pathString()
 		if other, ok := archives[n.Archive]; ok {
 			return fmt.Errorf("nodes '%s' and '%s' share archive '%s'", other, label, n.Archive)
 		}
@@ -826,7 +846,7 @@ func FindArchive(archive string) (*World, string, error) {
 			} else {
 				for i := w.localAt; i < len(w.Nodes); i++ {
 					if w.Nodes[i].Archive == ident {
-						return w, formatNodePath(nodePath(w.Nodes[i])), nil
+						return w, w.Nodes[i].pathString(), nil
 					}
 				}
 			}
@@ -952,34 +972,20 @@ func writeFileKeepMode(path string, data []byte) error {
 	return os.WriteFile(path, data, mode)
 }
 
-func compactOwn(baseBlocks []Block, n *Node) ([]byte, *Archive, error) {
-	full := make([]Block, 0, len(baseBlocks)+len(n.Own))
-	full = append(full, baseBlocks...)
-	full = append(full, n.Own...)
-	na := analyzeNode(full, nil)
-	baseLen := len(baseBlocks)
-	var kept []Block
-	for i, bl := range n.Own {
-		if na.overridden != nil && na.overridden[baseLen+i] {
-			continue
-		}
-		kept = append(kept, bl)
-	}
-	kept = orderOwn(kept)
-	var b strings.Builder
-	for i, bl := range kept {
+func writeBlockSeq(b *strings.Builder, blocks []Block, trailing string, closeEOF bool) {
+	for i, bl := range blocks {
 		b.WriteString(bl.Comment)
 		b.WriteString(bl.Raw)
-		last := i == len(kept)-1 && n.Trailing == ""
+		last := !closeEOF && i == len(blocks)-1 && trailing == ""
 		if !last {
 			if endsWithBareAt(bl.Raw) {
 				b.WriteByte('\n')
 			} else if strings.HasSuffix(bl.Raw, "@.") {
-				nextText := n.Trailing
-				if i+1 < len(kept) {
-					nextText = kept[i+1].Comment
+				nextText := trailing
+				if i+1 < len(blocks) {
+					nextText = blocks[i+1].Comment
 					if nextText == "" {
-						nextText = kept[i+1].Raw
+						nextText = blocks[i+1].Raw
 					}
 				}
 				if !startsWithLineBreak(nextText) {
@@ -988,7 +994,25 @@ func compactOwn(baseBlocks []Block, n *Node) ([]byte, *Archive, error) {
 			}
 		}
 	}
-	b.WriteString(n.Trailing)
+	b.WriteString(trailing)
+}
+
+func compactOwn(baseBlocks []Block, n *Node) ([]byte, *Archive, error) {
+	full := make([]Block, 0, len(baseBlocks)+len(n.Own))
+	full = append(full, baseBlocks...)
+	full = append(full, n.Own...)
+	na := analyzeNode(full, nil)
+	baseLen := len(baseBlocks)
+	var kept []Block
+	for i, bl := range n.Own {
+		if na.isOverridden(baseLen + i) {
+			continue
+		}
+		kept = append(kept, bl)
+	}
+	kept = orderOwn(kept)
+	var b strings.Builder
+	writeBlockSeq(&b, kept, n.Trailing, false)
 	data := []byte(b.String())
 	arch, err := ParseArchive(data, n.Archive)
 	if err != nil {

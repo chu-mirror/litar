@@ -28,58 +28,19 @@ type viewFile struct {
 	ino uint64
 }
 
-func (s *scopeState) applyView(ops []ViewOp) ([]viewFile, error) {
-	if s.fileConflict != nil {
-		return nil, s.fileConflict
-	}
-	selected := map[string]bool{}
-	for _, op := range ops {
-		arg := string(op.Name)
-		if arg == "/" {
-			if op.Kind == ViewAdd {
-				for _, sf := range s.files {
-					selected[sf.path] = true
-				}
-			} else {
-				clear(selected)
-			}
-			continue
-		}
-		if err := validFilePath(arg); err != nil {
-			return nil, err
-		}
-		matched := 0
-		prefix := arg + "/"
-		for _, sf := range s.files {
-			if sf.path == arg || strings.HasPrefix(sf.path, prefix) {
-				matched++
-				if op.Kind == ViewAdd {
-					selected[sf.path] = true
-				} else {
-					delete(selected, sf.path)
-				}
-			}
-		}
-		if matched == 0 {
-			return nil, fmt.Errorf("file '%s' is not defined", arg)
-		}
-	}
-	var out []viewFile
-	for _, sf := range s.files {
-		if !selected[sf.path] {
-			continue
-		}
-		out = append(out, viewFile{
-			module:     sf.module,
-			path:       sf.path,
-			executable: sf.executable && sf.archive,
-			origin:     sf.origin,
-			archive:    sf.archive,
-			dir:        sf.dir && !sf.archive,
-			readOnly:   sf.readOnly,
-		})
-	}
-	return out, nil
+type countingWriter struct {
+	w io.Writer
+	n int
+}
+
+func (c *countingWriter) Write(p []byte) (int, error) {
+	n, err := c.w.Write(p)
+	c.n += n
+	return n, err
+}
+
+func (c *countingWriter) empty() bool {
+	return c.n == 0
 }
 
 func (e *Evaluator) tangle(files []viewFile) error {
@@ -124,24 +85,24 @@ func (e *Evaluator) tangle(files []viewFile) error {
 	return nil
 }
 
-func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
-	defer func() {
-		e.mu.Lock()
-		fc := e.fuse
-		e.fuse = nil
-		e.mu.Unlock()
-		if fc != nil {
-			fc.close()
-		}
-	}()
-	if e.na.err != nil {
-		return 1, e.na.err
-	}
-	files, err := e.na.scopeFor(nil).applyView([]ViewOp{{Kind: ViewAdd, Name: "/"}})
+func (e *Evaluator) prepareView(evalMod ModulePath, ops []ViewOp) ([]viewFile, error) {
+	files, err := e.na.viewFiles(evalMod, ops)
 	if err != nil {
-		return 1, err
+		return nil, err
 	}
 	if err := e.tangle(files); err != nil {
+		return nil, err
+	}
+	return files, nil
+}
+
+func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr io.Writer) (int, error) {
+	defer e.closeFuse()
+	if err := e.na.check(); err != nil {
+		return 1, err
+	}
+	files, err := e.prepareView(nil, []ViewOp{{Kind: ViewAdd, Name: "/"}})
+	if err != nil {
 		return 1, err
 	}
 	slot := commandSlotKey(e.composer, e.node, files)
@@ -154,7 +115,7 @@ func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr i
 	// The child must not enter the mount before exec. Until exec it shares
 	// memory with this process, whose FUSE server answers the chdir;
 	// a stop-the-world in between waits for the forking thread forever.
-	cmd := exec.Command("/bin/sh", "-c", `cd "$0" && exec /bin/sh -c "$1"`, mnt.dir, command)
+	cmd := exec.Command("/bin/sh", "-c", `cd "$0" && exec /bin/sh -c "$1"`, mnt.path(), command)
 	cmd.Env = filterEnv()
 	cmd.Stdin = stdin
 	cmd.Stdout = stdout
@@ -166,6 +127,82 @@ func (e *Evaluator) RunCommand(command string, stdin io.Reader, stdout, stderr i
 		return 1, err
 	}
 	return 0, nil
+}
+
+func (e *Evaluator) executeFilter(script, input, filterName string, evalMod ModulePath, view []ViewOp) (string, error) {
+	interp, arg, hasArg, ok := parseShebang(script)
+	if !ok {
+		return "", fmt.Errorf("filter '%s' has no shebang", filterName)
+	}
+	files, err := e.prepareView(evalMod, view)
+	if err != nil {
+		return "", err
+	}
+	key, keyed := filterKey(script, input, files)
+	if keyed {
+		if out, ok := readCachedOutput(key); ok {
+			return out, nil
+		}
+	}
+	scriptPath, err := writeTempScript(script)
+	if err != nil {
+		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
+	}
+	defer os.Remove(scriptPath)
+
+	slot := viewSlotKey(e.composer, e.node, filterName, evalMod, view, files)
+	mnt, err := e.mountView(slot, files)
+	if err != nil {
+		return "", err
+	}
+	defer mnt.close()
+
+	args := []string{interp, scriptPath}
+	if hasArg {
+		args = []string{interp, arg, scriptPath}
+	}
+	// The child must not enter the mount before exec. Until exec it shares
+	// memory with this process, whose FUSE server answers the chdir;
+	// a stop-the-world in between waits for the forking thread forever.
+	cmd := exec.Command("/bin/sh", append([]string{"-c", `cd "$0" && exec "$@"`, mnt.path()}, args...)...)
+	cmd.Env = filterEnv()
+	cmd.Stderr = e.stderr
+	stderr := &countingWriter{w: e.stderr}
+	if keyed {
+		cmd.Stderr = stderr
+	}
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
+	}
+	if err := cmd.Start(); err != nil {
+		code := 1
+		if os.IsNotExist(err) {
+			code = 127
+		}
+		return "", fmt.Errorf("filter '%s' exited with status %d", filterName, code)
+	}
+	var out bytes.Buffer
+	copyDone := make(chan struct{})
+	go func() {
+		_, _ = io.Copy(&out, stdout)
+		close(copyDone)
+	}()
+	_, _ = io.Copy(stdin, strings.NewReader(input))
+	_ = stdin.Close()
+	waitErr := cmd.Wait()
+	<-copyDone
+	if waitErr != nil {
+		return "", fmt.Errorf("filter '%s' exited with status %d", filterName, exitStatus(waitErr))
+	}
+	if keyed && stderr.empty() {
+		writeCachedOutput(key, out.String())
+	}
+	return out.String(), nil
 }
 
 func validFilePath(p string) error {
@@ -227,91 +264,22 @@ func stripCR(s string) string {
 	return s
 }
 
-func executeFilter(ev *Evaluator, script, input, filterName string, evalMod ModulePath, view []ViewOp) (string, error) {
-	interp, arg, hasArg, ok := parseShebang(script)
-	if !ok {
-		return "", fmt.Errorf("filter '%s' has no shebang", filterName)
-	}
-	files, err := ev.na.scopeFor(evalMod).applyView(view)
+func writeTempScript(script string) (string, error) {
+	f, err := os.CreateTemp("", "litar-script-*")
 	if err != nil {
 		return "", err
 	}
-	if err := ev.tangle(files); err != nil {
+	path := f.Name()
+	if _, err := f.WriteString(script); err != nil {
+		f.Close()
+		os.Remove(path)
 		return "", err
 	}
-	key, keyed := filterKey(script, input, files)
-	if keyed {
-		if out, ok := readCachedOutput(key); ok {
-			return out, nil
-		}
-	}
-	var scriptPath string
-	scriptFile, err := os.CreateTemp("", "litar-script-*")
-	if err != nil {
-		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
-	}
-	scriptPath = scriptFile.Name()
-	if _, err := scriptFile.WriteString(script); err != nil {
-		scriptFile.Close()
-		os.Remove(scriptPath)
-		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
-	}
-	scriptFile.Close()
-	defer os.Remove(scriptPath)
-
-	slot := viewSlotKey(ev.composer, ev.node, filterName, evalMod, view, files)
-	mnt, err := ev.mountView(slot, files)
-	if err != nil {
+	if err := f.Close(); err != nil {
+		os.Remove(path)
 		return "", err
 	}
-	defer mnt.close()
-
-	args := []string{interp, scriptPath}
-	if hasArg {
-		args = []string{interp, arg, scriptPath}
-	}
-	// The child must not enter the mount before exec. Until exec it shares
-	// memory with this process, whose FUSE server answers the chdir;
-	// a stop-the-world in between waits for the forking thread forever.
-	cmd := exec.Command("/bin/sh", append([]string{"-c", `cd "$0" && exec "$@"`, mnt.dir}, args...)...)
-	cmd.Env = filterEnv()
-	cmd.Stderr = ev.stderr
-	stderr := &countingWriter{w: ev.stderr}
-	if keyed {
-		cmd.Stderr = stderr
-	}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
-	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return "", fmt.Errorf("filter '%s' exited with status 1", filterName)
-	}
-	if err := cmd.Start(); err != nil {
-		code := 1
-		if os.IsNotExist(err) {
-			code = 127
-		}
-		return "", fmt.Errorf("filter '%s' exited with status %d", filterName, code)
-	}
-	var out bytes.Buffer
-	copyDone := make(chan struct{})
-	go func() {
-		_, _ = io.Copy(&out, stdout)
-		close(copyDone)
-	}()
-	_, _ = io.Copy(stdin, strings.NewReader(input))
-	_ = stdin.Close()
-	waitErr := cmd.Wait()
-	<-copyDone
-	if waitErr != nil {
-		return "", fmt.Errorf("filter '%s' exited with status %d", filterName, exitStatus(waitErr))
-	}
-	if keyed && stderr.n == 0 {
-		writeCachedOutput(key, out.String())
-	}
-	return out.String(), nil
+	return path, nil
 }
 
 func exitStatus(err error) int {
@@ -329,6 +297,15 @@ func exitStatus(err error) int {
 	return code
 }
 
+func writeMappedViewFiles(h io.Writer, files []viewFile) {
+	for _, f := range files {
+		if !f.archive {
+			fmt.Fprintf(h, "map:%d:%s:%d:%s:%t:%t\n",
+				len(f.path), f.path, len(f.origin), f.origin, f.dir, f.readOnly)
+		}
+	}
+}
+
 func viewSlotKey(composer, node, filterName string, evalMod ModulePath, view []ViewOp, files []viewFile) string {
 	h := sha256.New()
 	modStr := formatModule(evalMod)
@@ -337,12 +314,7 @@ func viewSlotKey(composer, node, filterName string, evalMod ModulePath, view []V
 	for _, op := range view {
 		fmt.Fprintf(h, "%d:%d:%s\n", op.Kind, len(op.Name), op.Name)
 	}
-	for _, f := range files {
-		if !f.archive {
-			fmt.Fprintf(h, "map:%d:%s:%d:%s:%t:%t\n",
-				len(f.path), f.path, len(f.origin), f.origin, f.dir, f.readOnly)
-		}
-	}
+	writeMappedViewFiles(h, files)
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }
 
@@ -350,11 +322,6 @@ func commandSlotKey(composer, node string, files []viewFile) string {
 	h := sha256.New()
 	fmt.Fprintf(h, "litar command 2\n%d:%s\n%d:%s\n",
 		len(composer), composer, len(node), node)
-	for _, f := range files {
-		if !f.archive {
-			fmt.Fprintf(h, "map:%d:%s:%d:%s:%t:%t\n",
-				len(f.path), f.path, len(f.origin), f.origin, f.dir, f.readOnly)
-		}
-	}
+	writeMappedViewFiles(h, files)
 	return hex.EncodeToString(h.Sum(nil))[:24]
 }

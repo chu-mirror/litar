@@ -5,12 +5,13 @@
 @.
 
 
+
 @<Project@/litar@/.meta@=
 {
-    "description": "The litar tool: archive parser, scope analyzer, composer, evaluator, filters, FUSE view, CLI, and MCP server.",
-    "exported": true
+    "description": "The litar tool: archive parser, scope analyzer, composer, evaluator, filters, FUSE view, CLI, and MCP server."
 }
 @.
+
 
 
 @<Project@/litar@/Tests@/.meta@=
@@ -26,108 +27,115 @@ and a test file the base name of the file it tests followed by test.
 @<Project@/litar@/litar@:Language@/Go@/File@/Meta@/package name@=litar@
 
 Unit tests of archive and expression parsing.
-@[Project@/litar@/Tests@/litar/internal/litar/parse_test.go@=
+@[Project@/litar@/Tests@/internal/litar/parse_test.go@=
 @<.@/parse test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
 
 Unit tests of module visibility, .meta, @@!, @@`, specialization inference, and cross-level @@= overriding.
-@[Project@/litar@/Tests@/litar/internal/litar/scope_test.go@=
+@[Project@/litar@/Tests@/internal/litar/scope_test.go@=
 @<.@/scope test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
 
 Unit tests of chunk expansion, specialization propagation, and cycle detection.
-@[Project@/litar@/Tests@/litar/internal/litar/eval_test.go@=
+@[Project@/litar@/Tests@/internal/litar/eval_test.go@=
 @<.@/eval test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
 
 Unit tests of scoped views, filter execution, FUSE writability, and filter caching.
-@[Project@/litar@/Tests@/litar/internal/litar/filter_test.go@=
+@[Project@/litar@/Tests@/internal/litar/filter_test.go@=
 @<.@/filter test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
 
 Unit tests of composer.json validation, grounds, mappings, and compaction.
-@[Project@/litar@/Tests@/litar/internal/litar/compose_test.go@=
+@[Project@/litar@/Tests@/internal/litar/compose_test.go@=
 @<.@/compose test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
 
 Unit tests of module metadata, listings, and example/ground validation.
-@[Project@/litar@/Tests@/litar/internal/litar/meta_test.go@=
+@[Project@/litar@/Tests@/internal/litar/meta_test.go@=
 @<.@/meta test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
 
 Unit tests of cross-node chunk, module, item, and file rewrites.
-@[Project@/litar@/Tests@/litar/internal/litar/rewrite_test.go@=
+@[Project@/litar@/Tests@/internal/litar/rewrite_test.go@=
 @<.@/rewrite test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
 
 Unit tests of MCP server resources, subscriptions, and editing tools.
-@[Project@/litar@/Tests@/litar/internal/litar/mcp_test.go@=
+@[Project@/litar@/Tests@/internal/litar/mcp_test.go@=
 @<.@/mcp test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
 
 Unit tests of command-line modes, flags, and error reporting.
-@[Project@/litar@/Tests@/litar/internal/litar/cli_test.go@=
+@[Project@/litar@/Tests@/internal/litar/cli_test.go@=
 @<.@/cli test@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @.
 
 
+
 @<Project@/litar@/Syntax@/.meta@=
 {
-    "description": "Archive syntax tree, control scanner, and archive and expression parser.",
-    "exported": true
+    "description": "Archive syntax tree, control scanner, and archive and expression parser."
 }
 @.
+
+
 
 @<Project@/litar@/Composition@/.meta@=
 {
-    "description": "Composition loader, grounds, node chains, module scopes, and four-step specialization inference.",
-    "exported": true
+    "description": "Composition loader, grounds, node chains, module scopes, and four-step specialization inference."
 }
 @.
+
+
 
 @<Project@/litar@/Evaluation@/.meta@=
 {
-    "description": "Chunk expansion, specialization propagation, filter pipelines, result cache, and FUSE filter views.",
-    "exported": true
+    "description": "Chunk expansion, specialization propagation, filter pipelines, result cache, and FUSE filter views."
 }
 @.
+
+
 
 @<Project@/litar@/Rewrite@/.meta@=
 {
-    "description": "Block inspection listings, control span scanner, cross-node renames, and scoped file operations.",
-    "exported": true
+    "description": "Block inspection listings, control span scanner, cross-node renames, and scoped file operations."
 }
 @.
+
+
 
 @<Project@/litar@/CLI@/.meta@=
 {
-    "description": "Command-line invocation syntax, flag validation, scoped mode dispatch, and the litar executable.",
-    "exported": true
+    "description": "Command-line invocation syntax, flag validation, scoped mode dispatch, and the litar executable."
 }
 @.
 
+
+
 @<Project@/litar@/MCP@/.meta@=
 {
-    "description": "Model Context Protocol stdio server exposing composition trees, block queries, module scopes, and editing tools.",
-    "exported": true
+    "description": "Model Context Protocol stdio server exposing composition trees, block queries, module scopes, and editing tools."
 }
 @.
+
+
 
 
 @<Project@/litar-web@/.meta@=
 {
-    "description": "The litar-web browser interface: standalone HTTP-to-MCP bridge and Preact single-page application.",
-    "exported": true
+    "description": "The litar-web browser interface: standalone HTTP-to-MCP bridge and Preact single-page application."
 }
 @.
+
 
 @<Project@/litar@/CLI@/litar command@:@/command@:Language@/Go@/File@/Meta@/package comment@=
 // Command litar prints, lists, and serves the chunks of litar compositions.
@@ -11632,6 +11640,7 @@ type scopeFileJSON struct {
 	Kind       string `json:"kind"`
 	Dir        bool   `json:"dir,omitempty"`
 	Executable bool   `json:"executable,omitempty"`
+	FromGround bool   `json:"fromGround,omitempty"`
 	ReadOnly   bool   `json:"readOnly,omitempty"`
 	Ref        string `json:"ref"`
 }
@@ -11651,7 +11660,7 @@ type scopeChunkJSON struct {
 
 @? type-litar.scopeChunkJSON @
 
-Item entry inside scope:// carrying its defining block's summary description.
+Item entry inside scope:// carrying its defining block's summary description and ground provenance.
 @<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/types@+
 type scopeItemJSON struct {
 	Name        string `json:"name"`
@@ -11659,11 +11668,12 @@ type scopeItemJSON struct {
 	Full        string `json:"full"`
 	Ref         string `json:"ref"`
 	Description string `json:"description,omitempty"`
+	FromGround  bool   `json:"fromGround,omitempty"`
 }
 
 @? type-litar.scopeItemJSON @
 
-Complete scope:// payload for a module: metadata, submodules, mappings, own chunks/units/items, and visible scope.
+Complete scope:// payload for a module: metadata, submodules, mappings, own chunks/labels/items, and visible scope.
 @<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/types@+
 type scopeJSON struct {
 	Module            string             `json:"module"`
@@ -11680,15 +11690,17 @@ type scopeJSON struct {
 	VisibleFiles      []scopeFileJSON    `json:"visibleFiles"`
 	VisibleChunks     []scopeChunkJSON   `json:"visibleChunks"`
 	VisibleItems      []scopeItemJSON    `json:"visibleItems"`
+	VisibleSpecs      []specEntryJSON    `json:"visibleSpecs"`
 }
 
 @? type-litar.scopeJSON @~ .@/type-litar.scopeChunkJSON @~ .@/type-litar.scopeFileJSON @~ .@/type-litar.scopeItemJSON @~ .@/type-litar.scopeMappingJSON @~ .@/type-litar.scopeModuleJSON @~ .@/type-litar.specEntryJSON @
 
 @<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/types@+
 type specEntryJSON struct {
-	Labels []string `json:"labels"`
-	Text   string   `json:"text"`
-	Ref    string   `json:"ref"`
+	Labels     []string `json:"labels"`
+	Text       string   `json:"text"`
+	Ref        string   `json:"ref"`
+	FromGround bool     `json:"fromGround,omitempty"`
 }
 
 @? type-litar.specEntryJSON @
@@ -13518,7 +13530,7 @@ func chunkTreeFromAnalysis(na *nodeAnalysis) treeJSON {
 
 @? function-litar.chunkTreeFromAnalysis @~ .@/function-litar.buildChunkTree @~ ..@/Composition@/type-litar.nodeAnalysis @~ .@/type-litar.treeJSON @
 
-Build the JSON payload for scope://{composition}/{node}/{module}, including module counts, ground provenance, own chunks/specs, and defined item summaries.
+Build the JSON payload for scope://{composition}/{node}/{module}, including module counts, ground provenance, own chunks/specs, defined item summaries, and visible files/chunks/items/specs.
 @<Project@/litar@/MCP@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
 func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scopeJSON {
 	s := na.scopeFor(mod)
@@ -13545,12 +13557,17 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 
 	subItemCount := map[string]int{}
 	seenDefItem := map[string]bool{}
+	itemHasLocalDef := map[string]bool{}
 	for i, b := range na.chain {
 		if na.isOverridden(i) {
 			continue
 		}
+		isLocal := i >= groundBlocks
 		for _, def := range b.Defines {
 			dk := def.key()
+			if isLocal {
+				itemHasLocalDef[dk] = true
+			}
 			if seenDefItem[dk] {
 				continue
 			}
@@ -13627,6 +13644,7 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 
 	@<.@/collect own chunks of 'mod' from 'na'@>
 	@<.@/collect own specialization units of 'mod' from 'na'@>
+	@<.@/collect visible specialization labels of 'mod' from 'na'@>
 
 	sfiles := append([]scopeFile(nil), s.files...)
 	slices.SortFunc(sfiles, func(a, b scopeFile) int {
@@ -13640,13 +13658,15 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 			kind = "mapping"
 			ref = mappingRef(sf.module, sf.path)
 		}
+		fromGround := sf.readOnly || (!sf.isMapping() && sf.blockIdx < groundBlocks)
 		visibleFiles[i] = scopeFileJSON{
 			Path:       sf.path,
 			Module:     formatModule(sf.module),
 			Kind:       kind,
 			Dir:        sf.isDir(),
 			Executable: sf.executable && sf.archive,
-			ReadOnly:   sf.readOnly,
+			FromGround: fromGround,
+			ReadOnly:   sf.readOnly || fromGround,
 			Ref:        ref,
 		}
 	}
@@ -13684,6 +13704,7 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 			Full:        formatItem(it),
 			Ref:         itemRefOf(it),
 			Description: itemDescs[it.key()],
+			FromGround:  groundBlocks > 0 && !itemHasLocalDef[it.key()],
 		}
 	}
 	slices.SortFunc(ownIts, func(a, b Item) int {
@@ -13700,6 +13721,7 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 			Full:        formatItem(it),
 			Ref:         itemRefOf(it),
 			Description: itemDescs[it.key()],
+			FromGround:  groundBlocks > 0 && !itemHasLocalDef[it.key()],
 		}
 	}
 
@@ -13719,6 +13741,7 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 		VisibleFiles:      visibleFiles,
 		VisibleChunks:     visibleChunks,
 		VisibleItems:      visibleItems,
+		VisibleSpecs:      visibleSpecs,
 	}
 }
 
@@ -19343,6 +19366,7 @@ func TestMCPRenameModuleFromItemTree(t *testing.T) {
 
 @~ .@/function-litar.newMCPFixture @~ .@/method-litar.mcpFixture.ref @~ .@/method-litar.mcpFixture.tool @.
 
+
 @<Project@/litar@/Tests@/mcp test@:Project@/litar@/litar@:Language@/Go@/File@/functions@+
 func TestMCPScopeResourcesCatalogAndGroundReadOnly(t *testing.T) {
 	dir := t.TempDir()
@@ -19407,7 +19431,8 @@ func TestMCPScopeResourcesCatalogAndGroundReadOnly(t *testing.T) {
 	if !ok || appMod.Kind != "module" || !appMod.Exported {
 		t.Fatalf("App module: %+v", appMod)
 	}
-	if _, ok := findTree(ct, "App", "Sub"); !ok {
+	subMod, ok := findTree(ct, "App", "Sub")
+	if !ok {
 		t.Fatalf("App/Sub missing in tree://chunk")
 	}
 	if _, ok := findTree(ct, "App", "priv"); ok {
@@ -19474,7 +19499,7 @@ func TestMCPScopeResourcesCatalogAndGroundReadOnly(t *testing.T) {
 		t.Fatalf("expected ground block readOnly=true: %+v", rootBlocks[0])
 	}
 
-	// 5. scope://{c}/{n}/{module} returns metadata, submodules, mappings (with owner node), visibleFiles, visibleChunks, visibleItems.
+	// 5. scope://{c}/{n}/{module} returns metadata, submodules, mappings (with owner node), visibleFiles, visibleChunks, visibleItems, and visibleSpecs.
 	var sc scopeJSON
 	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "scope://"+c+"/"+nRef+"/"+appMod.Ref)), &sc); err != nil {
 		t.Fatal(err)
@@ -19483,12 +19508,33 @@ func TestMCPScopeResourcesCatalogAndGroundReadOnly(t *testing.T) {
 		t.Fatalf("scopeJSON App: %+v", sc)
 	}
 	// In ChildNode, inherited mapping App@@/host.txt reports Node=nRef while own App@@/child.txt reports Node="".
-	var childSc scopeJSON
+	// Also verify visibleSpecs scope isolation: private App@@/Sub@@/lbl is absent from / and App, present in App@@/Sub with FromGround=false.
+	var childRootSc, childSc, childSubSc scopeJSON
+	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "scope://"+c+"/"+childRef+"/"+ct.Ref)), &childRootSc); err != nil {
+		t.Fatal(err)
+	}
 	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "scope://"+c+"/"+childRef+"/"+appMod.Ref)), &childSc); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(readResource(t, ctx, session, "scope://"+c+"/"+childRef+"/"+subMod.Ref)), &childSubSc); err != nil {
 		t.Fatal(err)
 	}
 	if len(childSc.Mappings) != 2 || childSc.Mappings[0].Path != "child.txt" || childSc.Mappings[0].Node != "" || childSc.Mappings[1].Path != "host.txt" || childSc.Mappings[1].Node != nRef {
 		t.Fatalf("scopeJSON ChildNode mappings: %+v", childSc.Mappings)
+	}
+	for _, sp := range append(append([]specEntryJSON(nil), childRootSc.VisibleSpecs...), childSc.VisibleSpecs...) {
+		if sp.Text == "App@@/Sub@@/lbl" {
+			t.Fatalf("private App@@/Sub@@/lbl leaked into outer scope: %+v", sp)
+		}
+	}
+	foundSubLbl := false
+	for _, sp := range childSubSc.VisibleSpecs {
+		if sp.Text == "App@@/Sub@@/lbl" && !sp.FromGround {
+			foundSubLbl = true
+		}
+	}
+	if !foundSubLbl {
+		t.Fatalf("expected App@@/Sub@@/lbl (FromGround=false) in App@@/Sub visibleSpecs: %+v", childSubSc.VisibleSpecs)
 	}
 	// Specialized chunk whose leftmost label is in unexported App@@/Sub evaluates in App@@/Sub scope, not base scope /.
 	callToolError(t, ctx, session, "evaluate_expression", map[string]any{"composition": c, "node": childRef, "expression": "App@@/Sub@@/lbl@@:g", "scope": "/"})
@@ -19519,7 +19565,8 @@ func TestMCPScopeResourcesCatalogAndGroundReadOnly(t *testing.T) {
 	}
 }
 
-@~ .@/function-litar.callTool @~ .@/function-litar.callToolError @~ ..@/MCP@/function-litar.chunkRefOfBase @~ .@/function-litar.connectMCP @~ .@/function-litar.findTree @~ ..@/MCP@/function-litar.mappingRef @~ .@/function-litar.readResource @~ ..@/MCP@/function-litar.refOf @~ .@/function-litar.writeFile @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/MCP@/type-litar.blockJSON @~ ..@/MCP@/type-litar.chunkInfoJSON @~ ..@/MCP@/type-litar.scopeJSON @~ ..@/MCP@/type-litar.treeJSON @.
+@~ .@/function-litar.callTool @~ .@/function-litar.callToolError @~ ..@/MCP@/function-litar.chunkRefOfBase @~ .@/function-litar.connectMCP @~ .@/function-litar.findTree @~ ..@/MCP@/function-litar.mappingRef @~ .@/function-litar.readResource @~ ..@/MCP@/function-litar.refOf @~ .@/function-litar.writeFile @~ ..@/Syntax@/type-litar.ModulePath @~ ..@/MCP@/type-litar.blockJSON @~ ..@/MCP@/type-litar.chunkInfoJSON @~ ..@/MCP@/type-litar.scopeJSON @~ ..@/MCP@/type-litar.specEntryJSON @~ ..@/MCP@/type-litar.treeJSON @.
+
 
 @<Project@/litar@/Tests@/cli test@:Project@/litar@/litar@:Language@/Go@/File@/import paths@+
 "bytes"
@@ -21013,86 +21060,86 @@ func TestMCPOverviewMetadata(t *testing.T) {
 
 The command litar is a command of the Go file structure:
 the flag package parses its invocation syntax, and the main body hands the flags to litar.Main.
-@[Project@/litar@/CLI@/litar/cmd/litar/main.go@=
+@[Project@/litar@/CLI@/cmd/litar/main.go@=
 @<.@/litar command@:@/command@:Language@/Go@/File@/file@>
 @
 
 It runs litar -a and reads everything through that MCP server,
 so the browser sees the same resources and tools as an agent,
 and the command line of litar stays as the design defines it.
-@[Project@/litar-web@/litar-web/cmd/litar-web/main.go@=
+@[Project@/litar-web@/cmd/litar-web/main.go@=
 @<litar-web@:@/command@:Language@/Go@/File@/file@>
-@
+@.
 
 Core types: names, chunk references, blocks, nodes, worlds, and their helpers.
-@[Project@/litar@/Syntax@/litar/internal/litar/types.go@=
+@[Project@/litar@/Syntax@/internal/litar/types.go@=
 @<.@/types@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 The parser of archives, expressions, module paths, and items.
-@[Project@/litar@/Syntax@/litar/internal/litar/parse.go@=
+@[Project@/litar@/Syntax@/internal/litar/parse.go@=
 @<.@/parse@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 Module scope visibility, .meta extraction, four-step specialization inference, and cross-level overriding.
-@[Project@/litar@/Composition@/litar/internal/litar/scope.go@=
+@[Project@/litar@/Composition@/internal/litar/scope.go@=
 @<.@/scope@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 The evaluator: expands references through specialization, detects cycles, and runs filters.
-@[Project@/litar@/Evaluation@/litar/internal/litar/eval.go@=
+@[Project@/litar@/Evaluation@/internal/litar/eval.go@=
 @<.@/eval@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 Filters: the file catalog and views, shebang parsing, and running filter scripts.
-@[Project@/litar@/Evaluation@/litar/internal/litar/filter.go@=
+@[Project@/litar@/Evaluation@/internal/litar/filter.go@=
 @<.@/filter@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 The filter cache: the output of a filter run kept on disk under everything the run reads,
 so a later run with the same script, input, and view files is not started again.
-@[Project@/litar@/Evaluation@/litar/internal/litar/cache.go@=
+@[Project@/litar@/Evaluation@/internal/litar/cache.go@=
 @<.@/cache@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 The FUSE view that shows a filter the files of its view.
-@[Project@/litar@/Evaluation@/litar/internal/litar/fuse.go@=
+@[Project@/litar@/Evaluation@/internal/litar/fuse.go@=
 @<.@/fuse@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 Linux FUSE mount, detach, and availability checks.
-@[Project@/litar@/Evaluation@/litar/internal/litar/fuse_linux.go@=
+@[Project@/litar@/Evaluation@/internal/litar/fuse_linux.go@=
 @<.@/fuse linux@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 macOS (macFUSE) mount, detach, and availability checks.
-@[Project@/litar@/Evaluation@/litar/internal/litar/fuse_darwin.go@=
+@[Project@/litar@/Evaluation@/internal/litar/fuse_darwin.go@=
 @<.@/fuse darwin@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 Compositions: composer.json, grounds, the node graph, and archive edits with compaction.
-@[Project@/litar@/Composition@/litar/internal/litar/compose.go@=
+@[Project@/litar@/Composition@/internal/litar/compose.go@=
 @<.@/compose@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 Listings: literal, effective, depend, and reference outputs, and module, chunk, and item trees.
-@[Project@/litar@/Rewrite@/litar/internal/litar/list.go@=
+@[Project@/litar@/Rewrite@/internal/litar/list.go@=
 @<.@/list@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 Renaming a chunk or a module and operating the files of a node: both rewrite names in place
 in every block that holds them, so the blocks keep their content and their comments.
-@[Project@/litar@/Rewrite@/litar/internal/litar/rewrite.go@=
+@[Project@/litar@/Rewrite@/internal/litar/rewrite.go@=
 @<.@/rewrite@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 The MCP server: its tools, resources, and the trees it renders.
-@[Project@/litar@/MCP@/litar/internal/litar/mcp.go@=
+@[Project@/litar@/MCP@/internal/litar/mcp.go@=
 @<.@/mcp@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
 The parsed command line: choosing the action, and dispatch to the print, listing, and agent modes.
-@[Project@/litar@/CLI@/litar/internal/litar/cli.go@=
+@[Project@/litar@/CLI@/internal/litar/cli.go@=
 @<.@/cli@:Project@/litar@/litar@:Language@/Go@/File@/file@>
 @
 
@@ -21155,8 +21202,9 @@ The parsed command line: choosing the action, and dispatch to the print, listing
 
 
 
-The Preact client project lives under litar-web/web inside the private scope of Project@@/litar-web@@/Client.
-@<Project@/litar-web@/Client@/web app@:Language@/TypeScript@/Project@/project directory@=litar-web/web@
+
+The Preact client project lives under web inside the private scope of Project@@/litar-web@@/Client.
+@<Project@/litar-web@/Client@/web app@:Language@/TypeScript@/Project@/project directory@=web@
 
 Cache node_modules in the user cache directory on the host so repeated builds and typechecks stay fast and offline-capable.
 @<Project@/litar-web@/Client@/web app@:Language@/TypeScript@/Project@/environment directory@="${XDG_CACHE_HOME:-$HOME/.cache}/litar/litar-web"@
@@ -21167,38 +21215,38 @@ Cache node_modules in the user cache directory on the host so repeated builds an
 
 Resolve pnpm-lock.yaml from package.json into the mapped litar/lock directory on the host.
 @<Project@/litar-web@/Client@/lock file report@=
-@<@|web app@:Language@/TypeScript@/Project@/pnpm Command@/lock project@+litar-web/web@>
+@<@|web app@:Language@/TypeScript@/Project@/pnpm Command@/lock project@+web@>
 @
 
 Run strict TypeScript typechecking over the Preact client sources.
 @<Project@/litar-web@/Client@/typecheck report@=
-@<@|web app@:Language@/TypeScript@/Project@/pnpm Command@/check project@+litar-web/web@>
+@<@|web app@:Language@/TypeScript@/Project@/pnpm Command@/check project@+web@>
 @
 
-@[Project@/litar-web@/Client@/litar-web/web/package.json@=
+@[Project@/litar-web@/Client@/web/package.json@=
 @<web app@:Framework@/Preact@/package.json@>
 @.
 
 
-@[Project@/litar-web@/Client@/litar-web/web/tsconfig.json@=
+@[Project@/litar-web@/Client@/web/tsconfig.json@=
 @<Framework@/Preact@/tsconfig.json@>
 @.
 
 
-@[Project@/litar-web@/Client@/litar-web/web/vite.config.ts@=
+@[Project@/litar-web@/Client@/web/vite.config.ts@=
 @<Framework@/Preact@/vite.config.ts@>
 @.
 
 
-@[Project@/litar-web@/Client@/litar-web/web/index.html@=
+@[Project@/litar-web@/Client@/web/index.html@=
 @<web app@:Framework@/Preact@/index.html@>
 @.
-@[Project@/litar-web@/Client@/litar-web/web/pnpm-workspace.yaml@=
+@[Project@/litar-web@/Client@/web/pnpm-workspace.yaml@=
 @<Framework@/Preact@/pnpm-workspace.yaml@>
 @.
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/style.css@=
+@[Project@/litar-web@/Client@/web/src/style.css@=
 @<.@/style rules@>
 @.
 
@@ -21296,7 +21344,8 @@ export const quoteShellArg = (s: string): string =>
 @? function-ctl @? function-formatScope @? function-parseScopeStr @? function-isKnowledgeItem @? function-matchesItemKind @? function-quoteShellArg @~ Project@/litar-web@/Client@/constant-AT @.
 
 
-Index an MCP tree by path and ref, separating module branches from leaf entries and tracking export flags.
+
+Index an MCP tree by path and ref, separating module branches from leaf entries, tracking export flags, and evaluating scope visibility.
 @<Project@/litar-web@/Client@/trees@:Language@/TypeScript@/File@/functions@+
 export const subs = (t?: TreeNode | null): TreeNode[] => (t && t['sub-trees']) || [];
 export const key = (names: string[]): string => names.join('\0');
@@ -21361,9 +21410,30 @@ export function indexTree(t: TreeNode): TreeIndex {
     }
   })(t, []);
   ix.modules.sort((a, b) =>
-    a.path.length === 0 ? -1 : b.path.length === 0 ? 1 : a.name.localeCompare(b.name),
+    a.path.length === 0
+      ? -1
+      : b.path.length === 0
+        ? 1
+        : Number(Boolean(a.fromGround)) - Number(Boolean(b.fromGround)) ||
+          a.name.localeCompare(b.name),
   );
   return ix;
+}
+
+export function inScope(
+  itemMod: string[],
+  exported: boolean,
+  targetMod: string[],
+  modExp: Map<string, boolean>,
+): boolean {
+  let lcp = 0;
+  while (lcp < targetMod.length && lcp < itemMod.length && targetMod[lcp] === itemMod[lcp]) lcp++;
+  if (itemMod.length <= targetMod.length && lcp === itemMod.length) return true;
+  if (!exported) return false;
+  for (let d = lcp + 2; d <= itemMod.length; d++) {
+    if (!modExp.get(key(itemMod.slice(0, d)))) return false;
+  }
+  return true;
 }
 
 export function inScopeMod(
@@ -21371,15 +21441,19 @@ export function inScopeMod(
   targetMod: string[],
   modExp: Map<string, boolean>,
 ): boolean {
-  let lcp = 0;
-  while (lcp < targetMod.length && lcp < itemMod.length && targetMod[lcp] === itemMod[lcp]) lcp++;
-  if (itemMod.length <= targetMod.length && lcp === itemMod.length) return true;
-  for (let d = lcp + 2; d <= itemMod.length; d++) {
-    if (!modExp.get(key(itemMod.slice(0, d)))) return false;
-  }
-  return true;
+  return inScope(itemMod, true, targetMod, modExp);
 }
-@? function-subs @? function-key @? function-indexTree @? function-inScopeMod @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/type-TreeIndex @~ Project@/litar-web@/Client@/type-TreeNode @.
+
+export function resolveActiveScope(ix: TreeIndex | null, scope: string[]): string[] {
+  if (!ix) return [];
+  for (let k = scope.length; k > 0; k--) {
+    const sub = scope.slice(0, k);
+    if (ix.mod.has(key(sub))) return sub;
+  }
+  return [];
+}
+@? function-subs @? function-key @? function-indexTree @? function-inScope @? function-inScopeMod @? function-resolveActiveScope @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/type-TreeIndex @~ Project@/litar-web@/Client@/type-TreeNode @.
+
 
 
 
@@ -21666,6 +21740,7 @@ export function NewBlockCard({
 @? function-BlockEditor @? function-NewBlockCard @~ Project@/litar-web@/Client@/constant-AT @~ Project@/litar-web@/Client@/function-useApp @.
 
 
+
 @<Project@/litar-web@/Client@/style rules@+
 #bar { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px;
   background: var(--chrome); border-bottom: 1px solid var(--rule); }
@@ -21678,9 +21753,10 @@ export function NewBlockCard({
 #pages a.on, #pages a:hover { background: var(--woad-wash); color: var(--woad); text-decoration: none; }
 #menu { display: none; }
 #side { position: relative; display: flex; flex-direction: column; min-height: 0; background: var(--chrome); border-right: 1px solid var(--rule); }
-#scope-bar { display: flex; gap: 6px; align-items: center; padding: 8px 10px 0; font-size: 12px; color: var(--graphite); }
-#scope-bar .scope-val { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ink); }
-#scope-bar button { padding: 1px 6px; font-size: 11px; }
+#scope-bar { display: flex; gap: 5px; align-items: center; padding: 8px 8px 0; font-size: 12px; color: var(--graphite); }
+#scope-bar select.scope-val { flex: 1; min-width: 0; padding: 2px 6px; font-size: 12px; font-weight: 600; color: var(--ink); text-overflow: ellipsis; }
+#scope-bar a.scope-btn, #scope-bar button { padding: 1px 6px; font-size: 11px; border: 1px solid var(--rule); background: var(--leaf); border-radius: 4px; color: var(--ink); text-decoration: none; flex: none; }
+#scope-bar a.scope-btn:hover { border-color: var(--woad); color: var(--woad); text-decoration: none; }
 #filter { margin: 8px; }
 #tree { flex: 1; overflow: auto; padding: 0 8px 16px; }
 #grip { position: absolute; top: 0; right: -3px; width: 6px; height: 100%; cursor: col-resize; }
@@ -21688,6 +21764,7 @@ export function NewBlockCard({
 #content { max-width: 1040px; margin: 0 auto; padding: 28px 32px 72px; }
 
 @.
+
 
 
 
@@ -22181,12 +22258,12 @@ export function ItemSentences({
 }
 @? function-ItemSentences @~ Project@/litar-web@/Client@/function-isKnowledgeItem @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockItemJSON @.
 
-@[Project@/litar-web@/Client@/litar-web/web/src/types.ts@=
+@[Project@/litar-web@/Client@/web/src/types.ts@=
 @<types@:Language@/TypeScript@/File@/file@>
 @.
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/syntax.ts@=
+@[Project@/litar-web@/Client@/web/src/syntax.ts@=
 @<syntax@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -22213,7 +22290,7 @@ interface ScanToken {
 @.
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/trees.ts@=
+@[Project@/litar-web@/Client@/web/src/trees.ts@=
 @<trees@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -22227,7 +22304,7 @@ import type { FlatNode, SpecIndex, TreeIndex, TreeNode } from './types';
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/api.ts@=
+@[Project@/litar-web@/Client@/web/src/api.ts@=
 @<api@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -22251,6 +22328,7 @@ import type {
 
 
 
+
 Application context shared across views and the sidebar navigator.
 @<Project@/litar-web@/Client@/api@:Language@/TypeScript@/File@/types@+
 export interface ActiveDialog {
@@ -22268,6 +22346,7 @@ export interface AppContextValue {
   sel: string | null;
   scope: string[];
   rev: number;
+  setSel: (ref: string | null) => void;
   selectInTree: (ref: string | null, modPath: string[]) => void;
   setScope: (modPath: string[]) => void;
   here: (...parts: string[]) => string;
@@ -22279,6 +22358,7 @@ export interface AppContextValue {
   nodeName: (ref: string) => string;
 }
 @? type-AppContextValue @~ Project@/litar-web@/Client@/type-CompositionSummary @~ Project@/litar-web@/Client@/type-DialogField @~ Project@/litar-web@/Client@/type-FlatNode @.
+
 
 
 
@@ -22300,7 +22380,7 @@ export const AppContext = createContext<AppContextValue>(null as unknown as AppC
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/components/Overlays.tsx@=
+@[Project@/litar-web@/Client@/web/src/components/Overlays.tsx@=
 @<overlays@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -22456,6 +22536,7 @@ label.check input { width: auto; }
 
 
 
+
 Module scope payloads returned by scope:// resources.
 @<Project@/litar-web@/Client@/types@:Language@/TypeScript@/File@/types@+
 export interface ScopeSubmoduleJSON {
@@ -22494,6 +22575,7 @@ export interface ScopeSpecJSON {
   ref: string;
   labels?: string[];
   text: string;
+  fromGround?: boolean;
 }
 
 export interface ScopeItemJSON {
@@ -22502,6 +22584,7 @@ export interface ScopeItemJSON {
   full: string;
   ref: string;
   description?: string;
+  fromGround?: boolean;
 }
 
 export interface ScopeFileJSON {
@@ -22511,6 +22594,7 @@ export interface ScopeFileJSON {
   kind: 'archive' | 'mapping';
   dir?: boolean;
   executable?: boolean;
+  fromGround?: boolean;
   readOnly?: boolean;
 }
 
@@ -22529,8 +22613,10 @@ export interface ScopeJSON {
   visibleFiles?: ScopeFileJSON[];
   visibleChunks?: ScopeChunkJSON[];
   visibleItems?: ScopeItemJSON[];
+  visibleSpecs?: ScopeSpecJSON[];
 }
 @? type-ScopeSubmoduleJSON @? type-ScopeMappingJSON @? type-ScopeChunkJSON @? type-ScopeSpecJSON @? type-ScopeItemJSON @? type-ScopeFileJSON @? type-ScopeJSON @.
+
 
 
 
@@ -22919,7 +23005,7 @@ function CodeBlock({
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/components/ViewHelpers.tsx@=
+@[Project@/litar-web@/Client@/web/src/components/ViewHelpers.tsx@=
 @<view helpers@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -22937,7 +23023,7 @@ import type { ParsedLabel, ScopeJSON } from '../types';
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/components/BlockCard.tsx@=
+@[Project@/litar-web@/Client@/web/src/components/BlockCard.tsx@=
 @<block card@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -22980,9 +23066,10 @@ interface LineSeg {
 @~ Project@/litar-web@/Client@/type-BlockRefJSON @~ Project@/litar-web@/Client@/type-ParsedOperand @.
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/components/Navigator.tsx@=
+@[Project@/litar-web@/Client@/web/src/components/Navigator.tsx@=
 @<navigator@:Language@/TypeScript@/File@/file@>
 @.
+
 
 
 
@@ -22990,12 +23077,21 @@ interface LineSeg {
 @<Project@/litar-web@/Client@/navigator@:Language@/TypeScript@/File@/imports@+
 import type { ComponentChildren, JSX } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
-import { fetchTree, peekJSON, uri, useApp } from '../api';
-import { ctl, formatScope, isKnowledgeItem, matchesItemKind } from '../syntax';
-import { indexTree, inScopeMod, key, subs } from '../trees';
-import type { TreeIndex, TreeNode } from '../types';
+import { fetchJSON, fetchTree, peekJSON, uri, useApp } from '../api';
+import { ctl, formatScope, isKnowledgeItem, matchesItemKind, parseScopeStr } from '../syntax';
+import { inScope, inScopeMod, indexTree, key, resolveActiveScope, subs } from '../trees';
+import type {
+  ScopeFileJSON,
+  ScopeItemJSON,
+  ScopeJSON,
+  ScopeSpecJSON,
+  TreeIndex,
+  TreeNode,
+} from '../types';
 import { renameEntry } from './ViewHelpers';
-@~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-inScopeMod @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-isKnowledgeItem @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-matchesItemKind @~ Project@/litar-web@/Client@/function-peekJSON @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-subs @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-TreeIndex @~ Project@/litar-web@/Client@/type-TreeNode @.
+@~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-inScope @~ Project@/litar-web@/Client@/function-inScopeMod @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-isKnowledgeItem @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-matchesItemKind @~ Project@/litar-web@/Client@/function-parseScopeStr @~ Project@/litar-web@/Client@/function-peekJSON @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-resolveActiveScope @~ Project@/litar-web@/Client@/function-subs @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-ScopeFileJSON @~ Project@/litar-web@/Client@/type-ScopeItemJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-ScopeSpecJSON @~ Project@/litar-web@/Client@/type-TreeIndex @~ Project@/litar-web@/Client@/type-TreeNode @.
+
+
 
 
 
@@ -23005,7 +23101,7 @@ const LENSES = [
   ['modules', 'Modules'],
   ['files', 'Files'],
   ['items', 'Items'],
-  ['units', 'Units'],
+  ['labels', 'Labels'],
 ] as const;
 
 const ITEM_KINDS = [
@@ -23017,26 +23113,172 @@ const ITEM_KINDS = [
 
 const LENS_PLACEHOLDERS: Record<string, string> = {
   modules: 'Filter modules & chunks…',
-  files: 'Filter files…',
-  items: 'Filter items…',
-  units: 'Filter label units…',
+  files: 'Filter files in scope…',
+  items: 'Filter items in scope…',
+  labels: 'Filter labels in scope…',
 };
 @.
 
 
 
 
-Four-lens sidebar navigator separating project entries from read-only ground modules, with resizable width.
+
+
+Four-lens sidebar navigator with an interactive scope switcher, scope-driven Files, Items, and Labels lenses, collapsible ground group, and resizable width.
 @<Project@/litar-web@/Client@/navigator@:Language@/TypeScript@/File@/functions@+
+interface ScopedFileNode {
+  name: string;
+  fullPath: string;
+  dir: boolean;
+  entry?: ScopeFileJSON;
+  children: Map<string, ScopedFileNode>;
+}
+
+interface ScopedItemBranch {
+  name: string;
+  path: string[];
+  branches: Map<string, ScopedItemBranch>;
+  leaves: ScopeItemJSON[];
+}
+
+interface ScopedLabelNode {
+  name: string;
+  path: string[];
+  ref: string;
+  text: string;
+  fromGround: boolean;
+  children: Map<string, ScopedLabelNode>;
+}
+
 function containsSelected(node: TreeNode, sel: string | null): boolean {
   if (!sel) return false;
   if (node.ref === sel) return true;
   return subs(node).some((s) => containsSelected(s, sel));
 }
 
+function buildScopedFileTree(files: ScopeFileJSON[]): ScopedFileNode {
+  const root: ScopedFileNode = { name: '', fullPath: '', dir: true, children: new Map() };
+  for (const f of files) {
+    const parts = f.path.split('/').filter(Boolean);
+    if (parts.length === 0) continue;
+    let cur = root;
+    let acc = '';
+    for (let i = 0; i < parts.length - 1; i++) {
+      const part = parts[i];
+      acc = acc ? acc + '/' + part : part;
+      let next = cur.children.get(part);
+      if (!next) {
+        next = { name: part, fullPath: acc, dir: true, children: new Map() };
+        cur.children.set(part, next);
+      }
+      cur = next;
+    }
+    const last = parts[parts.length - 1];
+    const existing = cur.children.get(last);
+    if (f.dir) {
+      if (existing) {
+        existing.dir = true;
+        existing.entry = f;
+      } else {
+        cur.children.set(last, {
+          name: last,
+          fullPath: f.path,
+          dir: true,
+          entry: f,
+          children: new Map(),
+        });
+      }
+    } else {
+      cur.children.set(last, {
+        name: last,
+        fullPath: f.path,
+        dir: false,
+        entry: f,
+        children: new Map(),
+      });
+    }
+  }
+  return root;
+}
+
+function buildScopedItemTree(items: ScopeItemJSON[]): ScopedItemBranch {
+  const root: ScopedItemBranch = { name: '', path: [], branches: new Map(), leaves: [] };
+  for (const it of items) {
+    const modPath = parseScopeStr(it.module);
+    let cur = root;
+    const acc: string[] = [];
+    for (const seg of modPath) {
+      acc.push(seg);
+      let next = cur.branches.get(seg);
+      if (!next) {
+        next = { name: seg, path: [...acc], branches: new Map(), leaves: [] };
+        cur.branches.set(seg, next);
+      }
+      cur = next;
+    }
+    cur.leaves.push(it);
+  }
+  return root;
+}
+
+function buildScopedLabelTree(specs: ScopeSpecJSON[]): ScopedLabelNode {
+  const root: ScopedLabelNode = {
+    name: '',
+    path: [],
+    ref: '',
+    text: '',
+    fromGround: true,
+    children: new Map(),
+  };
+  for (const sp of specs) {
+    const labels = sp.labels || [];
+    if (labels.length === 0) continue;
+    let cur = root;
+    for (let i = labels.length - 1; i >= 0; i--) {
+      const seg = labels[i];
+      let child = cur.children.get(seg);
+      if (!child) {
+        child = {
+          name: seg,
+          path: [...cur.path, seg],
+          ref: '',
+          text: '',
+          fromGround: true,
+          children: new Map(),
+        };
+        cur.children.set(seg, child);
+      }
+      if (i === 0) {
+        child.ref = sp.ref;
+        child.text = sp.text;
+        child.fromGround = Boolean(sp.fromGround);
+      }
+      cur = child;
+    }
+  }
+  return root;
+}
+
+function subtreeHasLocalLabel(node: ScopedLabelNode): boolean {
+  if (!node.fromGround) return true;
+  for (const child of node.children.values()) {
+    if (subtreeHasLocalLabel(child)) return true;
+  }
+  return false;
+}
+
+function subtreeContainsSelectedLabel(node: ScopedLabelNode, sel: string | null): boolean {
+  if (!sel) return false;
+  if (node.ref === sel) return true;
+  for (const child of node.children.values()) {
+    if (subtreeContainsSelectedLabel(child, sel)) return true;
+  }
+  return false;
+}
+
 export function Navigator() {
   const app = useApp();
-  const [lens, setLens] = useState<'modules' | 'files' | 'items' | 'units'>('modules');
+  const [lens, setLens] = useState<'modules' | 'files' | 'items' | 'labels'>('modules');
   const [itemKind, setItemKind] = useState('all');
   const [filterText, setFilterText] = useState('');
   const [openSet, setOpenSet] = useState<Set<string>>(() => new Set(['']));
@@ -23045,7 +23287,7 @@ export function Navigator() {
   const nodeKey = app.c && app.n ? app.c + ':' + app.n : '';
   const prevNodeKeyRef = useRef(nodeKey);
   const [chunkTreeData, setChunkTreeData] = useState<TreeNode | null>(null);
-  const [lensState, setLensState] = useState<{ kind: string; nodeKey: string; data: TreeNode } | null>(null);
+  const [scopeState, setScopeState] = useState<{ uri: string; data: ScopeJSON } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
 
@@ -23063,7 +23305,11 @@ export function Navigator() {
     setOpenSet((prev) => {
       const next = new Set(prev);
       next.add('');
-      for (let k = 1; k <= app.scope.length; k++) next.add(key(app.scope.slice(0, k)));
+      for (let k = 1; k <= app.scope.length; k++) {
+        const kStr = key(app.scope.slice(0, k));
+        next.add(kStr);
+        next.add('i:' + kStr);
+      }
       return next;
     });
   }, [app.scope]);
@@ -23072,7 +23318,7 @@ export function Navigator() {
     if (!app.c || !app.n) {
       prevNodeKeyRef.current = '';
       setChunkTreeData(null);
-      setLensState(null);
+      setScopeState(null);
       setError(null);
       return;
     }
@@ -23080,7 +23326,7 @@ export function Navigator() {
     prevNodeKeyRef.current = nodeKey;
     if (changedNode) {
       setChunkTreeData(peekJSON<TreeNode>(uri('tree', 'chunk', app.c, app.n)) ?? null);
-      setLensState(null);
+      setScopeState(null);
     }
     let cancelled = false;
     setError(null);
@@ -23097,8 +23343,14 @@ export function Navigator() {
             setOpenSet((prev) => {
               const next = new Set(prev);
               next.add('');
-              next.add(key([top.name]));
-              if (innerMods.length === 1) next.add(key([top.name, innerMods[0].name]));
+              const topKey = key([top.name]);
+              next.add(topKey);
+              next.add('i:' + topKey);
+              if (innerMods.length === 1) {
+                const innerKey = key([top.name, innerMods[0].name]);
+                next.add(innerKey);
+                next.add('i:' + innerKey);
+              }
               return next;
             });
           }
@@ -23112,14 +23364,22 @@ export function Navigator() {
     };
   }, [app.c, app.n, app.rev, nodeKey]);
 
-  const lensKind = lens === 'files' ? 'file' : lens === 'items' ? 'item' : 'specialization';
+  const ix: TreeIndex | null = useMemo(
+    () => (chunkTreeData ? indexTree(chunkTreeData) : null),
+    [chunkTreeData],
+  );
+
+  const activeScope = useMemo(() => resolveActiveScope(ix, app.scope), [ix, app.scope]);
+  const scopeRef = (ix && ix.mod.get(key(activeScope))) || (chunkTreeData ? chunkTreeData.ref : '');
+  const scopeLabel = formatScope(activeScope);
+  const scopeUri = app.c && app.n && scopeRef ? uri('scope', app.c, app.n, scopeRef) : '';
 
   useEffect(() => {
-    if (!app.c || !app.n || lens === 'modules') return;
+    if (!scopeUri) return;
     let cancelled = false;
-    fetchTree(app.c, app.n, lensKind)
-      .then((t) => {
-        if (!cancelled) setLensState({ kind: lensKind, nodeKey, data: t });
+    fetchJSON<ScopeJSON>(scopeUri)
+      .then((data) => {
+        if (!cancelled) setScopeState({ uri: scopeUri, data });
       })
       .catch((e) => {
         if (!cancelled) setError(e instanceof Error ? e.message : String(e));
@@ -23127,26 +23387,19 @@ export function Navigator() {
     return () => {
       cancelled = true;
     };
-  }, [app.c, app.n, app.rev, lens, lensKind, nodeKey]);
+  }, [scopeUri, app.rev]);
 
-  const lensTreeData =
-    lens === 'modules'
-      ? null
-      : lensState && lensState.kind === lensKind && lensState.nodeKey === nodeKey
-        ? lensState.data
-        : app.c && app.n
-          ? peekJSON<TreeNode>(uri('tree', lensKind, app.c, app.n)) ?? null
-          : null;
+  const scopeData: ScopeJSON | null =
+    scopeUri
+      ? (scopeState && scopeState.uri === scopeUri ? scopeState.data : null) ||
+        peekJSON<ScopeJSON>(scopeUri) ||
+        null
+      : null;
 
   useEffect(() => {
     const sel = treeRef.current?.querySelector('.sel');
     if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
-  }, [app.sel, chunkTreeData, lensTreeData, lens]);
-
-  const ix: TreeIndex | null = useMemo(
-    () => (chunkTreeData ? indexTree(chunkTreeData) : null),
-    [chunkTreeData],
-  );
+  }, [app.sel, chunkTreeData, scopeData, lens]);
 
   const toggleOpen = (id: string) => {
     setOpenSet((prev) => {
@@ -23176,9 +23429,6 @@ export function Navigator() {
 
   const q = filterText.trim().toLowerCase();
   const ro = Boolean(app.currentNode()?.readOnly);
-  const activeScope = ix && app.scope.length && ix.mod.has(key(app.scope)) ? app.scope : [];
-  const scopeRef = (ix && ix.mod.get(key(activeScope))) || (chunkTreeData ? chunkTreeData.ref : '');
-  const scopeLabel = formatScope(activeScope);
 
   const renderGroundFolder = (rows: ComponentChildren[], hasSel: boolean) => {
     if (!rows.length) return null;
@@ -23187,7 +23437,7 @@ export function Navigator() {
       <li class="ground-sep" key="__ground__">
         <div
           class="row ground-head"
-          title="Modules inherited from the read-only ground composition"
+          title="Entries inherited from the read-only ground composition"
           onClick={() => setGroundOpen((v) => !v)}
         >
           <button
@@ -23225,8 +23475,9 @@ export function Navigator() {
       const hit = shown || !q || (s.name + '\n' + (s.description || '')).toLowerCase().includes(q);
       const kids = mod ? renderModuleRows(subs(s), p, hit) : [];
       if (!hit && !kids.length) continue;
-      const itemMod = mod ? p : path;
-      const inSc = inScopeMod(itemMod, activeScope, ix.modExp);
+      const inSc = mod
+        ? inScopeMod(p, activeScope, ix.modExp)
+        : inScope(path, Boolean(s.exported), activeScope, ix.modExp);
       const pen =
         ro || s.readOnly ? null : (
           <button
@@ -23295,95 +23546,29 @@ export function Navigator() {
     return out;
   };
 
-  const renderFilesRows = (
-    node: TreeNode,
-    dirPath: string,
-    shown: boolean,
-  ): ComponentChildren[] => {
-    if (!ix) return [];
-    const sorted = [...subs(node)].sort(
-      (a, b) =>
-        Number(subs(b).length > 0) - Number(subs(a).length > 0) ||
-        a.name.localeCompare(b.name),
-    );
-    const out: ComponentChildren[] = [];
-    for (const s of sorted) {
-      const fullPath = dirPath ? dirPath + '/' + s.name : s.name;
-      const isDir = subs(s).length > 0;
-      const hit = shown || !q || fullPath.toLowerCase().includes(q);
-      const kids = isDir ? renderFilesRows(s, fullPath, hit) : [];
-      if (!hit && !kids.length) continue;
-      if (isDir) {
-        const id = 'f:' + fullPath;
-        const open = Boolean(q) || openSet.has(id) || !dirPath;
-        out.push(
-          <li key={fullPath}>
-            <div class="row mod-row" title={fullPath + '/'}>
-              <button
-                type="button"
-                class="chev"
-                aria-label={open ? 'Collapse' : 'Expand'}
-                onClick={() => toggleOpen(id)}
-              >
-                {open ? '▾' : '▸'}
-              </button>
-              <span>{s.name}/</span>
-            </div>
-            {open && kids.length ? <ul class="tree">{kids}</ul> : null}
-          </li>,
-        );
-      } else {
-        const chunkRef = ix.at.get(key([fullPath])) || ix.fileByPath.get(fullPath) || null;
-        const href = chunkRef ? app.here('chunk', chunkRef) : app.here('file', s.ref, fullPath);
-        const sel = (chunkRef && chunkRef === app.sel) || s.ref === app.sel;
-        out.push(
-          <li key={fullPath}>
-            <div class={'row' + (sel ? ' sel' : '')} title={fullPath}>
-              <span class="chev empty">·</span>
-              <a class="file" href={href}>
-                {s.name}
-              </a>
-            </div>
-          </li>,
-        );
-      }
-    }
-    return out;
-  };
+  const renderFilesLens = (sc: ScopeJSON): ComponentChildren => {
+    const visibleFiles = sc.visibleFiles || [];
+    const localFiles = visibleFiles.filter((f) => ro || !f.fromGround);
+    const groundFiles = visibleFiles.filter((f) => !ro && Boolean(f.fromGround));
 
-  const renderItemsLens = (itemTree: TreeNode): ComponentChildren => {
-    if (!ix) return null;
-    const isGroundTop = (name: string) => {
-      const ref = ix.mod.get(key([name]));
-      return Boolean(ref && ix.byRef.get(ref)?.fromGround);
-    };
-    const walk = (list: TreeNode[], path: string[], shown: boolean): ComponentChildren[] => {
-      const isBranch = (s: TreeNode) => subs(s).length > 0;
-      const sorted = [...list].sort((a, b) => {
-        const bd = Number(isBranch(b)) - Number(isBranch(a));
-        if (bd) return bd;
-        if (!isBranch(a)) {
-          const kd = Number(isKnowledgeItem(b.name)) - Number(isKnowledgeItem(a.name));
-          if (kd) return kd;
-        }
-        return a.name.localeCompare(b.name);
-      });
+    const renderNodes = (node: ScopedFileNode, depth: number, shown: boolean): ComponentChildren[] => {
+      const sorted = Array.from(node.children.values()).sort(
+        (a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name),
+      );
       const out: ComponentChildren[] = [];
       for (const s of sorted) {
-        const p = [...path, s.name];
-        const branch = isBranch(s);
-        if (!branch && !matchesItemKind(s.name, itemKind)) continue;
         const hit =
-          shown || !q || (s.name + '\n' + (s.description || '')).toLowerCase().includes(q);
-        const kids = branch ? walk(subs(s), p, hit) : [];
+          shown ||
+          !q ||
+          (s.fullPath + '\n' + (s.entry?.module || '')).toLowerCase().includes(q);
+        const kids = s.children.size > 0 ? renderNodes(s, depth + 1, hit) : [];
         if (!hit && !kids.length) continue;
-        if (branch) {
-          if (!kids.length) continue;
-          const id = 'i:' + key(p);
-          const open = Boolean(q) || itemKind !== 'all' || openSet.has(id) || p.length <= 2;
+        if (s.dir && s.children.size > 0) {
+          const id = 'f:' + s.fullPath;
+          const open = Boolean(q) || openSet.has(id) || depth === 0;
           out.push(
-            <li key={s.ref}>
-              <div class="row mod-row" title={s.description || p.join(ctl('/'))}>
+            <li key={s.fullPath}>
+              <div class="row mod-row" title={s.fullPath + '/'}>
                 <button
                   type="button"
                   class="chev"
@@ -23392,29 +23577,60 @@ export function Navigator() {
                 >
                   {open ? '▾' : '▸'}
                 </button>
-                <span>{s.name}</span>
+                <span>{s.name}/</span>
               </div>
-              {open ? <ul class="tree">{kids}</ul> : null}
+              {open && kids.length ? <ul class="tree">{kids}</ul> : null}
             </li>,
           );
-        } else {
-          const know = isKnowledgeItem(s.name);
-          const kindWord = s.name.includes('-') ? s.name.slice(0, s.name.indexOf('-')) : '';
+        } else if (s.dir && s.entry) {
+          const f = s.entry;
           out.push(
-            <li key={s.ref}>
+            <li key={f.ref}>
               <div
-                class={'row' + (s.ref === app.sel ? ' sel' : '')}
+                class="row"
                 title={
-                  s.description
-                    ? p.join(ctl('/')) + ' — ' + s.description
-                    : p.join(ctl('/'))
+                  f.path +
+                  '/ — mapped directory in ' +
+                  (f.module && f.module !== '/' ? f.module : '/')
                 }
               >
                 <span class="chev empty">·</span>
-                <a href={app.here('item', s.ref)}>{s.name}</a>
-                {kindWord ? (
-                  <span class={'kind-tag' + (know ? ' know' : '')}>{kindWord}</span>
-                ) : null}
+                <span class="file">{s.name}/</span>
+                <span class="kind-tag">map</span>
+              </div>
+            </li>,
+          );
+        } else if (s.entry) {
+          const f = s.entry;
+          const href =
+            f.kind === 'archive' ? app.here('chunk', f.ref) : app.here('file', f.ref, f.path);
+          const sel = f.ref === app.sel;
+          const tip =
+            f.module && f.module !== '/' ? f.path + ' (' + f.module + ')' : f.path;
+          const pen =
+            ro || f.readOnly || f.kind !== 'archive' ? null : (
+              <button
+                type="button"
+                class="pen"
+                title="Move"
+                aria-label="Move"
+                onClick={(e) => {
+                  e.preventDefault();
+                  renameEntry(app, 'file', f.ref, [...parseScopeStr(f.module), f.path], false);
+                }}
+              >
+                ✎
+              </button>
+            );
+          out.push(
+            <li key={f.ref}>
+              <div class={'row' + (sel ? ' sel' : '')} title={tip}>
+                <span class="chev empty">·</span>
+                <a class="file" href={href}>
+                  {s.name}
+                </a>
+                {f.kind === 'mapping' ? <span class="kind-tag">map</span> : null}
+                {pen}
               </div>
             </li>,
           );
@@ -23422,55 +23638,158 @@ export function Navigator() {
       }
       return out;
     };
-    const topSubs = subs(itemTree);
-    const localRows = walk(
-      topSubs.filter((s) => subs(s).length > 0 && !isGroundTop(s.name)),
-      [],
-      false,
+
+    const localRows = renderNodes(buildScopedFileTree(localFiles), 0, false);
+    const groundRows = renderNodes(buildScopedFileTree(groundFiles), 0, false);
+    const gFolder = renderGroundFolder(
+      groundRows,
+      groundFiles.some((f) => f.ref === app.sel),
     );
-    const groundRows = walk(
-      topSubs.filter((s) => subs(s).length === 0 || isGroundTop(s.name)),
-      [],
-      false,
+    if (!localRows.length && !gFolder) {
+      return (
+        <p class="note">
+          {q ? 'No matching files in scope ' + scopeLabel + '.' : 'No files in scope ' + scopeLabel + '.'}
+        </p>
+      );
+    }
+    return (
+      <>
+        {!localRows.length && !q ? (
+          <p class="note" style={{ margin: '4px 6px 6px', fontSize: '12px' }}>
+            No local files in scope {scopeLabel}.
+          </p>
+        ) : null}
+        <ul class="tree">
+          {localRows}
+          {gFolder}
+        </ul>
+      </>
     );
-    const all = [...localRows];
-    const gFolder = renderGroundFolder(groundRows, false);
-    if (gFolder) all.push(gFolder);
-    return all.length ? <ul class="tree">{all}</ul> : <p class="note">Nothing here.</p>;
   };
 
-  const renderUnitsLens = (specTree: TreeNode): ComponentChildren => {
+  const renderItemsLens = (sc: ScopeJSON): ComponentChildren => {
     if (!ix) return null;
-    const isLocalLabel = (name: string) => {
-      if (!name.includes(ctl('/'))) return false;
-      const top = name.split(ctl('/'))[0];
-      const ref = ix.mod.get(key([top]));
-      return !Boolean(ref && ix.byRef.get(ref)?.fromGround);
-    };
-    const subtreeHasLocal = (node: TreeNode): boolean =>
-      isLocalLabel(node.name) || subs(node).some(subtreeHasLocal);
-    const walk = (list: TreeNode[], path: string[], shown: boolean): ComponentChildren[] => {
+    const visibleItems = sc.visibleItems || [];
+    const localItems = visibleItems.filter((it) => ro || !it.fromGround);
+    const groundItems = visibleItems.filter((it) => !ro && Boolean(it.fromGround));
+
+    const renderBranch = (branch: ScopedItemBranch, shown: boolean): ComponentChildren[] => {
       const out: ComponentChildren[] = [];
-      for (const s of [...list].sort((a, b) => a.name.localeCompare(b.name))) {
-        const p = [...path, s.name];
-        const hit = shown || !q || s.name.toLowerCase().includes(q);
-        const kids = walk(subs(s), p, hit);
+      const subBranches = Array.from(branch.branches.values()).sort((a, b) =>
+        a.name.localeCompare(b.name),
+      );
+      for (const b of subBranches) {
+        const modRef = ix.mod.get(key(b.path));
+        const desc = (modRef && ix.byRef.get(modRef)?.description) || '';
+        const hit = shown || !q || (b.name + '\n' + desc).toLowerCase().includes(q);
+        const kids = renderBranch(b, hit);
+        if (!kids.length) continue;
+        const id = 'i:' + key(b.path);
+        const open = Boolean(q) || itemKind !== 'all' || openSet.has(id);
+        out.push(
+          <li key={id}>
+            <div class="row mod-row" title={desc || b.path.join(ctl('/'))}>
+              <button
+                type="button"
+                class="chev"
+                aria-label={open ? 'Collapse' : 'Expand'}
+                onClick={() => toggleOpen(id)}
+              >
+                {open ? '▾' : '▸'}
+              </button>
+              <span>{b.name}</span>
+            </div>
+            {open ? <ul class="tree">{kids}</ul> : null}
+          </li>,
+        );
+      }
+
+      const sortedLeaves = [...branch.leaves].sort(
+        (a, b) =>
+          Number(isKnowledgeItem(b.name)) - Number(isKnowledgeItem(a.name)) ||
+          a.name.localeCompare(b.name),
+      );
+      for (const it of sortedLeaves) {
+        if (!matchesItemKind(it.name, itemKind)) continue;
+        const hit =
+          shown ||
+          !q ||
+          (it.name + '\n' + it.full + '\n' + (it.description || '')).toLowerCase().includes(q);
+        if (!hit) continue;
+        const know = isKnowledgeItem(it.name);
+        const kindWord = it.name.includes('-') ? it.name.slice(0, it.name.indexOf('-')) : '';
+        out.push(
+          <li key={it.ref}>
+            <div
+              class={'row' + (it.ref === app.sel ? ' sel' : '')}
+              title={it.description ? it.full + ' — ' + it.description : it.full}
+            >
+              <span class="chev empty">·</span>
+              <a href={app.here('item', it.ref)}>{it.name}</a>
+              {kindWord ? (
+                <span class={'kind-tag' + (know ? ' know' : '')}>{kindWord}</span>
+              ) : null}
+            </div>
+          </li>,
+        );
+      }
+      return out;
+    };
+
+    const localRows = renderBranch(buildScopedItemTree(localItems), false);
+    const groundRows = renderBranch(buildScopedItemTree(groundItems), false);
+    const gFolder = renderGroundFolder(
+      groundRows,
+      groundItems.some((it) => it.ref === app.sel),
+    );
+    if (!localRows.length && !gFolder) {
+      return (
+        <p class="note">
+          {q || itemKind !== 'all'
+            ? 'No matching items in scope ' + scopeLabel + '.'
+            : 'No items in scope ' + scopeLabel + '.'}
+        </p>
+      );
+    }
+    return (
+      <>
+        {!localRows.length && !q && itemKind === 'all' ? (
+          <p class="note" style={{ margin: '4px 6px 6px', fontSize: '12px' }}>
+            No local items in scope {scopeLabel}.
+          </p>
+        ) : null}
+        <ul class="tree">
+          {localRows}
+          {gFolder}
+        </ul>
+      </>
+    );
+  };
+
+  const renderLabelsLens = (sc: ScopeJSON): ComponentChildren => {
+    const labelRoot = buildScopedLabelTree(sc.visibleSpecs || []);
+    const walk = (nodes: ScopedLabelNode[], shown: boolean): ComponentChildren[] => {
+      const out: ComponentChildren[] = [];
+      for (const s of [...nodes].sort((a, b) => a.name.localeCompare(b.name))) {
+        const hit =
+          shown || !q || (s.name + '\n' + s.text).toLowerCase().includes(q);
+        const kids = walk(Array.from(s.children.values()), hit);
         if (!hit && !kids.length) continue;
-        const id = 'u:' + key(p);
-        const open = Boolean(q) || openSet.has(id) || subtreeHasLocal(s);
+        const id = 'u:' + key(s.path);
         const hasKids = kids.length > 0;
+        const open = Boolean(q) || openSet.has(id) || subtreeHasLocalLabel(s);
         const short = s.name.includes(ctl('/'))
           ? s.name.split(ctl('/')).slice(-2).join(' / ')
           : s.name;
         out.push(
-          <li key={s.ref}>
+          <li key={s.ref || id}>
             <div
               class={
                 'row' +
                 (hasKids ? ' mod-row' : '') +
-                (s.ref === app.sel ? ' sel' : '')
+                (s.ref && s.ref === app.sel ? ' sel' : '')
               }
-              title={p.slice().reverse().join(ctl(':'))}
+              title={s.text || s.path.slice().reverse().join(ctl(':'))}
             >
               <button
                 type="button"
@@ -23480,7 +23799,7 @@ export function Navigator() {
               >
                 {open ? '▾' : '▸'}
               </button>
-              <a href={app.here('label', s.ref)}>{short}</a>
+              {s.ref ? <a href={app.here('label', s.ref)}>{short}</a> : <span>{short}</span>}
             </div>
             {open && hasKids ? <ul class="tree">{kids}</ul> : null}
           </li>,
@@ -23488,13 +23807,38 @@ export function Navigator() {
       }
       return out;
     };
-    const topSubs = subs(specTree);
-    const localRows = walk(topSubs.filter(subtreeHasLocal), [], false);
-    const groundRows = walk(topSubs.filter((s) => !subtreeHasLocal(s)), [], false);
-    const all = [...localRows];
-    const gFolder = renderGroundFolder(groundRows, false);
-    if (gFolder) all.push(gFolder);
-    return all.length ? <ul class="tree">{all}</ul> : <p class="note">Nothing here.</p>;
+
+    const topNodes = Array.from(labelRoot.children.values());
+    const localRoots = topNodes.filter((n) => ro || subtreeHasLocalLabel(n));
+    const groundRoots = topNodes.filter((n) => !ro && !subtreeHasLocalLabel(n));
+    const localRows = walk(localRoots, false);
+    const groundRows = walk(groundRoots, false);
+    const gFolder = renderGroundFolder(
+      groundRows,
+      groundRoots.some((n) => subtreeContainsSelectedLabel(n, app.sel)),
+    );
+    if (!localRows.length && !gFolder) {
+      return (
+        <p class="note">
+          {q
+            ? 'No matching labels in scope ' + scopeLabel + '.'
+            : 'No labels in scope ' + scopeLabel + '.'}
+        </p>
+      );
+    }
+    return (
+      <>
+        {!localRows.length && !q ? (
+          <p class="note" style={{ margin: '4px 6px 6px', fontSize: '12px' }}>
+            No local labels in scope {scopeLabel}.
+          </p>
+        ) : null}
+        <ul class="tree">
+          {localRows}
+          {gFolder}
+        </ul>
+      </>
+    );
   };
 
   let treeContent: ComponentChildren = null;
@@ -23509,8 +23853,8 @@ export function Navigator() {
     const order = (a: TreeNode, b: TreeNode) =>
       Number(isMod(b)) - Number(isMod(a)) || a.name.localeCompare(b.name);
     const allKids = [...subs(chunkTreeData)].sort(order);
-    const localKids = allKids.filter((s) => !s.fromGround);
-    const groundKids = allKids.filter((s) => s.fromGround);
+    const localKids = allKids.filter((s) => ro || !s.fromGround);
+    const groundKids = allKids.filter((s) => !ro && Boolean(s.fromGround));
     const combined = [...renderModuleRows(localKids, [], false)];
     const gFolder = renderGroundFolder(
       renderModuleRows(groundKids, [], false),
@@ -23539,16 +23883,28 @@ export function Navigator() {
         </li>
       </ul>
     );
-  } else if (!lensTreeData) {
+  } else if (!scopeData) {
     treeContent = <p class="note">Loading…</p>;
   } else if (lens === 'files') {
-    const rows = renderFilesRows(lensTreeData, '', false);
-    treeContent = rows.length ? <ul class="tree">{rows}</ul> : <p class="note">Nothing here.</p>;
+    treeContent = renderFilesLens(scopeData);
   } else if (lens === 'items') {
-    treeContent = renderItemsLens(lensTreeData);
-  } else if (lens === 'units') {
-    treeContent = renderUnitsLens(lensTreeData);
+    treeContent = renderItemsLens(scopeData);
+  } else if (lens === 'labels') {
+    treeContent = renderLabelsLens(scopeData);
   }
+
+  const localModules = ix ? ix.modules.filter((m) => ro || !m.fromGround) : [];
+  const groundModules = ix ? ix.modules.filter((m) => !ro && Boolean(m.fromGround)) : [];
+
+  const applyScopeChoice = (next: string[]) => {
+    if (!chunkTreeData) return;
+    const nextRef = (ix && ix.mod.get(key(next))) || chunkTreeData.ref;
+    if (location.hash.includes('/module/')) {
+      location.hash = app.here('module', nextRef);
+    } else {
+      app.setScope(next);
+    }
+  };
 
   return (
     <aside id="side">
@@ -23556,19 +23912,40 @@ export function Navigator() {
         <>
           <div id="scope-bar">
             <span>Scope:</span>
-            <a
+            <select
               class="scope-val"
-              href={app.here('module', scopeRef)}
+              aria-label="Active scope"
               title={'Active scope ' + scopeLabel}
+              value={scopeLabel}
+              onChange={(e) => applyScopeChoice(parseScopeStr(e.currentTarget.value))}
             >
-              {scopeLabel}
+              {localModules.map((m) => (
+                <option key={m.name} value={m.name}>
+                  {m.name}
+                </option>
+              ))}
+              {groundModules.length > 0 ? (
+                <optgroup label="Ground">
+                  {groundModules.map((m) => (
+                    <option key={m.name} value={m.name}>
+                      {m.name}
+                    </option>
+                  ))}
+                </optgroup>
+              ) : null}
+            </select>
+            <a
+              class="scope-btn"
+              href={app.here('module', scopeRef)}
+              title={'Open module ' + scopeLabel}
+            >
+              →
             </a>
             {activeScope.length > 0 ? (
               <button
                 type="button"
-                onClick={() => {
-                  location.hash = app.here('module', chunkTreeData.ref);
-                }}
+                title="Reset scope to /"
+                onClick={() => applyScopeChoice([])}
               >
                 /
               </button>
@@ -23619,13 +23996,15 @@ export function Navigator() {
     </aside>
   );
 }
-@? function-Navigator @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-inScopeMod @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-isKnowledgeItem @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-matchesItemKind @~ Project@/litar-web@/Client@/function-peekJSON @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-subs @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-TreeIndex @~ Project@/litar-web@/Client@/type-TreeNode @.
+@? function-Navigator @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-inScope @~ Project@/litar-web@/Client@/function-inScopeMod @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-isKnowledgeItem @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-matchesItemKind @~ Project@/litar-web@/Client@/function-parseScopeStr @~ Project@/litar-web@/Client@/function-peekJSON @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-resolveActiveScope @~ Project@/litar-web@/Client@/function-subs @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-ScopeFileJSON @~ Project@/litar-web@/Client@/type-ScopeItemJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-ScopeSpecJSON @~ Project@/litar-web@/Client@/type-TreeIndex @~ Project@/litar-web@/Client@/type-TreeNode @.
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/views/OverviewView.tsx@=
+
+@[Project@/litar-web@/Client@/web/src/views/OverviewView.tsx@=
 @<overview view@:Language@/TypeScript@/File@/file@>
 @.
+
 
 
 
@@ -23646,15 +24025,19 @@ import {
 } from '../api';
 import { BlockList, ItemSentences, NewBlockCard } from '../components/BlockCard';
 import { ActionButton, OutputPre, TabBar, ViewTitle, fmtCounts } from '../components/ViewHelpers';
-import { ctl, isKnowledgeItem, parseBlock } from '../syntax';
+import { ctl, formatScope, isKnowledgeItem, parseBlock } from '../syntax';
+import { indexTree, key, resolveActiveScope } from '../trees';
 import type { BlockJSON, ScopeChunkJSON, ScopeJSON, SpecIndex } from '../types';
-@~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-ItemSentences @~ Project@/litar-web@/Client@/function-NewBlockCard @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-TabBar @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-askDialog @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-confirmDialog @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-fmtCounts @~ Project@/litar-web@/Client@/function-isKnowledgeItem @~ Project@/litar-web@/Client@/function-parseBlock @~ Project@/litar-web@/Client@/function-pushToast @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ScopeChunkJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-SpecIndex @.
+@~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-ItemSentences @~ Project@/litar-web@/Client@/function-NewBlockCard @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-TabBar @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-askDialog @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-confirmDialog @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-fmtCounts @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-isKnowledgeItem @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-parseBlock @~ Project@/litar-web@/Client@/function-pushToast @~ Project@/litar-web@/Client@/function-resolveActiveScope @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ScopeChunkJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-SpecIndex @.
 
 
 
 
 
-Node landing view with Architecture Overview tab (lineage strip, overview chunk, module cards, key items, outputs) and Own blocks tab.
+
+
+
+Node landing view with Architecture Overview tab (lineage strip, active-scope overview chunk, module cards, key items, outputs) and Own blocks tab.
 @<Project@/litar-web@/Client@/overview view@:Language@/TypeScript@/File@/functions@+
 interface OverviewData {
   rootScope: ScopeJSON;
@@ -23679,6 +24062,7 @@ export function OverviewView({ tab = 'overview' }: { tab?: string }) {
   const comp = app.compositions.find((x) => x.ref === app.c);
 
   const nodeKey = app.c && app.n ? app.c + ':' + app.n : '';
+  const scopeKey = formatScope(app.scope);
   const prevNodeKeyRef = useRef(nodeKey);
   const loadedOverviewRef = useRef('');
   const loadedBlocksRef = useRef('');
@@ -23698,7 +24082,7 @@ export function OverviewView({ tab = 'overview' }: { tab?: string }) {
     }
 
     const blocksKey = nodeKey + ':' + app.rev;
-    const overviewKey = nodeKey + ':' + app.rev + ':' + String(ro);
+    const overviewKey = nodeKey + ':' + app.rev + ':' + String(ro) + ':' + scopeKey;
     if (activeTab === 'blocks' && loadedBlocksRef.current === blocksKey) return;
     if (activeTab === 'overview' && loadedOverviewRef.current === overviewKey) return;
 
@@ -23724,18 +24108,27 @@ export function OverviewView({ tab = 'overview' }: { tab?: string }) {
           return;
         }
 
+        const chunkIx = indexTree(chunkTree);
+        const activeScope = resolveActiveScope(chunkIx, app.scope);
         const rootScope = await fetchJSON<ScopeJSON>(uri('scope', c, n, chunkTree.ref));
         let focusScope = rootScope;
-        const localTop = (rootScope.submodules || []).filter((m) => ro || !m.fromGround);
-        if (localTop.length === 1 && localTop[0].name === 'Project') {
-          const projScope = await fetchJSON<ScopeJSON>(uri('scope', c, n, localTop[0].ref));
-          const projSubs = (projScope.submodules || []).filter((m) => ro || !m.fromGround);
-          focusScope =
-            projSubs.length === 1
-              ? await fetchJSON<ScopeJSON>(uri('scope', c, n, projSubs[0].ref))
-              : projScope;
-        } else if (localTop.length === 1) {
-          focusScope = await fetchJSON<ScopeJSON>(uri('scope', c, n, localTop[0].ref));
+        if (activeScope.length > 0) {
+          const focusRef = chunkIx.mod.get(key(activeScope));
+          if (focusRef && focusRef !== chunkTree.ref) {
+            focusScope = await fetchJSON<ScopeJSON>(uri('scope', c, n, focusRef));
+          }
+        } else {
+          const localTop = (rootScope.submodules || []).filter((m) => ro || !m.fromGround);
+          if (localTop.length === 1 && localTop[0].name === 'Project') {
+            const projScope = await fetchJSON<ScopeJSON>(uri('scope', c, n, localTop[0].ref));
+            const projSubs = (projScope.submodules || []).filter((m) => ro || !m.fromGround);
+            focusScope =
+              projSubs.length === 1
+                ? await fetchJSON<ScopeJSON>(uri('scope', c, n, projSubs[0].ref))
+                : projScope;
+          } else if (localTop.length === 1) {
+            focusScope = await fetchJSON<ScopeJSON>(uri('scope', c, n, localTop[0].ref));
+          }
         }
         const ovChunk =
           (focusScope.ownChunks || []).find((ch) => ch.name === 'overview') ||
@@ -23759,7 +24152,7 @@ export function OverviewView({ tab = 'overview' }: { tab?: string }) {
     return () => {
       cancelled = true;
     };
-  }, [app.c, app.n, app.rev, activeTab, ro, nodeKey]);
+  }, [app.c, app.n, app.rev, activeTab, ro, nodeKey, scopeKey]);
 
   const onNewNode = async () => {
     if (!app.n || !app.c) return;
@@ -23841,16 +24234,20 @@ export function OverviewView({ tab = 'overview' }: { tab?: string }) {
     : [];
   const highlights = overview
     ? (overview.focusScope.visibleItems || [])
-        .filter((it) => isKnowledgeItem(it.name) || /^function-.*\.Main$/.test(it.name))
+        .filter((it) => (ro || !it.fromGround) && (isKnowledgeItem(it.name) || /^function-.*\.Main$/.test(it.name)))
         .sort(
           (a, b) =>
             Number(isKnowledgeItem(b.name)) - Number(isKnowledgeItem(a.name)) ||
             a.name.localeCompare(b.name),
         )
     : [];
-  const files = overview
+  const focusFiles = overview
+    ? (overview.focusScope.visibleFiles || []).filter((f) => ro || !f.readOnly)
+    : [];
+  const rootFiles = overview
     ? (overview.rootScope.visibleFiles || []).filter((f) => ro || !f.readOnly)
     : [];
+  const files = focusFiles.length > 0 ? focusFiles : rootFiles;
   const cmdFiles = files.filter((f) => f.executable || /(^|\/)cmd\//.test(f.path));
   const restFiles = files.filter((f) => !cmdFiles.includes(f));
 
@@ -24090,12 +24487,14 @@ export function OverviewView({ tab = 'overview' }: { tab?: string }) {
     </>
   );
 }
-@? function-OverviewView @~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-ItemSentences @~ Project@/litar-web@/Client@/function-NewBlockCard @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-TabBar @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-askDialog @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-confirmDialog @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-fmtCounts @~ Project@/litar-web@/Client@/function-isKnowledgeItem @~ Project@/litar-web@/Client@/function-parseBlock @~ Project@/litar-web@/Client@/function-pushToast @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ScopeChunkJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-SpecIndex @.
+@? function-OverviewView @~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-ItemSentences @~ Project@/litar-web@/Client@/function-NewBlockCard @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-TabBar @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-askDialog @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-confirmDialog @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-fmtCounts @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-isKnowledgeItem @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-parseBlock @~ Project@/litar-web@/Client@/function-pushToast @~ Project@/litar-web@/Client@/function-resolveActiveScope @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ScopeChunkJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-SpecIndex @.
 
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/views/ModuleView.tsx@=
+
+
+@[Project@/litar-web@/Client@/web/src/views/ModuleView.tsx@=
 @<module view@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -24133,7 +24532,8 @@ import type { BlockJSON, ScopeJSON, SpecIndex } from '../types';
 
 
 
-Module view showing submodules, specialization units, chunks, defined items, mappings, filtered blocks, and visible scope.
+
+Module view showing submodules, specialization labels, chunks, defined items, mappings, filtered blocks, and visible scope.
 @<Project@/litar-web@/Client@/module view@:Language@/TypeScript@/File@/functions@+
 export function ModuleView({ modRef, tab = 'blocks' }: { modRef: string; tab?: string }) {
   const app = useApp();
@@ -24154,7 +24554,7 @@ export function ModuleView({ modRef, tab = 'blocks' }: { modRef: string; tab?: s
   const [creating, setCreating] = useState(false);
 
   const targetKey = app.c && app.n ? app.c + ':' + app.n + ':' + modRef : '';
-  const prevTargetRef = useRef(targetKey);
+  const prevTargetRef = useRef('');
   const prevBlocksViewRef = useRef(targetKey + ':' + String(includeSub));
   const loadedBlocksRef = useRef('');
 
@@ -24176,7 +24576,8 @@ export function ModuleView({ modRef, tab = 'blocks' }: { modRef: string; tab?: s
         if (cancelled) return;
         setMissing(false);
         setSc(data);
-        app.selectInTree(modRef, parseScopeStr(data.module));
+        if (changed) app.selectInTree(modRef, parseScopeStr(data.module));
+        else app.setSel(modRef);
       })
       .catch(() => {
         if (!cancelled) setMissing(true);
@@ -24346,10 +24747,10 @@ export function ModuleView({ modRef, tab = 'blocks' }: { modRef: string; tab?: s
 
       {(sc.ownSpecs && sc.ownSpecs.length > 0) || (sc.ownChunks && sc.ownChunks.length > 0) ? (
         <>
-          <h2>Units &amp; chunks in this module</h2>
+          <h2>Labels &amp; chunks in this module</h2>
           {sc.ownSpecs && sc.ownSpecs.length > 0 ? (
             <div class="unit-chips">
-              <span class="note">Units:</span>
+              <span class="note">Labels:</span>
               {sc.ownSpecs.map((sp) => {
                 const short =
                   sp.labels && sp.labels.length
@@ -24567,12 +24968,29 @@ export function ModuleView({ modRef, tab = 'blocks' }: { modRef: string; tab?: s
                   <a href={app.here('item', it.ref)} title={it.description || it.full}>
                     {it.full}
                   </a>
+                  {it.fromGround ? <span class="badge ro">ground</span> : null}
                   {it.description ? <span class="meta">{it.description}</span> : null}
                 </li>
               ))}
             </ul>
           ) : (
             <p class="note">No items visible in this scope.</p>
+          )}
+
+          <h2>Visible labels ({sc.visibleSpecs ? sc.visibleSpecs.length : 0})</h2>
+          {sc.visibleSpecs && sc.visibleSpecs.length > 0 ? (
+            <ul class="list-grid">
+              {sc.visibleSpecs.map((sp) => (
+                <li key={sp.ref}>
+                  <a href={app.here('label', sp.ref)} title={sp.text}>
+                    {sp.text}
+                  </a>
+                  {sp.fromGround ? <span class="badge ro">ground</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p class="note">No labels visible in this scope.</p>
           )}
         </div>
       ) : (
@@ -24628,9 +25046,11 @@ export function ModuleView({ modRef, tab = 'blocks' }: { modRef: string; tab?: s
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/views/ChunkView.tsx@=
+
+@[Project@/litar-web@/Client@/web/src/views/ChunkView.tsx@=
 @<chunk view@:Language@/TypeScript@/File@/file@>
 @.
+
 
 
 
@@ -24659,15 +25079,17 @@ import {
   renameEntry,
 } from '../components/ViewHelpers';
 import { asLabel, ctl, formatScope, parseScopeStr, qualify } from '../syntax';
-import { indexTree, key } from '../trees';
-import type { BlockJSON, ChunkInfoJSON, SpecIndex } from '../types';
-@~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-NewBlockCard @~ Project@/litar-web@/Client@/function-NumberedPre @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-TabBar @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-asLabel @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-confirmDialog @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-parseScopeStr @~ Project@/litar-web@/Client@/function-peekJSON @~ Project@/litar-web@/Client@/function-qualify @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-resourceURL @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ChunkInfoJSON @~ Project@/litar-web@/Client@/type-SpecIndex @.
+import { inScope, indexTree, key, resolveActiveScope } from '../trees';
+import type { BlockJSON, ChunkInfoJSON, ScopeJSON, SpecIndex, TreeIndex } from '../types';
+@~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-NewBlockCard @~ Project@/litar-web@/Client@/function-NumberedPre @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-TabBar @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-asLabel @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-confirmDialog @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-inScope @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-parseScopeStr @~ Project@/litar-web@/Client@/function-peekJSON @~ Project@/litar-web@/Client@/function-qualify @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-resolveActiveScope @~ Project@/litar-web@/Client@/function-resourceURL @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ChunkInfoJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-SpecIndex @~ Project@/litar-web@/Client@/type-TreeIndex @.
 
 
 
 
 
-Chunk view (for ordinary chunks and archive files) and mapped host file view.
+
+
+Chunk view (for ordinary chunks and archive files) with active-scope label and caller filtering, and mapped host file view.
 @<Project@/litar-web@/Client@/chunk view@:Language@/TypeScript@/File@/functions@+
 export function ChunkView({
   chunkRef,
@@ -24684,17 +25106,23 @@ export function ChunkView({
   );
   const [infoRev, setInfoRev] = useState(-1);
   const [missing, setMissing] = useState(false);
+  const [chunkIx, setChunkIx] = useState<TreeIndex | null>(null);
   const [specIx, setSpecIx] = useState<SpecIndex | null>(null);
+  const [scopeState, setScopeState] = useState<{ uri: string; data: ScopeJSON } | null>(null);
   const [blocks, setBlocks] = useState<BlockJSON[] | null>(null);
   const [resultText, setResultText] = useState<string | null>(null);
   const [binarySize, setBinarySize] = useState<number | null>(null);
   const [bodyErr, setBodyErr] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [allSpecs, setAllSpecs] = useState(false);
+  const [allScopes, setAllScopes] = useState(false);
 
   const targetKey = app.c && app.n ? app.c + ':' + app.n + ':' + chunkRef : '';
-  const prevTargetRef = useRef(targetKey);
+  const prevTargetRef = useRef('');
   const prevBodyViewRef = useRef('');
   const loadedBodyRef = useRef('');
+  const latestScopeRef = useRef(app.scope);
+  latestScopeRef.current = app.scope;
 
   useEffect(() => {
     if (!app.c || !app.n) return;
@@ -24713,6 +25141,8 @@ export function ChunkView({
       setBinarySize(null);
       setBodyErr(null);
       setCreating(false);
+      setAllSpecs(false);
+      setAllScopes(false);
     }
 
     let cancelled = false;
@@ -24725,16 +25155,20 @@ export function ChunkView({
           fetchSpecIndex(c, n).catch(() => null),
         ]);
         if (cancelled) return;
+        const cIx = indexTree(chunkTree);
         setMissing(false);
         setInfo(data);
+        setChunkIx(cIx);
         setSpecIx(sIx);
         setInfoRev(app.rev);
-        const modPath = parseScopeStr(data.module);
-        const chunkIx = indexTree(chunkTree);
-        const selRef = chunkIx.byRef.has(chunkRef)
-          ? chunkRef
-          : chunkIx.mod.get(key(modPath)) || chunkIx.mod.get('') || null;
-        app.selectInTree(selRef, modPath);
+        app.setSel(chunkRef);
+        if (changed) {
+          const modPath = parseScopeStr(data.module);
+          const curScope = resolveActiveScope(cIx, latestScopeRef.current);
+          if (!inScope(modPath, data.exported, curScope, cIx.modExp)) {
+            app.setScope(modPath);
+          }
+        }
       } catch {
         if (!cancelled) setMissing(true);
       }
@@ -24744,6 +25178,32 @@ export function ChunkView({
       cancelled = true;
     };
   }, [app.c, app.n, app.rev, chunkRef, targetKey]);
+
+  const activeScope = resolveActiveScope(chunkIx, app.scope);
+  const activeScopeRef = chunkIx ? chunkIx.mod.get(key(activeScope)) || '' : '';
+  const activeScopeUri =
+    app.c && app.n && activeScopeRef ? uri('scope', app.c, app.n, activeScopeRef) : '';
+
+  useEffect(() => {
+    if (!activeScopeUri) return;
+    let cancelled = false;
+    fetchJSON<ScopeJSON>(activeScopeUri)
+      .then((d) => {
+        if (!cancelled) setScopeState({ uri: activeScopeUri, data: d });
+      })
+      .catch(() => {
+        /* ignore */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeScopeUri, app.rev]);
+
+  const scopeData: ScopeJSON | null = activeScopeUri
+    ? (scopeState && scopeState.uri === activeScopeUri ? scopeState.data : null) ||
+      peekJSON<ScopeJSON>(activeScopeUri) ||
+      null
+    : null;
 
   const specs = info?.specializations || [];
   const rootSpecRef = (specs[0] && specs[0].ref) || (specIx ? specIx.specRoot : '');
@@ -24940,9 +25400,28 @@ export function ChunkView({
     );
   }
 
-  const shownSpecs = specs.slice(0, 10);
-  const restSpecs = specs.slice(10);
+  const visibleSpecSet = scopeData
+    ? new Set([rootSpecRef, specRef, ...(scopeData.visibleSpecs || []).map((s) => s.ref)])
+    : null;
+  const scopedSpecs = visibleSpecSet ? specs.filter((s) => visibleSpecSet.has(s.ref)) : specs;
+  const outsideSpecCount = specs.length - scopedSpecs.length;
+  const activeSpecs = allSpecs ? specs : scopedSpecs;
+  const shownSpecs = activeSpecs.slice(0, 10);
+  const restSpecs = activeSpecs.slice(10);
   const seenRefs = new Set(shownSpecs.map((s) => s.ref));
+
+  const scopedDependBlocks =
+    chunkTab === 'depend' && blocks && chunkIx
+      ? blocks.filter((j) =>
+          inScope(parseScopeStr(j.module), j.exported, activeScope, chunkIx.modExp),
+        )
+      : blocks;
+  const outsideDependCount =
+    chunkTab === 'depend' && blocks && scopedDependBlocks
+      ? blocks.length - scopedDependBlocks.length
+      : 0;
+  const displayedBlocks =
+    chunkTab === 'depend' && !allScopes ? scopedDependBlocks : blocks;
 
   return (
     <>
@@ -24979,7 +25458,7 @@ export function ChunkView({
           }}
         />
       </div>
-      {specs.length > 1 ? (
+      {activeSpecs.length > 1 || outsideSpecCount > 0 ? (
         <div class="chips">
           <span class="note">Read under</span>
           {shownSpecs.map((s) => (
@@ -25014,6 +25493,11 @@ export function ChunkView({
               ))}
             </select>
           ) : null}
+          {outsideSpecCount > 0 ? (
+            <button type="button" onClick={() => setAllSpecs((v) => !v)}>
+              {allSpecs ? 'In scope only' : '+' + outsideSpecCount + ' outside scope'}
+            </button>
+          ) : null}
         </div>
       ) : null}
       <TabBar
@@ -25035,13 +25519,33 @@ export function ChunkView({
         ) : (
           <p class="note">Loading…</p>
         )
-      ) : blocks ? (
-        <BlockList
-          list={blocks}
-          specIx={specIx}
-          labels={chunkTab === 'depend' ? null : labels}
-          itemRef={null}
-        />
+      ) : displayedBlocks ? (
+        <>
+          {chunkTab === 'depend' && outsideDependCount > 0 ? (
+            <div class="chip-bar">
+              <button
+                type="button"
+                class={!allScopes ? 'on' : ''}
+                onClick={() => setAllScopes(false)}
+              >
+                In scope {formatScope(activeScope)} ({scopedDependBlocks?.length || 0})
+              </button>
+              <button
+                type="button"
+                class={allScopes ? 'on' : ''}
+                onClick={() => setAllScopes(true)}
+              >
+                All scopes ({blocks?.length || 0})
+              </button>
+            </div>
+          ) : null}
+          <BlockList
+            list={displayedBlocks}
+            specIx={specIx}
+            labels={chunkTab === 'depend' ? null : labels}
+            itemRef={null}
+          />
+        </>
       ) : (
         <p class="note">Loading…</p>
       )}
@@ -25062,6 +25566,7 @@ export function FileView({ fileRef, label }: { fileRef: string; label?: string }
 
   useEffect(() => {
     if (!app.c || !app.n) return;
+    app.setSel(fileRef);
     const changed = prevTargetRef.current !== targetKey;
     if (changed) {
       prevTargetRef.current = targetKey;
@@ -25124,7 +25629,8 @@ export function FileView({ fileRef, label }: { fileRef: string; label?: string }
     </>
   );
 }
-@? function-ChunkView @? function-FileView @~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-NewBlockCard @~ Project@/litar-web@/Client@/function-NumberedPre @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-TabBar @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-asLabel @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-confirmDialog @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-parseScopeStr @~ Project@/litar-web@/Client@/function-peekJSON @~ Project@/litar-web@/Client@/function-qualify @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-resourceURL @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ChunkInfoJSON @~ Project@/litar-web@/Client@/type-SpecIndex @.
+@? function-ChunkView @? function-FileView @~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-NewBlockCard @~ Project@/litar-web@/Client@/function-NumberedPre @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-TabBar @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-asLabel @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-confirmDialog @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-inScope @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-parseScopeStr @~ Project@/litar-web@/Client@/function-peekJSON @~ Project@/litar-web@/Client@/function-qualify @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-resolveActiveScope @~ Project@/litar-web@/Client@/function-resourceURL @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ChunkInfoJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-SpecIndex @~ Project@/litar-web@/Client@/type-TreeIndex @.
+
 
 
 
@@ -25460,40 +25966,47 @@ export function BlockList({
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/views/ItemAndLabelViews.tsx@=
+@[Project@/litar-web@/Client@/web/src/views/ItemAndLabelViews.tsx@=
 @<item and label views@:Language@/TypeScript@/File@/file@>
 @.
 
 
 
 
+
 @<Project@/litar-web@/Client@/item and label views@:Language@/TypeScript@/File@/imports@+
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { fetchBlocks, fetchSpecIndex, fetchTree, useApp } from '../api';
+import { fetchBlocks, fetchJSON, fetchSpecIndex, fetchTree, uri, useApp } from '../api';
 import { BlockList } from '../components/BlockCard';
 import { ActionButton, OutputPre, ViewTitle, renameEntry } from '../components/ViewHelpers';
-import { ctl } from '../syntax';
-import { indexTree, key } from '../trees';
-import type { BlockJSON, SpecIndex, TreeIndexEntry } from '../types';
-@~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-SpecIndex @~ Project@/litar-web@/Client@/type-TreeIndexEntry @.
+import { asLabel, ctl, formatScope, parseScopeStr } from '../syntax';
+import { inScope, inScopeMod, indexTree, key, resolveActiveScope } from '../trees';
+import type { BlockJSON, ScopeJSON, SpecIndex, TreeIndex, TreeIndexEntry } from '../types';
+@~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-asLabel @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-inScope @~ Project@/litar-web@/Client@/function-inScopeMod @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-parseScopeStr @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-resolveActiveScope @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-SpecIndex @~ Project@/litar-web@/Client@/type-TreeIndex @~ Project@/litar-web@/Client@/type-TreeIndexEntry @.
 
 
 
 
 
-Item cross-reference view (defining vs referring blocks) and specialization label path view.
+
+
+Item cross-reference view (defining vs referring blocks) and specialization label path view, filtered by the active scope with an all-scopes toggle.
 @<Project@/litar-web@/Client@/item and label views@:Language@/TypeScript@/File@/functions@+
 export function ItemView({ itemRef }: { itemRef: string }) {
   const app = useApp();
   const [entry, setEntry] = useState<TreeIndexEntry | null>(null);
   const [missing, setMissing] = useState(false);
+  const [chunkIx, setChunkIx] = useState<TreeIndex | null>(null);
   const [specIx, setSpecIx] = useState<SpecIndex | null>(null);
   const [defs, setDefs] = useState<BlockJSON[] | null>(null);
   const [refs, setRefs] = useState<BlockJSON[] | null>(null);
+  const [allScopes, setAllScopes] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const targetKey = app.c && app.n ? app.c + ':' + app.n + ':' + itemRef : '';
-  const prevTargetRef = useRef(targetKey);
+  const prevTargetRef = useRef('');
+  const latestScopeRef = useRef(app.scope);
+  latestScopeRef.current = app.scope;
 
   useEffect(() => {
     if (!app.c || !app.n) return;
@@ -25506,6 +26019,7 @@ export function ItemView({ itemRef }: { itemRef: string }) {
       setMissing(false);
       setDefs(null);
       setRefs(null);
+      setAllScopes(false);
     }
     let cancelled = false;
     setError(null);
@@ -25523,12 +26037,19 @@ export function ItemView({ itemRef }: { itemRef: string }) {
           setMissing(true);
           return;
         }
+        const cIx = indexTree(chunkTree);
         setMissing(false);
         setEntry(e);
+        setChunkIx(cIx);
+        app.setSel(itemRef);
         const modPath = e.branch ? e.path : e.path.slice(0, -1);
-        const chunkIx = indexTree(chunkTree);
-        app.selectInTree(chunkIx.mod.get(key(modPath)) || chunkIx.mod.get('') || null, modPath);
-        if (e.branch) return;
+        const curScope = resolveActiveScope(cIx, latestScopeRef.current);
+        if (e.branch) {
+          if (changed && !inScopeMod(modPath, curScope, cIx.modExp)) {
+            app.setScope(modPath);
+          }
+          return;
+        }
 
         const [sIx, dList, cList] = await Promise.all([
           fetchSpecIndex(c, n).catch(() => null),
@@ -25541,6 +26062,12 @@ export function ItemView({ itemRef }: { itemRef: string }) {
         const own = new Set(dList.map(id));
         setDefs(dList);
         setRefs(cList.filter((j) => !own.has(id(j))));
+        if (changed) {
+          const visible = dList.some((d) =>
+            inScope(parseScopeStr(d.module), d.exported, curScope, cIx.modExp),
+          );
+          if (!visible) app.setScope(modPath);
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       }
@@ -25556,6 +26083,16 @@ export function ItemView({ itemRef }: { itemRef: string }) {
 
   const ro = Boolean(app.currentNode()?.readOnly);
   const roHint = ro ? 'Ground node is read-only' : '';
+  const activeScope = resolveActiveScope(chunkIx, app.scope);
+  const inAct = (j: BlockJSON) =>
+    !chunkIx || inScope(parseScopeStr(j.module), j.exported, activeScope, chunkIx.modExp);
+  const scopedDefs = defs ? defs.filter(inAct) : null;
+  const scopedRefs = refs ? refs.filter(inAct) : null;
+  const outsideCount =
+    (defs && scopedDefs ? defs.length - scopedDefs.length : 0) +
+    (refs && scopedRefs ? refs.length - scopedRefs.length : 0);
+  const shownDefs = allScopes ? defs : scopedDefs;
+  const shownRefs = allScopes ? refs : scopedRefs;
 
   return (
     <>
@@ -25580,21 +26117,39 @@ export function ItemView({ itemRef }: { itemRef: string }) {
         <OutputPre text={error} bad />
       ) : (
         <>
+          {outsideCount > 0 ? (
+            <div class="chip-bar">
+              <button
+                type="button"
+                class={!allScopes ? 'on' : ''}
+                onClick={() => setAllScopes(false)}
+              >
+                In scope {formatScope(activeScope)}
+              </button>
+              <button
+                type="button"
+                class={allScopes ? 'on' : ''}
+                onClick={() => setAllScopes(true)}
+              >
+                All scopes (+{outsideCount})
+              </button>
+            </div>
+          ) : null}
           <h2>Blocks defining this item</h2>
-          {defs === null ? (
+          {shownDefs === null ? (
             <p class="note">Loading…</p>
-          ) : defs.length > 0 ? (
-            <BlockList list={defs} specIx={specIx} labels={null} itemRef={itemRef} />
+          ) : shownDefs.length > 0 ? (
+            <BlockList list={shownDefs} specIx={specIx} labels={null} itemRef={itemRef} />
           ) : (
-            <p class="note">No block defines this item.</p>
+            <p class="note">No block defines this item in this scope.</p>
           )}
           <h2>Blocks referring to this item</h2>
-          {refs === null ? (
+          {shownRefs === null ? (
             <p class="note">Loading…</p>
-          ) : refs.length > 0 ? (
-            <BlockList list={refs} specIx={specIx} labels={null} itemRef={itemRef} />
+          ) : shownRefs.length > 0 ? (
+            <BlockList list={shownRefs} specIx={specIx} labels={null} itemRef={itemRef} />
           ) : (
-            <p class="note">No block refers to this item.</p>
+            <p class="note">No block refers to this item in this scope.</p>
           )}
         </>
       )}
@@ -25604,14 +26159,18 @@ export function ItemView({ itemRef }: { itemRef: string }) {
 
 export function LabelView({ specRef }: { specRef: string }) {
   const app = useApp();
+  const [chunkIx, setChunkIx] = useState<TreeIndex | null>(null);
   const [specIx, setSpecIx] = useState<SpecIndex | null>(null);
   const [entry, setEntry] = useState<TreeIndexEntry | null>(null);
   const [missing, setMissing] = useState(false);
   const [blocks, setBlocks] = useState<BlockJSON[] | null>(null);
+  const [allScopes, setAllScopes] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const targetKey = app.c && app.n ? app.c + ':' + app.n + ':' + specRef : '';
-  const prevTargetRef = useRef(targetKey);
+  const prevTargetRef = useRef('');
+  const latestScopeRef = useRef(app.scope);
+  latestScopeRef.current = app.scope;
 
   useEffect(() => {
     if (!app.c || !app.n) return;
@@ -25623,14 +26182,20 @@ export function LabelView({ specRef }: { specRef: string }) {
       setEntry(null);
       setMissing(false);
       setBlocks(null);
+      setAllScopes(false);
     }
     let cancelled = false;
     setError(null);
 
     (async () => {
       try {
-        const sIx = await fetchSpecIndex(c, n);
+        const [sIx, chunkTree] = await Promise.all([
+          fetchSpecIndex(c, n),
+          fetchTree(c, n, 'chunk'),
+        ]);
         if (cancelled) return;
+        const cIx = indexTree(chunkTree);
+        setChunkIx(cIx);
         setSpecIx(sIx);
         const e = sIx.spec.byRef.get(specRef);
         if (!e) {
@@ -25639,8 +26204,29 @@ export function LabelView({ specRef }: { specRef: string }) {
         }
         setMissing(false);
         setEntry(e);
-        const list = await fetchBlocks(c, n, 'specialization', specRef);
-        if (!cancelled) setBlocks(list);
+        app.setSel(specRef);
+        const labels = [...e.path].reverse();
+        const [list, curSc] = await Promise.all([
+          fetchBlocks(c, n, 'specialization', specRef),
+          changed
+            ? fetchJSON<ScopeJSON>(
+                uri(
+                  'scope',
+                  c,
+                  n,
+                  cIx.mod.get(key(resolveActiveScope(cIx, latestScopeRef.current))) || chunkTree.ref,
+                ),
+              ).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        if (cancelled) return;
+        setBlocks(list);
+        if (changed && curSc) {
+          const visible = (curSc.visibleSpecs || []).some((s) => s.ref === specRef);
+          if (!visible && labels.length > 0) {
+            app.setScope(asLabel(labels[0]).mod);
+          }
+        }
       } catch (err) {
         if (!cancelled) setError(err instanceof Error ? err.message : String(err));
       }
@@ -25655,6 +26241,16 @@ export function LabelView({ specRef }: { specRef: string }) {
   if (!entry) return <p class="note">Loading…</p>;
 
   const labels = [...entry.path].reverse();
+  const activeScope = resolveActiveScope(chunkIx, app.scope);
+  const scopedBlocks =
+    blocks && chunkIx
+      ? blocks.filter((j) =>
+          inScope(parseScopeStr(j.module), j.exported, activeScope, chunkIx.modExp),
+        )
+      : blocks;
+  const outsideCount =
+    blocks && scopedBlocks ? blocks.length - scopedBlocks.length : 0;
+  const shownBlocks = allScopes ? blocks : scopedBlocks;
 
   return (
     <>
@@ -25664,22 +26260,41 @@ export function LabelView({ specRef }: { specRef: string }) {
         description={entry.description}
       />
       <h2>Blocks written under exactly this label path</h2>
+      {outsideCount > 0 ? (
+        <div class="chip-bar">
+          <button
+            type="button"
+            class={!allScopes ? 'on' : ''}
+            onClick={() => setAllScopes(false)}
+          >
+            In scope {formatScope(activeScope)} ({scopedBlocks?.length || 0})
+          </button>
+          <button
+            type="button"
+            class={allScopes ? 'on' : ''}
+            onClick={() => setAllScopes(true)}
+          >
+            All scopes ({blocks?.length || 0})
+          </button>
+        </div>
+      ) : null}
       {error ? (
         <OutputPre text={error} bad />
-      ) : blocks ? (
-        <BlockList list={blocks} specIx={specIx} labels={labels} itemRef={null} />
+      ) : shownBlocks ? (
+        <BlockList list={shownBlocks} specIx={specIx} labels={labels} itemRef={null} />
       ) : (
         <p class="note">Loading…</p>
       )}
     </>
   );
 }
-@? function-ItemView @? function-LabelView @~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-SpecIndex @~ Project@/litar-web@/Client@/type-TreeIndexEntry @.
+@? function-ItemView @? function-LabelView @~ Project@/litar-web@/Client@/function-ActionButton @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-asLabel @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchBlocks @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-inScope @~ Project@/litar-web@/Client@/function-inScopeMod @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-parseScopeStr @~ Project@/litar-web@/Client@/function-renameEntry @~ Project@/litar-web@/Client@/function-resolveActiveScope @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ScopeJSON @~ Project@/litar-web@/Client@/type-SpecIndex @~ Project@/litar-web@/Client@/type-TreeIndex @~ Project@/litar-web@/Client@/type-TreeIndexEntry @.
 
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/views/SearchAndEvalViews.tsx@=
+
+@[Project@/litar-web@/Client@/web/src/views/SearchAndEvalViews.tsx@=
 @<search and eval views@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -25695,6 +26310,7 @@ import { ctl, formatScope, parseScopeStr } from '../syntax';
 import { indexTree, key } from '../trees';
 import type { BlockJSON, ModuleListEntry, SpecIndex } from '../types';
 @~ Project@/litar-web@/Client@/function-BlockList @~ Project@/litar-web@/Client@/function-OutputPre @~ Project@/litar-web@/Client@/function-ViewTitle @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-ctl @~ Project@/litar-web@/Client@/function-fetchSpecIndex @~ Project@/litar-web@/Client@/function-fetchTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-indexTree @~ Project@/litar-web@/Client@/function-key @~ Project@/litar-web@/Client@/function-parseScopeStr @~ Project@/litar-web@/Client@/function-useApp @~ Project@/litar-web@/Client@/type-BlockJSON @~ Project@/litar-web@/Client@/type-ModuleListEntry @~ Project@/litar-web@/Client@/type-SpecIndex @.
+
 
 
 
@@ -25764,6 +26380,10 @@ export function SearchView({ text = '', scopeParam = '' }: { text?: string; scop
     };
   }, [app.c, app.n, app.rev, text, scopeParam, queryKey]);
 
+  const ro = Boolean(app.currentNode()?.readOnly);
+  const localModules = modules.filter((m) => ro || !m.fromGround);
+  const groundModules = modules.filter((m) => !ro && Boolean(m.fromGround));
+
   return (
     <>
       <ViewTitle kind="Search" path={[text || 'Blocks']} />
@@ -25783,11 +26403,20 @@ export function SearchView({ text = '', scopeParam = '' }: { text?: string; scop
           onChange={(e) => setScopeVal(e.currentTarget.value)}
         >
           <option value="">All modules</option>
-          {modules.map((m) => (
+          {localModules.map((m) => (
             <option key={m.name} value={m.name}>
               {m.name}
             </option>
           ))}
+          {groundModules.length > 0 ? (
+            <optgroup label="Ground">
+              {groundModules.map((m) => (
+                <option key={m.name} value={m.name}>
+                  {m.name}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </select>
         <input
           type="search"
@@ -25909,6 +26538,10 @@ export function EvalView({
     };
   }, [app.c, app.n, expression, scopeParam, runSeq]);
 
+  const ro = Boolean(app.currentNode()?.readOnly);
+  const localModules = modules.filter((m) => ro || !m.fromGround);
+  const groundModules = modules.filter((m) => !ro && Boolean(m.fromGround));
+
   return (
     <>
       <ViewTitle kind="Evaluate" path={['Expression']} />
@@ -25934,11 +26567,20 @@ export function EvalView({
           value={scopeVal}
           onChange={(e) => setScopeVal(e.currentTarget.value)}
         >
-          {modules.map((m) => (
+          {localModules.map((m) => (
             <option key={m.name} value={m.name}>
               {m.name}
             </option>
           ))}
+          {groundModules.length > 0 ? (
+            <optgroup label="Ground">
+              {groundModules.map((m) => (
+                <option key={m.name} value={m.name}>
+                  {m.name}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
         </select>
         <input
           spellcheck={false}
@@ -25967,7 +26609,8 @@ export function EvalView({
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/views/ToolsView.tsx@=
+
+@[Project@/litar-web@/Client@/web/src/views/ToolsView.tsx@=
 @<tools view@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -26148,7 +26791,7 @@ export function ToolsView({ name, hint }: { name?: string; hint?: string }) {
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/App.tsx@=
+@[Project@/litar-web@/Client@/web/src/App.tsx@=
 @<app@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -26179,6 +26822,7 @@ import { OverviewView } from './views/OverviewView';
 import { EvalView, SearchView } from './views/SearchAndEvalViews';
 import { ToolsView } from './views/ToolsView';
 @~ Project@/litar-web@/Client@/function-ChunkView @~ Project@/litar-web@/Client@/function-DialogHost @~ Project@/litar-web@/Client@/function-EvalView @~ Project@/litar-web@/Client@/function-FileView @~ Project@/litar-web@/Client@/function-ItemView @~ Project@/litar-web@/Client@/function-LabelView @~ Project@/litar-web@/Client@/function-ModuleView @~ Project@/litar-web@/Client@/function-Navigator @~ Project@/litar-web@/Client@/function-OverviewView @~ Project@/litar-web@/Client@/function-SearchView @~ Project@/litar-web@/Client@/function-ToastHost @~ Project@/litar-web@/Client@/function-ToolsView @~ Project@/litar-web@/Client@/function-callTool @~ Project@/litar-web@/Client@/function-clearResourceCache @~ Project@/litar-web@/Client@/function-fetchJSON @~ Project@/litar-web@/Client@/function-fetchResource @~ Project@/litar-web@/Client@/function-flattenNodeTree @~ Project@/litar-web@/Client@/function-formatScope @~ Project@/litar-web@/Client@/function-here @~ Project@/litar-web@/Client@/function-pushToast @~ Project@/litar-web@/Client@/function-uri @~ Project@/litar-web@/Client@/type-CompositionSummary @~ Project@/litar-web@/Client@/type-FlatNode @~ Project@/litar-web@/Client@/type-TreeNode @~ Project@/litar-web@/Client@/variable-AppContext @.
+
 
 
 
@@ -26232,7 +26876,7 @@ export function App() {
 
   useEffect(() => {
     setNavOpen(false);
-    if (!view || view === 'node' || view === 'eval' || view === 'tools' || view === 'search' || view === 'label') {
+    if (!view || view === 'node' || view === 'eval' || view === 'tools' || view === 'search') {
       setSel(null);
     }
     if (view === 'search') setSearchText(args[0] || '');
@@ -26379,6 +27023,7 @@ export function App() {
       sel,
       scope,
       rev,
+      setSel,
       selectInTree,
       setScope,
       here,
@@ -26561,7 +27206,8 @@ export function App() {
 
 
 
-@[Project@/litar-web@/Client@/litar-web/web/src/main.tsx@=
+
+@[Project@/litar-web@/Client@/web/src/main.tsx@=
 @<main@:Language@/TypeScript@/File@/file@>
 @.
 
@@ -26794,15 +27440,16 @@ Styles for the multi-lens sidebar, collapsible ground group, node overview dashb
 
 
 
+
 The page is compiled from the Preact and TypeScript client into one self-contained HTML file
 and embedded beside the program, so the command is one file to install.
-@[Project@/litar-web@/litar-web/cmd/litar-web/index.html@=
+@[Project@/litar-web@/cmd/litar-web/index.html@=
 @<.@/Client@/bundled page@>
-@
+@.
 
 Bundle the Preact and TypeScript client into one self-contained HTML document via Vite.
 @<Project@/litar-web@/Client@/bundled page@=
-@<@|web app@:Framework@/Preact@/bundle single-file page@+litar-web/web@>
+@<@|web app@:Framework@/Preact@/bundle single-file page@+web@>
 @
 
 
@@ -26889,7 +27536,7 @@ Bundle the Preact and TypeScript client into one self-contained HTML document vi
 
 
 The direct requirements of litar. go.mod and go.sum live in the directory mod of the
-composition, mapped at litar/mod; Project@@/litar@@/Build@@/module file report brings them in
+composition, mapped at mod; Project@@/litar@@/Build@@/module file report brings them in
 step with this chunk and adds the indirect requirements.
 @<Project@/litar@/litar@:Language@/Go@/Module@/requirements@=
 	github.com/google/jsonschema-go v0.4.3
@@ -26899,10 +27546,8 @@ step with this chunk and adds the indirect requirements.
 The module path is litar, so the internal package reads litar/internal/litar in import paths.
 @<Project@/litar@/litar@:Language@/Go@/Module@/Meta@/module path@=litar@
 @<Project@/litar@/litar@:Language@/Go@/Module@/Meta@/go version@=1.25.0@
-The litar Go module lives in the project's home directory, litar.
-@<Project@/litar@/litar@:Language@/Go@/Module@/Meta@/module directory@=litar@
 The direct requirements of litar-web. go.mod and go.sum live in litar-web/mod of the
-composition, mapped at litar-web/mod; litar-web speaks to litar exclusively as an MCP
+composition, mapped at mod; litar-web speaks to litar exclusively as an MCP
 subprocess over stdio, so it depends only on the MCP Go SDK.
 @<Project@/litar-web@/go module@:Language@/Go@/Module@/requirements@=
 	github.com/modelcontextprotocol/go-sdk v1.8.0
@@ -26910,8 +27555,6 @@ subprocess over stdio, so it depends only on the MCP Go SDK.
 The module path of the standalone litar-web project.
 @<Project@/litar-web@/go module@:Language@/Go@/Module@/Meta@/module path@=litar-web@
 @<Project@/litar-web@/go module@:Language@/Go@/Module@/Meta@/go version@=1.25.0@
-The litar-web Go module lives in its own home directory, litar-web.
-@<Project@/litar-web@/go module@:Language@/Go@/Module@/Meta@/module directory@=litar-web@
 What litar-web is: a standalone browser interface that drives litar exclusively through its MCP server.
 @<Project@/litar-web@/overview@=
 litar-web is an independent project from litar: it spawns litar -a as a subprocess, connects over stdio with the MCP client SDK, and exposes the server's resources and tools over a guarded loopback HTTP server embedding a single-file Preact and TypeScript application bundled by Vite under Project@@/litar-web@@/Client.
@@ -26919,4 +27562,135 @@ litar-web is an independent project from litar: it spawns litar -a as a subproce
 Two decoupled projects share this composition: the core litar tool and the litar-web browser interface.
 @<Project@/overview@=
 Project@@/litar implements the pure-Go archive evaluator, CLI, FUSE filter views, and stdio MCP server (synced to src/ for bootstrapping). Project@@/litar-web is a separate Go and Preact/TypeScript project that drives any litar binary over MCP without sharing Go packages or build prerequisites.
-@
+@.
+
+
+
+
+Collect all inferred and referenced specialization chains visible in Scope(mod) (optionally restricted to only's base chunk).
+@<Project@/litar@/Composition@/scope@:Project@/litar@/litar@:Language@/Go@/File@/methods@+
+func (na *nodeAnalysis) specializationChainsInScope(mod ModulePath, only *ChunkRef) [][]Label {
+	s := na.scopeFor(mod)
+	var chains [][]Label
+	note := func(chain []Label, base BaseChunk) {
+		if len(chain) == 0 {
+			return
+		}
+		if only == nil || baseChunksEqual(base, only.base()) {
+			chains = append(chains, chain)
+		}
+	}
+	for _, ent := range s.sortedEntries() {
+		note(ent.chain, ent.base)
+	}
+	for _, idx := range s.blockIdxs {
+		b := na.chain[idx]
+		if b.isMeta() {
+			continue
+		}
+		note(na.headerChain(idx), b.Ref.base())
+		if isModuleAncestorOrSelf(b.Module(), mod) {
+			bs := na.scopeFor(b.Module())
+			b.forEachUse(func(u ChunkRef, _, _, _ bool) {
+				note(bs.resolveUseOrRaw(u), u.base())
+			})
+		}
+	}
+	return chains
+}
+
+@? method-litar.nodeAnalysis.specializationChainsInScope @~ ..@/Syntax@/function-litar.baseChunksEqual @~ ..@/Syntax@/function-litar.isModuleAncestorOrSelf @~ ..@/Syntax@/method-litar.Block.Module @~ ..@/Syntax@/method-litar.Block.forEachUse @~ ..@/Syntax@/method-litar.Block.isMeta @~ ..@/Syntax@/method-litar.ChunkRef.base @~ .@/method-litar.nodeAnalysis.headerChain @~ .@/method-litar.nodeAnalysis.scopeFor @~ .@/method-litar.scopeState.resolveUseOrRaw @~ .@/method-litar.scopeState.sortedEntries @~ ..@/Syntax@/type-litar.BaseChunk @~ ..@/Syntax@/type-litar.ChunkRef @~ ..@/Syntax@/type-litar.Label @~ ..@/Syntax@/type-litar.ModulePath @~ .@/type-litar.nodeAnalysis @
+Collect all specialization label suffixes visible in Scope(mod), marking chains that come solely from ground blocks.
+@<Project@/litar@/MCP@/collect visible specialization labels of 'mod' from 'na'@=
+groundLabels := map[string]bool{}
+localDirectSpecs := map[string]bool{}
+if groundBlocks > 0 {
+	for i := 0; i < groundBlocks && i < len(na.chain); i++ {
+		if na.isOverridden(i) || na.chain[i].isMeta() {
+			continue
+		}
+		b := na.chain[i]
+		for _, l := range na.headerChain(i) {
+			groundLabels[l.key()] = true
+		}
+		gs := na.scopeFor(b.Module())
+		b.forEachUse(func(u ChunkRef, _, _, _ bool) {
+			for _, l := range gs.resolveUseOrRaw(u) {
+				groundLabels[l.key()] = true
+			}
+		})
+	}
+	for _, idx := range s.blockIdxs {
+		if idx < groundBlocks || na.chain[idx].isMeta() {
+			continue
+		}
+		b := na.chain[idx]
+		if h := na.headerChain(idx); len(h) > 0 {
+			localDirectSpecs[labelsRefOf(h)] = true
+		}
+		if isModuleAncestorOrSelf(b.Module(), mod) {
+			bs := na.scopeFor(b.Module())
+			b.forEachUse(func(u ChunkRef, _, _, _ bool) {
+				if uch := bs.resolveUseOrRaw(u); len(uch) > 0 {
+					localDirectSpecs[labelsRefOf(uch)] = true
+				}
+			})
+		}
+	}
+}
+isGroundSpec := func(sub []Label, ref string) bool {
+	if groundBlocks <= 0 || localDirectSpecs[ref] {
+		return false
+	}
+	for _, l := range sub {
+		if !groundLabels[l.key()] {
+			return false
+		}
+	}
+	return true
+}
+seenVisSpecs := map[string]bool{}
+visibleSpecs := []specEntryJSON{}
+for _, ch := range na.specializationChainsInScope(mod, nil) {
+	for j := 0; j < len(ch); j++ {
+		sub := ch[j:]
+		r := labelsRefOf(sub)
+		if seenVisSpecs[r] {
+			continue
+		}
+		seenVisSpecs[r] = true
+		visibleSpecs = append(visibleSpecs, specEntryJSON{
+			Labels:     labelStrings(sub),
+			Text:       formatLabelChain(sub),
+			Ref:        r,
+			FromGround: isGroundSpec(sub, r),
+		})
+	}
+}
+slices.SortFunc(visibleSpecs, func(a, b specEntryJSON) int {
+	if c := cmp.Compare(len(a.Labels), len(b.Labels)); c != 0 {
+		return c
+	}
+	return cmp.Compare(a.Text, b.Text)
+})
+@~ .@/function-litar.formatLabelChain @~ ..@/Syntax@/function-litar.isModuleAncestorOrSelf @~ .@/function-litar.labelStrings @~ .@/function-litar.labelsRefOf @~ ..@/Syntax@/method-litar.Block.Module @~ ..@/Syntax@/method-litar.Block.forEachUse @~ ..@/Syntax@/method-litar.Block.isMeta @~ ..@/Syntax@/method-litar.Label.key @~ ..@/Composition@/method-litar.nodeAnalysis.headerChain @~ ..@/Composition@/method-litar.nodeAnalysis.isOverridden @~ ..@/Composition@/method-litar.nodeAnalysis.scopeFor @~ ..@/Composition@/method-litar.nodeAnalysis.specializationChainsInScope @~ ..@/Composition@/method-litar.scopeState.resolveUseOrRaw @~ ..@/Syntax@/type-litar.ChunkRef @~ ..@/Syntax@/type-litar.Label @~ .@/type-litar.specEntryJSON @.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

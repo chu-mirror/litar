@@ -41,24 +41,24 @@ only `github.com/modelcontextprotocol/go-sdk`) and Preact/TypeScript/Vite client
 At the repository root, the `Makefile` evaluates the node `Litar Build` (`litar/build.la`),
 based on the node `Litar`:
 
-- `make litar` evaluates `Project@/litar@/Build@/commands` (`@+litar/cmd@+litar/internal@+litar/mod@+litar/bin`),
-  compiling `bin/litar` via the writable mapped directory `Project@/litar@/litar/bin/`.
-- `make litar-web` evaluates `Project@/litar-web@/Build@/commands` (`@+litar-web/cmd@+litar-web/mod@+litar-web/bin`),
-  bundling the Preact client into `litar-web/cmd/litar-web/index.html` and compiling `bin/litar-web`
-  via `Project@/litar-web@/litar-web/bin/` (`make` runs both `litar` and `litar-web`).
-- `make sync` evaluates `Project@/litar@/Build@/source files` (`@+litar/cmd@+litar/internal@+litar/mod@+litar/src`),
+- `make litar` evaluates `.@/commands` in `-s 'Project@/litar@/Build'` (`@+cmd@+internal@+mod@+bin`),
+  compiling `bin/litar` via the writable mapped directory `Project@/litar@/bin/`.
+- `make litar-web` evaluates `.@/commands` in `-s 'Project@/litar-web@/Build'` (`@+cmd@+mod@+bin`),
+  bundling the Preact client into `cmd/litar-web/index.html` and compiling `bin/litar-web`
+  via `Project@/litar-web@/bin/` (`make` runs both `litar` and `litar-web`).
+- `make sync` evaluates `.@/source files` in `-s 'Project@/litar@/Build'` (`@+cmd@+internal@+mod@+src`),
   writing the 15 production Go files of `litar` plus `go.mod` and `go.sum` into `src/`. Because unit
   test files (`*_test.go`), `testdata` mappings, and acceptance fixtures live in `Project@/litar@/Tests`
   as un-exported (`@.`) entries, they are outside `Scope(Project@/litar@/Build)` and excluded automatically.
-- `make mod` evaluates `Project@/litar@/Build@/module file report` to update `litar/mod/go.mod` and
-  `litar/mod/go.sum`; `make mod-web` evaluates `Project@/litar-web@/Build@/module file report` to update
-  `litar/litar-web/mod/go.mod` and `litar/litar-web/mod/go.sum`; `make lock-web` updates
-  `litar/litar-web/lock/pnpm-lock.yaml`.
-- `make test-litar` evaluates `Project@/litar@/Tests@/go test report` in `-s 'Project@/litar@/Tests'`
+- `make mod` evaluates `.@/module file report` in `-s 'Project@/litar@/Build'` to update `litar/mod/go.mod`
+  and `litar/mod/go.sum`; `make mod-web` evaluates `.@/module file report` in `-s 'Project@/litar-web@/Build'`
+  to update `litar/litar-web/mod/go.mod` and `litar/litar-web/mod/go.sum`; `make lock-web` updates
+  `litar/litar-web/lock/pnpm-lock.yaml` in `-s 'Project@/litar-web@/Client'`.
+- `make test-litar` evaluates `.@/go test report` in `-s 'Project@/litar@/Tests'`
   (running `go test ./...` in `Scope(Project@/litar@/Tests)` where `*_test.go` and mapped
-  `testdata/` are visible) followed by `Project@/litar@/Tests@/acceptance report`.
-- `make test-web` evaluates `Project@/litar-web@/Client@/typecheck report` and
-  `Project@/litar-web@/Tests@/go check report` (`make test` runs both `test-litar` and `test-web`).
+  `testdata/` are visible) followed by `.@/acceptance report`.
+- `make test-web` evaluates `.@/typecheck report` in `-s 'Project@/litar-web@/Client'` and
+  `.@/go check report` in `-s 'Project@/litar-web@/Tests'` (`make test` runs both `test-litar` and `test-web`).
 
 # Data and parsing
 
@@ -168,7 +168,7 @@ Usage: litar [-a] [-f ARCHIVE] [-s MODULE] [-l CHUNK_REFERENCE] [-e CHUNK_REFERE
 | `blocks://refer/{composition}/{node}/{item}` | `application/json` | non-overridden blocks carrying that item (`-r`) |
 | `blocks://define/{composition}/{node}/{item}` | `application/json` | non-overridden blocks defining that item (`@?`) |
 | `blocks://specialization/{composition}/{node}/{labels}` | `application/json` | non-overridden blocks whose resolved header chain equals that label path |
-| `scope://{composition}/{node}/{module}` | `application/json` | module `.meta` (`description`, `exported`), block counts, direct submodules (with ground provenance and subtree block/item counts), mappings, own chunks (including private `@.` chunks), own specialization units, defined items (with summaries), and visible files/chunks/items |
+| `scope://{composition}/{node}/{module}` | `application/json` | module `.meta` (`description`, `exported`), block counts, direct submodules (with ground provenance and subtree block/item counts), mappings, own chunks (including private `@.` chunks), own specialization labels, defined items (with summaries), and visible files/chunks/items/specs (with ground provenance) |
 | `specializations://{composition}/{node}/{chunk}` | `application/json` | chunk metadata (`kind`, `exported`, `module`) and resolved specialization chains (including unexported chunks) |
 | `file://{composition}/{node}/{path}` | `text/plain` or `application/octet-stream` | evaluated bytes of that file (accepts legacy file refs, modularized archive file chunk refs, and mapping refs) |
 

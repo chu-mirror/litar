@@ -8,25 +8,23 @@
             "description": "Two decoupled projects: Project@/litar (archive parser, scope analyzer, composer, evaluator, filters, CLI, FUSE view, MCP server, and unit tests) and Project@/litar-web (HTTP-to-MCP server and Preact client).",
             "mappings": [
                 {
-                    "path": "Project@/litar@/Tests@/litar/internal/litar/testdata/examples/",
+                    "path": "Project@/litar@/Tests@/internal/litar/testdata/examples/",
                     "origin": "../examples"
                 },
                 {
-                    "path": "Project@/litar@/Tests@/litar/internal/litar/testdata/grounds/standard/",
+                    "path": "Project@/litar@/Tests@/internal/litar/testdata/grounds/standard/",
                     "origin": "../standard"
                 },
                 {
-                    "path": "Project@/litar@/litar/mod/",
-                    "origin": "mod",
-                    "exported": true
+                    "path": "Project@/litar@/mod/",
+                    "origin": "mod"
                 },
                 {
-                    "path": "Project@/litar-web@/litar-web/mod/",
-                    "origin": "litar-web/mod",
-                    "exported": true
+                    "path": "Project@/litar-web@/mod/",
+                    "origin": "litar-web/mod"
                 },
                 {
-                    "path": "Project@/litar-web@/Client@/litar-web/web/lock/",
+                    "path": "Project@/litar-web@/Client@/web/lock/",
                     "origin": "litar-web/lock"
                 }
             ],
@@ -40,15 +38,15 @@
             "description": "Map the build directories of the repository, compile litar and litar-web, sync src for bootstrapping litar, and run the tests of both projects.",
             "mappings": [
                 {
-                    "path": "Project@/litar@/litar/bin/",
+                    "path": "Project@/litar@/bin/",
                     "origin": "../bin"
                 },
                 {
-                    "path": "Project@/litar@/Build@/litar/src/",
+                    "path": "Project@/litar@/Build@/src/",
                     "origin": "../src"
                 },
                 {
-                    "path": "Project@/litar-web@/litar-web/bin/",
+                    "path": "Project@/litar-web@/bin/",
                     "origin": "../bin"
                 }
             ],

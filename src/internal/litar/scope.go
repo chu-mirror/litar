@@ -1543,6 +1543,36 @@ func (na *nodeAnalysis) collectFiles() nodeFileIndex {
 	return ix
 }
 
+func (na *nodeAnalysis) specializationChainsInScope(mod ModulePath, only *ChunkRef) [][]Label {
+	s := na.scopeFor(mod)
+	var chains [][]Label
+	note := func(chain []Label, base BaseChunk) {
+		if len(chain) == 0 {
+			return
+		}
+		if only == nil || baseChunksEqual(base, only.base()) {
+			chains = append(chains, chain)
+		}
+	}
+	for _, ent := range s.sortedEntries() {
+		note(ent.chain, ent.base)
+	}
+	for _, idx := range s.blockIdxs {
+		b := na.chain[idx]
+		if b.isMeta() {
+			continue
+		}
+		note(na.headerChain(idx), b.Ref.base())
+		if isModuleAncestorOrSelf(b.Module(), mod) {
+			bs := na.scopeFor(b.Module())
+			b.forEachUse(func(u ChunkRef, _, _, _ bool) {
+				note(bs.resolveUseOrRaw(u), u.base())
+			})
+		}
+	}
+	return chains
+}
+
 func fileResolvedChunk(mod ModulePath, path Name) resolvedChunk {
 	return resolvedChunk{base: BaseChunk{Module: mod, Chunk: path}}
 }

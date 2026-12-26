@@ -93,38 +93,38 @@ $(abspath $(BOOT)): $(BOOT_SOURCES)
 litar: $(BIN)/litar
 
 $(BIN)/litar: $(LITAR_DEPS) $(EVALUATOR)
-	$(EVAL) -p 'Project@/litar@/Build@/commands'
+	$(EVAL) -s 'Project@/litar@/Build' -p '.@/commands'
 	@touch $@
 
 litar-web: $(BIN)/litar-web
 
 $(BIN)/litar-web: $(WEB_DEPS) $(EVALUATOR)
-	$(EVAL) -p 'Project@/litar-web@/Build@/commands'
+	$(EVAL) -s 'Project@/litar-web@/Build' -p '.@/commands'
 	@touch $@
 
 sync: $(EVALUATOR)
-	$(EVAL) -p 'Project@/litar@/Build@/source files'
+	$(EVAL) -s 'Project@/litar@/Build' -p '.@/source files'
 
 mod: $(EVALUATOR)
-	$(EVAL) -p 'Project@/litar@/Build@/module file report'
+	$(EVAL) -s 'Project@/litar@/Build' -p '.@/module file report'
 
 mod-web: $(EVALUATOR)
-	$(EVAL) -p 'Project@/litar-web@/Build@/module file report'
+	$(EVAL) -s 'Project@/litar-web@/Build' -p '.@/module file report'
 
 lock-web: $(EVALUATOR)
-	$(EVAL) -s 'Project@/litar-web@/Client' -p 'Project@/litar-web@/Client@/lock file report'
+	$(EVAL) -s 'Project@/litar-web@/Client' -p '.@/lock file report'
 
 lock: lock-web
 
 test: test-litar test-web
 
 test-litar: $(BIN)/litar
-	$(EVAL) -s 'Project@/litar@/Tests' -p 'Project@/litar@/Tests@/go test report'
-	$(EVAL) -s 'Project@/litar@/Tests' -p 'Project@/litar@/Tests@/acceptance report'
+	$(EVAL) -s 'Project@/litar@/Tests' -p '.@/go test report'
+	$(EVAL) -s 'Project@/litar@/Tests' -p '.@/acceptance report'
 
 test-web: $(EVALUATOR)
-	$(EVAL) -s 'Project@/litar-web@/Client' -p 'Project@/litar-web@/Client@/typecheck report'
-	$(EVAL) -s 'Project@/litar-web@/Tests' -p 'Project@/litar-web@/Tests@/go check report'
+	$(EVAL) -s 'Project@/litar-web@/Client' -p '.@/typecheck report'
+	$(EVAL) -s 'Project@/litar-web@/Tests' -p '.@/go check report'
 
 web:
 	@test -x $(BIN)/litar || { echo "$(BIN)/litar is missing; run make first" >&2; exit 1; }

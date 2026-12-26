@@ -252,6 +252,7 @@ type scopeFileJSON struct {
 	Kind       string `json:"kind"`
 	Dir        bool   `json:"dir,omitempty"`
 	Executable bool   `json:"executable,omitempty"`
+	FromGround bool   `json:"fromGround,omitempty"`
 	ReadOnly   bool   `json:"readOnly,omitempty"`
 	Ref        string `json:"ref"`
 }
@@ -271,6 +272,7 @@ type scopeItemJSON struct {
 	Full        string `json:"full"`
 	Ref         string `json:"ref"`
 	Description string `json:"description,omitempty"`
+	FromGround  bool   `json:"fromGround,omitempty"`
 }
 
 type scopeJSON struct {
@@ -288,12 +290,14 @@ type scopeJSON struct {
 	VisibleFiles      []scopeFileJSON    `json:"visibleFiles"`
 	VisibleChunks     []scopeChunkJSON   `json:"visibleChunks"`
 	VisibleItems      []scopeItemJSON    `json:"visibleItems"`
+	VisibleSpecs      []specEntryJSON    `json:"visibleSpecs"`
 }
 
 type specEntryJSON struct {
-	Labels []string `json:"labels"`
-	Text   string   `json:"text"`
-	Ref    string   `json:"ref"`
+	Labels     []string `json:"labels"`
+	Text       string   `json:"text"`
+	Ref        string   `json:"ref"`
+	FromGround bool     `json:"fromGround,omitempty"`
 }
 
 type chunkInfoJSON struct {
@@ -1940,12 +1944,17 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 
 	subItemCount := map[string]int{}
 	seenDefItem := map[string]bool{}
+	itemHasLocalDef := map[string]bool{}
 	for i, b := range na.chain {
 		if na.isOverridden(i) {
 			continue
 		}
+		isLocal := i >= groundBlocks
 		for _, def := range b.Defines {
 			dk := def.key()
+			if isLocal {
+				itemHasLocalDef[dk] = true
+			}
 			if seenDefItem[dk] {
 				continue
 			}
@@ -2096,6 +2105,77 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 		}
 		return cmp.Compare(a.Text, b.Text)
 	})
+	groundLabels := map[string]bool{}
+	localDirectSpecs := map[string]bool{}
+	if groundBlocks > 0 {
+		for i := 0; i < groundBlocks && i < len(na.chain); i++ {
+			if na.isOverridden(i) || na.chain[i].isMeta() {
+				continue
+			}
+			b := na.chain[i]
+			for _, l := range na.headerChain(i) {
+				groundLabels[l.key()] = true
+			}
+			gs := na.scopeFor(b.Module())
+			b.forEachUse(func(u ChunkRef, _, _, _ bool) {
+				for _, l := range gs.resolveUseOrRaw(u) {
+					groundLabels[l.key()] = true
+				}
+			})
+		}
+		for _, idx := range s.blockIdxs {
+			if idx < groundBlocks || na.chain[idx].isMeta() {
+				continue
+			}
+			b := na.chain[idx]
+			if h := na.headerChain(idx); len(h) > 0 {
+				localDirectSpecs[labelsRefOf(h)] = true
+			}
+			if isModuleAncestorOrSelf(b.Module(), mod) {
+				bs := na.scopeFor(b.Module())
+				b.forEachUse(func(u ChunkRef, _, _, _ bool) {
+					if uch := bs.resolveUseOrRaw(u); len(uch) > 0 {
+						localDirectSpecs[labelsRefOf(uch)] = true
+					}
+				})
+			}
+		}
+	}
+	isGroundSpec := func(sub []Label, ref string) bool {
+		if groundBlocks <= 0 || localDirectSpecs[ref] {
+			return false
+		}
+		for _, l := range sub {
+			if !groundLabels[l.key()] {
+				return false
+			}
+		}
+		return true
+	}
+	seenVisSpecs := map[string]bool{}
+	visibleSpecs := []specEntryJSON{}
+	for _, ch := range na.specializationChainsInScope(mod, nil) {
+		for j := 0; j < len(ch); j++ {
+			sub := ch[j:]
+			r := labelsRefOf(sub)
+			if seenVisSpecs[r] {
+				continue
+			}
+			seenVisSpecs[r] = true
+			visibleSpecs = append(visibleSpecs, specEntryJSON{
+				Labels:     labelStrings(sub),
+				Text:       formatLabelChain(sub),
+				Ref:        r,
+				FromGround: isGroundSpec(sub, r),
+			})
+		}
+	}
+	slices.SortFunc(visibleSpecs, func(a, b specEntryJSON) int {
+		if c := cmp.Compare(len(a.Labels), len(b.Labels)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Text, b.Text)
+	})
 
 	sfiles := append([]scopeFile(nil), s.files...)
 	slices.SortFunc(sfiles, func(a, b scopeFile) int {
@@ -2109,13 +2189,15 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 			kind = "mapping"
 			ref = mappingRef(sf.module, sf.path)
 		}
+		fromGround := sf.readOnly || (!sf.isMapping() && sf.blockIdx < groundBlocks)
 		visibleFiles[i] = scopeFileJSON{
 			Path:       sf.path,
 			Module:     formatModule(sf.module),
 			Kind:       kind,
 			Dir:        sf.isDir(),
 			Executable: sf.executable && sf.archive,
-			ReadOnly:   sf.readOnly,
+			FromGround: fromGround,
+			ReadOnly:   sf.readOnly || fromGround,
 			Ref:        ref,
 		}
 	}
@@ -2153,6 +2235,7 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 			Full:        formatItem(it),
 			Ref:         itemRefOf(it),
 			Description: itemDescs[it.key()],
+			FromGround:  groundBlocks > 0 && !itemHasLocalDef[it.key()],
 		}
 	}
 	slices.SortFunc(ownIts, func(a, b Item) int {
@@ -2169,6 +2252,7 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 			Full:        formatItem(it),
 			Ref:         itemRefOf(it),
 			Description: itemDescs[it.key()],
+			FromGround:  groundBlocks > 0 && !itemHasLocalDef[it.key()],
 		}
 	}
 
@@ -2188,6 +2272,7 @@ func buildScopeJSON(w *World, node *Node, na *nodeAnalysis, mod ModulePath) scop
 		VisibleFiles:      visibleFiles,
 		VisibleChunks:     visibleChunks,
 		VisibleItems:      visibleItems,
+		VisibleSpecs:      visibleSpecs,
 	}
 }
 

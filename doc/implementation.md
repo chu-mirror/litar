@@ -8,11 +8,9 @@ See [syntax.md](syntax.md) for the archive language and `composer.json` specific
 # Layout
 
 The Go module `litar` (Go 1.25, formatted with `gofmt`) lives under `src/` and is generated
-from the composition in `litar/`:
+from `Project@/litar` in `litar/`:
 
 - `cmd/litar/main.go`: entry point that passes parsed CLI flags to `litar.Main`.
-- `cmd/litar-web/main.go`, `cmd/litar-web/index.html`: single-page browser UI for browsing and
-  editing that spawns `litar -a` and serves its MCP resources and tools over HTTP.
 - `internal/litar/`: single package containing the implementation, split by concern:
   - `types.go`: core syntax tree, modularized label/chunk/item/mapping types, and formatting helpers
   - `parse.go`: archive and command-line expression parser
@@ -35,20 +33,32 @@ External dependencies are limited to `github.com/hanwen/go-fuse/v2` (for filter 
 `github.com/modelcontextprotocol/go-sdk` (for the MCP server), and
 `github.com/google/jsonschema-go` (for MCP tool input schemas).
 
+The browser interface `litar-web` is a separate project (`Project@/litar-web`) in the same
+composition, with its own Go module (`litar-web`, managed in `litar/litar-web/mod/` and requiring
+only `github.com/modelcontextprotocol/go-sdk`) and Preact/TypeScript/Vite client under
+`Project@/litar-web@/Client` (`litar/litar-web/lock/`). It is not synced into `src/`.
+
 At the repository root, the `Makefile` evaluates the node `Litar Build` (`litar/build.la`),
 based on the node `Litar`:
 
-- `make` evaluates `Project@/litar@/Build@/commands` (`@+litar/cmd@+litar/internal@+litar/mod@+litar/bin`),
-  compiling `bin/litar` and `bin/litar-web` via the writable mapped directory `Project@/litar@/litar/bin/`.
+- `make litar` evaluates `Project@/litar@/Build@/commands` (`@+litar/cmd@+litar/internal@+litar/mod@+litar/bin`),
+  compiling `bin/litar` via the writable mapped directory `Project@/litar@/litar/bin/`.
+- `make litar-web` evaluates `Project@/litar-web@/Build@/commands` (`@+litar-web/cmd@+litar-web/mod@+litar-web/bin`),
+  bundling the Preact client into `litar-web/cmd/litar-web/index.html` and compiling `bin/litar-web`
+  via `Project@/litar-web@/litar-web/bin/` (`make` runs both `litar` and `litar-web`).
 - `make sync` evaluates `Project@/litar@/Build@/source files` (`@+litar/cmd@+litar/internal@+litar/mod@+litar/src`),
-  writing the 17 production files plus `go.mod` and `go.sum` into `src/`. Because unit test files
-  (`*_test.go`), `testdata` mappings, and acceptance fixtures live in `Project@/litar@/Tests` as
-  un-exported (`@.`) entries, they are outside `Scope(Project@/litar@/Build)` and excluded automatically.
-- `make mod` evaluates `Language@/Go@/Module@/module file report` to update `litar/mod/go.mod` and
-  `litar/mod/go.sum` from `Language@/Go@/Module@/requirements`.
-- `make test` evaluates `Project@/litar@/Tests@/go test report` in `-s 'Project@/litar@/Tests'`
+  writing the 15 production Go files of `litar` plus `go.mod` and `go.sum` into `src/`. Because unit
+  test files (`*_test.go`), `testdata` mappings, and acceptance fixtures live in `Project@/litar@/Tests`
+  as un-exported (`@.`) entries, they are outside `Scope(Project@/litar@/Build)` and excluded automatically.
+- `make mod` evaluates `Project@/litar@/Build@/module file report` to update `litar/mod/go.mod` and
+  `litar/mod/go.sum`; `make mod-web` evaluates `Project@/litar-web@/Build@/module file report` to update
+  `litar/litar-web/mod/go.mod` and `litar/litar-web/mod/go.sum`; `make lock-web` updates
+  `litar/litar-web/lock/pnpm-lock.yaml`.
+- `make test-litar` evaluates `Project@/litar@/Tests@/go test report` in `-s 'Project@/litar@/Tests'`
   (running `go test ./...` in `Scope(Project@/litar@/Tests)` where `*_test.go` and mapped
   `testdata/` are visible) followed by `Project@/litar@/Tests@/acceptance report`.
+- `make test-web` evaluates `Project@/litar-web@/Client@/typecheck report` and
+  `Project@/litar-web@/Tests@/go check report` (`make test` runs both `test-litar` and `test-web`).
 
 # Data and parsing
 
@@ -203,9 +213,11 @@ Every archive mutation compacts the edited node's `Own` blocks:
 - `standard`: one node `Standard` providing `Tool`, `Language@/C@/Module`, `Language@/C@/Project`,
   `Language@/Go@/File`, `Language@/Go@/Package`, `Language@/Go@/Module`, `Language@/Python@/File`,
   `Language@/Python@/Project`, `Language@/TypeScript@/File`, `Language@/TypeScript@/Project`,
-  `UI@/Command Line`, `Framework@/Light`, and `Framework@/Zephyr`.
+  `UI@/Command Line`, `Framework@/Light`, `Framework@/Preact`, and `Framework@/Zephyr`.
 - `litar`: grounds on `standard` and defines `Litar` (`litar.la`) and `Litar Build` (`build.la`),
-  organizing `Project@/litar` into `overview`, `concepts`, and submodules `Syntax`, `Composition`,
-  `Evaluation`, `Rewrite`, `CLI`, `MCP`, `Web`, `Tests`, and `Build`.
+  hosting two decoupled projects under `Project`: `Project@/litar` (`overview`, `concepts`, and
+  submodules `Syntax`, `Composition`, `Evaluation`, `Rewrite`, `CLI`, `MCP`, `Tests`, and `Build`)
+  and `Project@/litar-web` (`overview`, the HTTP-to-MCP command `litar-web`, and submodules `Client`,
+  `Tests`, and `Build`).
 - `examples/c`: `Program Hello` and `Test Light`.
 - `examples/go`: `Program Hello` and `Project Hello`.

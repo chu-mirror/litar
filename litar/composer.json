@@ -1,11 +1,11 @@
 {
-    "description": "The litar tool itself: the Go module and its build files, and the node that builds, syncs, and tests it.",
+    "description": "The litar tool and the standalone litar-web browser interface, with the node that builds, syncs, and tests them.",
     "ground": "standard",
     "nodes": [
         {
             "name": "Litar",
             "archive": "litar.la",
-            "description": "The litar tool: archive parser, scope analyzer, composer, evaluator, filters, CLI, FUSE view, and MCP server, with its unit tests and build files.",
+            "description": "Two decoupled projects: Project@/litar (archive parser, scope analyzer, composer, evaluator, filters, CLI, FUSE view, MCP server, and unit tests) and Project@/litar-web (HTTP-to-MCP server and Preact client).",
             "mappings": [
                 {
                     "path": "Project@/litar@/Tests@/litar/internal/litar/testdata/examples/",
@@ -19,6 +19,15 @@
                     "path": "Project@/litar@/litar/mod/",
                     "origin": "mod",
                     "exported": true
+                },
+                {
+                    "path": "Project@/litar-web@/litar-web/mod/",
+                    "origin": "litar-web/mod",
+                    "exported": true
+                },
+                {
+                    "path": "Project@/litar-web@/Client@/litar-web/web/lock/",
+                    "origin": "litar-web/lock"
                 }
             ],
             "base": [
@@ -28,7 +37,7 @@
         {
             "name": "Litar Build",
             "archive": "build.la",
-            "description": "Map the build directories of the repository, write the binaries and the source tree into them, and run the tests on them.",
+            "description": "Map the build directories of the repository, compile litar and litar-web, sync src for bootstrapping litar, and run the tests of both projects.",
             "mappings": [
                 {
                     "path": "Project@/litar@/litar/bin/",
@@ -37,6 +46,10 @@
                 {
                     "path": "Project@/litar@/Build@/litar/src/",
                     "origin": "../src"
+                },
+                {
+                    "path": "Project@/litar-web@/litar-web/bin/",
+                    "origin": "../bin"
                 }
             ],
             "base": [

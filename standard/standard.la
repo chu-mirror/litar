@@ -152,89 +152,6 @@ the labels reach every reference of the filter.
 @<Language@/TypeScript@/Project@/pnpm Command@/.meta@=
 {"description": "Run pnpm on the files of the project.", "exported": true}
 @.
-
-@<Language@/C@/Module@/include flags@=@
-
-@<Language@/C@/Module@/interface required includes@=@
-
-@<Language@/C@/Module@/exported macros@=@
-
-@<Language@/C@/Module@/exported data type declarations@=@
-
-@<Language@/C@/Module@/exported data types@=@
-
-@<Language@/C@/Module@/exported static inline functions@=@
-
-@<Language@/C@/Module@/global variables@=@
-
-@<Language@/C@/Module@/functions@=@
-
-@<Language@/C@/Module@/Interface@/-I flags@=@
-
-@<Language@/Go@/File@/build constraints@=@
-
-@<Language@/Go@/File@/constants@=@
-
-@<Language@/Go@/File@/variables@=@
-
-@<Language@/Go@/File@/types@=@
-
-@<Language@/Go@/File@/methods@=@
-
-@<Language@/Go@/File@/functions@=@
-
-@<Language@/Go@/File@/import paths@=@
-
-@<Language@/Go@/File@/Meta@/package comment@=@
-
-@<Language@/Go@/Module@/requirements@=@
-
-@<Language@/Python@/File@/shebang@=@
-
-@<Language@/Python@/File@/module docstring@=@
-
-@<Language@/Python@/File@/future imports@=@
-
-@<Language@/Python@/File@/imports@=@
-
-@<Language@/Python@/File@/constants@=@
-
-@<Language@/Python@/File@/variables@=@
-
-@<Language@/Python@/File@/classes@=@
-
-@<Language@/Python@/File@/functions@=@
-
-@<Language@/Python@/File@/main@=@
-
-@<Language@/TypeScript@/File@/shebang@=@
-
-@<Language@/TypeScript@/File@/file comment@=@
-
-@<Language@/TypeScript@/File@/imports@=@
-
-@<Language@/TypeScript@/File@/types@=@
-
-@<Language@/TypeScript@/File@/constants@=@
-
-@<Language@/TypeScript@/File@/variables@=@
-
-@<Language@/TypeScript@/File@/classes@=@
-
-@<Language@/TypeScript@/File@/functions@=@
-
-@<Language@/TypeScript@/File@/exports@=@
-
-@<Language@/TypeScript@/File@/main@=@
-
-@<Language@/TypeScript@/Project@/project directory@=.@
-
-@<Language@/TypeScript@/Project@/environment directory@=.pnpm-env@
-
-@<Language@/TypeScript@/Project@/pnpm Command@/pnpm command settings@=@
-
-@<UI@/Command Line@/Test@/environment@=@
-
 @<Language@/C@/Module@/Interface@/extract function declarations@=
 #!/bin/sh
 cproto -s
@@ -243,6 +160,8 @@ cproto -s
 @<Language@/C@/Module@/Interface@/extract global declarations@=#!/bin/sh
 cproto -v -e @!@<Language@/C@/Module@/Interface@/-I flags@>
 @
+
+@<Language@/C@/Module@/Interface@/-I flags@=@
 Prefers clang-format-19 when available and falls back to clang-format,
 reading formatting rules from the view's .clang-format file.
 @<Language@/C@/Module@/Format@/format C code@=#!/bin/sh
@@ -272,6 +191,9 @@ The empty line before the filter leaves that line break in the content.
 @!@<.@/functions@>
 
 @|Language@/C@/Module@/Format@/format C code@+.clang-format@
+
+
+@<Language@/C@/Module@/include flags@=@
 @<Language@/C@/Module@/includes@+
 @<.@/interface required includes@>
 @
@@ -438,6 +360,18 @@ so a file block may close on the line after its reference.
 @!@<.@/functions@>
 @|Language@/Go@/File@/Format@/format Go code@
 
+@<Language@/Go@/File@/build constraints@=@
+
+@<Language@/Go@/File@/constants@=@
+
+@<Language@/Go@/File@/variables@=@
+
+@<Language@/Go@/File@/types@=@
+
+@<Language@/Go@/File@/methods@=@
+
+@<Language@/Go@/File@/functions@=@
+
 go doc attaches the comment that ends immediately above the package clause.
 Leave no blank line between that comment and the clause.
 @<Language@/Go@/File@/Header@/package clause@=
@@ -445,8 +379,14 @@ Leave no blank line between that comment and the clause.
 package @<..@/Meta@/package name@>
 @
 
+@<Language@/Go@/File@/Meta@/package comment@=@
+
 @<command@:Language@/Go@/File@/variables@+
 @<@/command@:UI@/Command Line@/Go@/command variables@>
+@
+
+@<command@:Language@/Go@/File@/functions@+
+@<@/command@:Language@/Go@/File@/command main@>
 @
 
 @<Language@/Go@/File@/command main@=
@@ -454,10 +394,6 @@ func main() {
     @<UI@/Command Line@/Go@/parse command line arguments@>
     @!@<.@/main body@>
 }
-@
-
-@<command@:Language@/Go@/File@/functions@+
-@<@/command@:Language@/Go@/File@/command main@>
 @
 Help that is asked for goes to stdout and exits 0;
 a parse error goes to stderr, followed by the usage, and exits 2.
@@ -526,6 +462,8 @@ command=$PWD/@!@<.@/command@>
 @<.@/Runner@/run the script on stdin@>
 finish
 @
+
+@<UI@/Command Line@/Test@/environment@=@
 The work directory is outside the view, because the view only shows files of the composition.
 @<UI@/Command Line@/Test@/Runner@/state of the case@=
 name=unnamed
@@ -830,6 +768,8 @@ The paths are written unindented, one on a line; gofmt indents them.
 @<..@/import paths@|@/go imports@:evaluate@:Language@/Python@/File@/file@>
 @
 
+@<Language@/Go@/File@/import paths@=@
+
 @<command@:Language@/Go@/File@/import paths@+
 "flag"
 "fmt"
@@ -1043,17 +983,35 @@ fi
 #endif
 @|Language@/C@/Module@/Format@/format C code@
 
+@<Language@/C@/Module@/interface required includes@=@
+
+@<Language@/C@/Module@/exported data types@=@
+
+@<Language@/C@/Module@/exported static inline functions@=@
+
 @<Language@/C@/Module@/Interface@/global declarations@+
 @<..@/macros@>
 @<..@/data type declarations@>
 @<..@/global variables@>
 @<..@/functions@>
 @|Language@/C@/Module@/Interface@/extract global declarations@
+
+@<Language@/C@/Module@/global variables@=@
+
+@<Language@/C@/Module@/functions@=@
 @<Language@/C@/Module@/macros@+
 @<.@/exported macros@>
 @
+
+@<Language@/C@/Module@/exported macros@=@
 @<Language@/C@/Module@/data type declarations@+
 @<.@/exported data type declarations@>
+@
+
+@<Language@/C@/Module@/exported data type declarations@=@
+
+@<executable@:Language@/C@/Module@/global variables@+
+@<@/executable@:Language@/C@/Module@/executable globals@>
 @
 @<Language@/C@/Module@/executable globals@=
 struct {
@@ -1062,14 +1020,14 @@ struct {
     struct {@<UI@/Command Line@/C@/command line arguments@>} arguments;
 } command;
 @
-
-@<executable@:Language@/C@/Module@/global variables@+
-@<@/executable@:Language@/C@/Module@/executable globals@>
-@
 @<Language@/C@/Module@/executable globals@+
 const struct option long_options[] = {
     @<UI@/Command Line@/C@/getopt long options@>
 };
+@
+
+@<executable@:Language@/C@/Module@/functions@+
+@<@/executable@:Language@/C@/Module@/executable main@>
 @
 @<Language@/C@/Module@/executable main@=
 int main(int argc, char *argv[])
@@ -1079,10 +1037,6 @@ int main(int argc, char *argv[])
     @!@<.@/main body@>
     return ret;
 }
-@
-
-@<executable@:Language@/C@/Module@/functions@+
-@<@/executable@:Language@/C@/Module@/executable main@>
 @
 @<UI@/Command Line@/C@/parse command line arguments@=
 do {
@@ -2093,6 +2047,15 @@ struct context context_main = {
 @<light-single@:executable@:Language@/C@/Module@/functions@+
 @`@<@/lightlib@:Language@/C@/Module@/functions@>
 @
+
+@<executable@:Framework@/Light@/light options@+@
+
+@<light@:executable@:Language@/C@/Module@/main body@=
+@<@/light@:executable@:Framework@/Light@/enter main context@>
+@
+@<light-single@:executable@:Language@/C@/Module@/main body@=
+@<@/light-single@:executable@:Framework@/Light@/enter main context@>
+@
 @<Framework@/Light@/enter main context@=
 do {
     enter_context(&context_main);
@@ -2101,16 +2064,7 @@ do {
 } while (0);
 @
 
-@<executable@:Framework@/Light@/light options@+@
-
 @<executable@:Framework@/Light@/enter main context@+@
-
-@<light@:executable@:Language@/C@/Module@/main body@=
-@<@/light@:executable@:Framework@/Light@/enter main context@>
-@
-@<light-single@:executable@:Language@/C@/Module@/main body@=
-@<@/light-single@:executable@:Framework@/Light@/enter main context@>
-@
 
 @<UI@/Command Line@/C@/usage enumeration@=
 @<UI@/Command Line@/invocation syntax@|@/usage enumeration@:c@:command line@:evaluate@:Language@/Python@/File@/file@>
@@ -2220,8 +2174,10 @@ The import path of a package is the module path joined with its directory.
 Reference it with the package label, inside quotes in import paths.
 A command needs no directory here, because no package imports a command.
 @<Language@/Go@/Module@/import path@=
-@<.@/Meta@/package directory@|@/go import path@:evaluate@:Language@/Python@/File@/file@>
-@
+@<.@/Meta@/module path@>
+//
+@<.@/Meta@/package directory@>
+@| @/go import path@:evaluate@:Language@/Python@/File@/file @
 
 The package directory is the path of a package below the module root, without a leading slash.
 A package sets it under the package label.
@@ -2233,8 +2189,14 @@ and the direct requirements. Each becomes one flag of go mod edit, one flag on a
 A requirement is a line of the chunk requirements: a module path and a version.
 Blank lines are skipped; any other line with more or fewer than two fields is an error.
 @<Language@/Go@/Module@/module file edits@=
-@<.@/requirements@|@/go module file edits@:evaluate@:Language@/Python@/File@/file@>
-@
+@<.@/Meta@/module path@>
+//
+@<.@/Meta@/go version@>
+//
+@<.@/requirements@>
+@| @/go module file edits@:evaluate@:Language@/Python@/File@/file @
+
+@<Language@/Go@/Module@/requirements@=@
 
 The commands are built in a view of the Go module files, like the checks.
 The view must also hold the command directory; a composition wrapping the project
@@ -2396,6 +2358,181 @@ specialization labels.
 
 @!@<.@/main@>
 @|Language@/TypeScript@/File@/Format@/format TypeScript code@
+
+@<Language@/TypeScript@/File@/shebang@=@
+
+@<Language@/TypeScript@/File@/file comment@=@
+
+@<Language@/TypeScript@/File@/imports@=@
+
+@<Language@/TypeScript@/File@/types@=@
+
+@<Language@/TypeScript@/File@/constants@=@
+
+@<Language@/TypeScript@/File@/variables@=@
+
+@<Language@/TypeScript@/File@/classes@=@
+
+@<Language@/TypeScript@/File@/functions@=@
+
+@<Language@/TypeScript@/File@/exports@=@
+
+@<Language@/TypeScript@/File@/main@=@
+@<Framework@/Preact@/.meta@=
+{"description": "Single-page web applications built with Preact, TypeScript (TSX), and Vite on a pnpm project.", "exported": true}
+@.
+
+@<Framework@/Preact@/Format@/.meta@=
+{"description": "Format generated configuration and entry HTML files of a Preact application.", "exported": false}
+@.
+Use only the Python standard library so formatting works without external tools on PATH.
+Emit nothing when a section is empty or whitespace; otherwise end it with one newline.
+@<Framework@/Preact@/Format@/emit non-empty lines@=#!/usr/bin/env python3
+import sys
+
+text = sys.stdin.read().strip("\r\n")
+if text.strip():
+    sys.stdout.write(text + "\n")
+@
+
+Parse the application name, runtime dependencies, and development dependencies from stdin
+(each dependency line is a package name and a version selector) and emit package.json
+with Preact, TypeScript, Vite, and vite-plugin-singlefile.
+@<Framework@/Preact@/Format@/format package.json@=#!/usr/bin/env python3
+import json
+import sys
+
+section = ""
+name = "web-app"
+deps = {"preact": "^10.25.0"}
+dev_deps = {
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0",
+    "vite-plugin-singlefile": "^2.0.0",
+}
+
+for raw in sys.stdin.read().splitlines():
+    line = raw.strip()
+    if not line:
+        continue
+    if line in ("[name]", "[dependencies]", "[devDependencies]"):
+        section = line
+        continue
+    if section == "[name]":
+        name = line
+    elif section in ("[dependencies]", "[devDependencies]"):
+        fields = line.split()
+        if len(fields) != 2:
+            sys.exit(f"dependency '{line}' is not a package name and a version")
+        target = deps if section == "[dependencies]" else dev_deps
+        target[fields[0]] = fields[1]
+
+pkg = {
+    "name": name,
+    "private": True,
+    "type": "module",
+    "scripts": {
+        "typecheck": "tsc --noEmit",
+        "build": "vite build",
+    },
+    "dependencies": dict(sorted(deps.items())),
+    "devDependencies": dict(sorted(dev_deps.items())),
+}
+sys.stdout.write(json.dumps(pkg, indent=2) + "\n")
+@
+
+package.json of a Preact application: sets typecheck and Vite build scripts and merges
+any extra dependencies declared under the application's specialization labels.
+@<Framework@/Preact@/package.json@=
+[name]
+@!@<.@/application name@>
+[dependencies]
+@!@<.@/dependencies@>
+[devDependencies]
+@!@<.@/dev dependencies@>
+@|Framework@/Preact@/Format@/format package.json@
+
+
+@<Framework@/Preact@/application name@=web-app@
+
+@<Framework@/Preact@/dependencies@=@
+
+@<Framework@/Preact@/dev dependencies@=@
+
+TypeScript compiler configuration for bundler-resolved ES modules and Preact's automatic JSX runtime.
+@<Framework@/Preact@/tsconfig.json@=
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true
+  },
+  "include": ["src"]
+}
+
+@
+
+Vite configuration compiling Preact TSX with esbuild and inlining all scripts and styles into one HTML file.
+@<Framework@/Preact@/vite.config.ts@=
+import { defineConfig } from 'vite';
+import { viteSingleFile } from 'vite-plugin-singlefile';
+
+export default defineConfig({
+  esbuild: {
+    jsx: 'automatic',
+    jsxImportSource: 'preact',
+  },
+  plugins: [viteSingleFile()],
+});
+
+@
+
+Entry HTML page consumed by Vite, mounting the Preact application root and loading the TSX entry module.
+@<Framework@/Preact@/index.html@=
+<!DOCTYPE html>
+<html lang="@!@<.@/language@|Tool@/Text Processing@/remove newlines@>">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>@!@<.@/title@|Tool@/Text Processing@/remove newlines@></title>
+@!@<.@/head elements@|.@/Format@/emit non-empty lines@></head>
+<body>
+<div id="@!@<.@/mount element id@|Tool@/Text Processing@/remove newlines@>"></div>
+<script type="module" src="/@!@<.@/entry module@|Tool@/Text Processing@/remove newlines@>"></script>
+</body>
+</html>
+
+@
+
+@<Framework@/Preact@/language@=en@
+
+@<Framework@/Preact@/title@=@
+
+@<Framework@/Preact@/head elements@=@
+
+@<Framework@/Preact@/mount element id@=app@
+
+@<Framework@/Preact@/entry module@=src/main.tsx@
+
+Build the Preact application with Vite in a writable temporary copy using the cached pnpm environment,
+and write the single-file HTML bundle to stdout.
+@<Framework@/Preact@/bundle single-file page@=#!/bin/sh
+@<Language@/TypeScript@/Project@/pnpm Command@/pnpm settings@>
+@<Language@/TypeScript@/Project@/pnpm Command@/ensure environment@>
+report=$(pnpm run build 2>&1) || {
+	printf '%s\n' "$report" >&2
+	exit 1
+}
+cat dist/index.html
+[ "$(tail -c 1 dist/index.html | wc -l)" -eq 1 ] || printf '\n'
+@
 Each filter runs pnpm on a copy of the project in a temporary directory of the host:
 pnpm and TypeScript tools write caches and build outputs that the read-only view does not
 allow. The copy is made writable and removed when the filter ends. view remembers the root
@@ -2415,6 +2552,12 @@ envdir=@<..@/environment directory@>
 export pnpm_config_verify_deps_before_run=false
 @!@<.@/pnpm command settings@>
 @
+
+@<Language@/TypeScript@/Project@/project directory@=.@
+
+@<Language@/TypeScript@/Project@/environment directory@=.pnpm-env@
+
+@<Language@/TypeScript@/Project@/pnpm Command@/pnpm command settings@=@
 
 pnpm manages pnpm-lock.yaml: it resolves versions and writes integrity hashes, so the file
 is not an archive file. It lives in a directory of the host, which a project maps into its
@@ -2453,6 +2596,51 @@ if [ "$need_install" -eq 1 ]; then
 fi
 ln -s "$envdir/node_modules" "$work/node_modules"
 @
+Allow esbuild's install script under pnpm's build-script allowlist.
+@<Framework@/Preact@/pnpm-workspace.yaml@=
+allowBuilds:
+  esbuild: true
+
+@
+
+A Go project is one Go module: packages in directories below the module root,
+with go.mod and go.sum in the module file directory, where the go command manages them.
+When a node holds one Go project, the blocks of this module need no label;
+when several Go projects share a node, each specializes this module under its own
+project label (which package labels extend on the left) and places its files in its
+own module directory.
+A package is a label, as in the Go file structure,
+and each file of a package carries that label with a label of its own.
+A command is a package whose rightmost label is command;
+by convention its files live in cmd, in a directory named after the command.
+A test file is one more file of its package, named after the file it tests with _test,
+and it adds testing to its own import paths.
+Export the production Go files and map the module file directory with exported: true,
+so the project checks see the whole project.
+
+example.com/project stands in as the module path until a project sets its own.
+@<Language@/Go@/Module@/Meta@/module path@=example.com/project@
+
+The minimum Go version written to go.mod.
+@<Language@/Go@/Module@/Meta@/go version@=1.24@
+
+@<Language@/Python@/File@/shebang@=@
+
+@<Language@/Python@/File@/module docstring@=@
+
+@<Language@/Python@/File@/future imports@=@
+
+@<Language@/Python@/File@/imports@=@
+
+@<Language@/Python@/File@/constants@=@
+
+@<Language@/Python@/File@/variables@=@
+
+@<Language@/Python@/File@/classes@=@
+
+@<Language@/Python@/File@/functions@=@
+
+@<Language@/Python@/File@/main@=@
 
 The client is the interpreter of a script.
 It passes its standard streams, arguments, directory and environment to the server,
@@ -3374,53 +3562,30 @@ print(f'_MODULE_{name.upper()}', end='')
 @~ Tool@/Evaluate@/Runtime@/function-fail @
 
 @<go import path@:evaluate@:Language@/Python@/File@/main@=
-directory = sys.stdin.read().strip(' \t\n\r\f\v')
+raw_module, _, raw_dir = sys.stdin.read().partition('\n//\n')
+directory = raw_dir.strip(' \t\n\r\f\v')
 if (re.search(r'^/|/$|//|\s', directory)
         or any(part in ('.', '..') for part in directory.split('/'))):
     fail(f"package directory '{directory}' is not valid")
-module = r'''
-@<Language@/Go@/Module@/Meta@/module path@>
-'''.strip(' \t\n\r\f\v')
+module = raw_module.strip(' \t\n\r\f\v')
 if not re.match(r'^[^\s/]\S*$', module):
     fail(f"module path '{module}' is not valid")
 print(f'{module}/{directory}' if directory else module, end='')
 @~ Tool@/Evaluate@/Runtime@/function-fail @
 
 @<go module file edits@:evaluate@:Language@/Python@/File@/main@=
-module = r'''
-@<Language@/Go@/Module@/Meta@/module path@>
-'''.strip(' \t\n\r\f\v')
+raw_module, raw_go, raw_reqs = sys.stdin.read().split('\n//\n', 2)
+module = raw_module.strip(' \t\n\r\f\v')
 if not re.match(r'^[^\s/]\S*$', module):
     fail(f"module path '{module}' is not valid")
-go = r'''
-@<Language@/Go@/Module@/Meta@/go version@>
-'''.strip(' \t\n\r\f\v')
+go = raw_go.strip(' \t\n\r\f\v')
 if not re.match(r'^1\.\d+(\.\d+)?$', go):
     fail(f"Go version '{go}' is not valid")
 print(f'-module={module}\n-go={go}')
-for line in sys.stdin.read().splitlines():
+for line in raw_reqs.splitlines():
     fields = line.split()
     if len(fields) == 2:
         print(f'-require={fields[0]}@@{fields[1]}')
     elif fields:
         fail(f"requirement '{line.strip()}' is not a module path and a version")
 @~ Tool@/Evaluate@/Runtime@/function-fail @
-
-A Go project is one Go module: packages in directories below the module root,
-with go.mod and go.sum in the module file directory, where the go command manages them.
-One node holds one project, so the blocks of this module carry no label,
-and every file of the node sees the same module.
-A package is a label, as in the Go file structure,
-and each file of a package carries that label with a label of its own.
-A command is a package whose rightmost label is command;
-by convention its files live in cmd, in a directory named after the command.
-A test file is one more file of its package, named after the file it tests with _test,
-and it adds testing to its own import paths.
-Export the production Go files and map the module file directory with exported: true,
-so the project checks see the whole project.
-
-example.com/project stands in as the module path until a project sets its own.
-@<Language@/Go@/Module@/Meta@/module path@=example.com/project@
-
-The minimum Go version written to go.mod.
-@<Language@/Go@/Module@/Meta@/go version@=1.24@
